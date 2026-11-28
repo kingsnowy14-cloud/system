@@ -1515,8 +1515,6 @@ def _module_navigation():
         ("premium-boost", "🚀 Server Boost System Pro", "/server-boost"),
         ("premium-applications", "📝 Applications Pro", "/applications"),
         ("premium-shifts", "⏱️ Shift Tracker Pro", "/shifts"),
-        ("premium-nickname", "🏷️ Auto Nickname Pro", "/auto-nickname"),
-        ("premium-role", "🎭 Auto Role Pro", "/auto-role"),
         ("premium-analytics", "📊 WolfAnalytics", "/wolfanalytics"),
     )
     links = []
@@ -3859,9 +3857,7 @@ def auto_nickname_dashboard(guild_id):
         return response
     cfg = _guild_config(guild.id)
     roles = [r for r in guild.roles if not r.is_default() and not r.managed]
-    from bot import guild_config
-    premium = guild_has_feature(guild_config(guild.id), "auto_nickname")
-    limit = 50 if premium else 5
+    limit = 50
 
     rules = cfg.get("auto_nickname_rules")
     if not isinstance(rules, list):
@@ -3942,7 +3938,7 @@ def auto_nickname_dashboard(guild_id):
             seen_roles.add(role_id)
             submitted.append({"role_id": int(role_id), "nickname": nickname})
         if len(submitted) > limit:
-            abort(403, f"The {'Premium' if premium else 'Free'} AutoNickname limit is {limit} rules.")
+            abort(403, f"The AutoNickname limit is {limit} rules.")
         cfg["auto_nickname_rules"] = submitted
         # Keep legacy keys in sync for older bot versions during rolling deploys.
         cfg["auto_nickname_role_id"] = submitted[0]["role_id"] if submitted else None
@@ -3959,7 +3955,7 @@ def auto_nickname_dashboard(guild_id):
     if request.args.get("sync_error"):
         body += '<div class="notice">Rule deleted, but nickname synchronization could not finish. Check that the bot is online and has Manage Nicknames permission.</div>'
     remaining_rules = max(0, limit - len(rules))
-    body += '<p><strong>' + str(len(rules)) + ' / ' + str(limit) + ' rules used</strong> · ' + str(remaining_rules) + ' more available · ' + ('Premium' if premium else 'Free') + ' plan</p>'
+    body += '<p><strong>' + str(len(rules)) + ' / ' + str(limit) + ' rules used</strong> · ' + str(remaining_rules) + ' more available · Free</p>'
     body += '<form method="post"><div style="display:flex;flex-direction:column;gap:12px;width:100%;">' + _csrf_field()
     role_list = sorted(roles, key=lambda item: item.position, reverse=True)
     # Show all saved rules plus only the next available empty rule.
@@ -4225,9 +4221,7 @@ def auto_role_dashboard(guild_id):
     if response:
         return response
     cfg = _guild_config(guild.id)
-    from bot import guild_config
-    premium = guild_has_feature(guild_config(guild.id), "auto_role")
-    limit = 10 if premium else 1
+    limit = 10
     roles = sorted(
         [role for role in guild.roles if not role.is_default() and not role.managed],
         key=lambda role: role.position,
@@ -4268,7 +4262,7 @@ def auto_role_dashboard(guild_id):
                 if value not in cleaned:
                     cleaned.append(value)
             if len(cleaned) > limit:
-                abort(403, f"The {'Premium' if premium else 'Free'} AutoRole limit is {limit} role(s) for {label.lower()} accounts.")
+                abort(403, f"The AutoRole limit is {limit} role(s) for {label.lower()} accounts.")
             submitted[config_key] = [int(value) for value in cleaned]
 
         cfg.update(submitted)
@@ -4310,14 +4304,14 @@ def auto_role_dashboard(guild_id):
         '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">'
         '<div class="card"><strong>Member roles</strong><h2>' + str(len(member_ids)) + ' / ' + str(limit) + '</h2><small>Selected</small></div>'
         '<div class="card"><strong>Bot roles</strong><h2>' + str(len(bot_ids)) + ' / ' + str(limit) + '</h2><small>Selected</small></div>'
-        '<div class="card"><strong>' + ('Premium' if premium else 'Free') + ' plan</strong><h2>' + str(limit) + '</h2><small>Maximum per group</small></div>'
+        '<div class="card"><strong>Free plan</strong><h2>' + str(limit) + '</h2><small>Maximum per group</small></div>'
         '</div>'
     )
     body += '<form method="post">' + _csrf_field()
     body += role_picker("member_role_ids", member_ids, "👤 Roles for human members", "These roles are assigned to regular members when they join.", "member")
     body += role_picker("bot_role_ids", bot_ids, "🤖 Roles for bot accounts", "These roles are assigned only to bot accounts when they join.", "bots")
     body += '<button type="submit" style="margin-top:18px">Save AutoRole Settings</button></form>'
-    body += '<p class="muted">Free: 1 role per group. Premium: up to 10 roles per group. IronWolf needs Manage Roles, and its highest role must be above every selected role.</p>'
+    body += '<p class="muted">Free: up to 10 roles per group. IronWolf needs Manage Roles, and its highest role must be above every selected role.</p>'
     body += '<p><a href="/guild/' + str(guild.id) + '">← Back to server overview</a></p></section>'
     return _render("AutoRole · IronWolf", body)
 
@@ -5888,7 +5882,7 @@ def guild_page(guild_id):
                 "/ai": "ticket", "/tickets": "ticket", "/branding": "branding",
                 "/custom-bot": "custom_bot",
                 "/automation": "automation", "/applications": "applications",
-                "/shifts": "shift_tracker", "/auto-nickname": "auto_nickname",
+                "/shifts": "shift_tracker",
                 "/wolfanalytics": "wolfanalytics",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
