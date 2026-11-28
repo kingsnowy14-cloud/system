@@ -161,7 +161,7 @@ async def dashboard_slash_command_check(interaction):
         return False
     cog = getattr(command, "binding", None)
     module_name = cog.__class__.__name__ if cog is not None else None
-    premium_feature = {"SecurityTools": "security", "EventTools": "automation"}.get(module_name)
+    premium_feature = {"EventTools": "automation"}.get(module_name)
     # Seasonal slash commands are available without a premium feature flag.
     if premium_feature and not guild_has_feature(guild_config(interaction.guild_id), premium_feature):
         message = "This Pro module requires an active Premium+ account linked to this server."
@@ -3704,12 +3704,6 @@ async def welcome_test(interaction: discord.Interaction):
 @app_commands.checks.has_permissions(manage_guild=True)
 async def invite_leaderboard_channel_set(interaction: discord.Interaction, channel: discord.TextChannel):
     cfg = guild_config(interaction.guild_id)
-    if not guild_has_feature(cfg, "invite_tracker"):
-        await interaction.response.send_message(
-            "The Invite Tracker feature is not enabled for this server's plan.",
-            ephemeral=True,
-        )
-        return
     cfg["invite_tracker_enabled"] = True
     cfg["invite_leaderboard_channel"] = channel.id
     save_json(CONFIG_FILE, config)
@@ -7836,7 +7830,7 @@ async def on_member_join(member: discord.Member):
         if len(joins) >= raid_threshold and (len(joins) == raid_threshold or len(joins) % raid_threshold == 0):
             await security_log(member.guild, "Anti-Raid: Beitrittswelle erkannt", f"{len(joins)} Mitglieder sind innerhalb von 60 Sekunden beigetreten. Alarm ausgelöst; automatische Quarantäne ist nicht konfiguriert.", discord.Color.red())
     # Attribute this join to an invite by comparing its use count with the last snapshot.
-    if cfg.get("invite_tracker_enabled") and (cfg.get("invite_log_channel") or cfg.get("invite_leaderboard_channel")) and guild_has_feature(cfg, "invite_tracker"):
+    if cfg.get("invite_tracker_enabled") and (cfg.get("invite_log_channel") or cfg.get("invite_leaderboard_channel")) :
         guild_id = member.guild.id
         previous = _invite_cache.get(guild_id, {})
         try:
