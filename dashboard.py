@@ -5886,9 +5886,8 @@ def guild_page(guild_id):
         for icon, title, description, suffix in items:
             premium_feature_by_suffix = {
                 "/ai": "ticket", "/tickets": "ticket", "/branding": "branding",
-                "/custom-bot": "custom_bot", "/commands": "security",
-                "/automation": "automation", "?section=general#settings-panel": "invite_tracker",
-                "/server-boost": "server_boost", "/applications": "applications",
+                "/custom-bot": "custom_bot",
+                "/automation": "automation", "/applications": "applications",
                 "/shifts": "shift_tracker", "/auto-nickname": "auto_nickname",
                 "/auto-role": "auto_role", "/wolfanalytics": "wolfanalytics",
             }
