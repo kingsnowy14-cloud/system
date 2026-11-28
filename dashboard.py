@@ -2067,7 +2067,7 @@ def _translate_german_html(value):
 
 def _dashboard_language():
     """Use the selected Discord server's bot language on its dashboard pages."""
-    match = re.match(r"^/guild/(\\d+)(?:/|$)", request.path)
+    match = re.match(r"^/guild/(\d+)(?:/|$)", request.path)
     if match:
         try:
             selected = str(_guild_config(int(match.group(1))).get("bot_language", "auto")).lower()
