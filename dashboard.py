@@ -5561,8 +5561,6 @@ def guild_page(guild_id):
                             abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
                         cfg[key] = value
                     requested_invite_tracker = request.form.get("invite_tracker_enabled") == "on"
-                    if requested_invite_tracker and not guild_has_feature(cfg, "invite_tracker"):
-                        abort(403, "Der Invite-Tracker benötigt ein aktives Premium-Modul.")
                     cfg["invite_tracker_enabled"] = requested_invite_tracker
                     invite_channel_raw = request.form.get("invite_log_channel", "").strip()
                     valid_text_channel_ids = {str(item.id) for item in guild.text_channels}
@@ -5702,7 +5700,6 @@ def guild_page(guild_id):
             settings_html += '<h3>👋 Welcome module · Channels</h3><p class="muted">Choose where IronWolf welcomes new members and where goodbye messages are posted.</p>'
             settings_html += '<label for="welcome_channel">Public welcome channel</label><select id="welcome_channel" name="welcome_channel">' + options(channels, cfg.get("welcome_channel")) + '</select>'
             settings_html += '<label for="goodbye_channel">Goodbye channel</label><select id="goodbye_channel" name="goodbye_channel">' + options(channels, cfg.get("goodbye_channel")) + '</select>'
-            settings_html += '<p class="muted">👑 The Invite Tracker is a premium feature. Enable it only if this server has an active premium subscription.</p>'
             for key, label in TEXT_SETTINGS.items():
                 settings_html += f'<label for="{key}">{label["label"]}</label><small>{label["help"]}</small><textarea id="{key}" name="{key}" maxlength="{label["max_length"]}">{html.escape(str(cfg.get(key, "")))}</textarea>'
             for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
@@ -5713,11 +5710,8 @@ def guild_page(guild_id):
             for key, label, minimum, maximum, default in [("automod_threshold", "Messages before spam detection", 3, 20, 6), ("automod_window_seconds", "Spam detection window (seconds)", 3, 30, 8), ("automod_timeout_minutes", "Timeout duration (minutes)", 1, 60, 2)]:
                 value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
                 settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
-            if guild_has_feature(cfg, "invite_tracker"):
-                checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
-            else:
-                settings_html += '<div class="check"><input type="checkbox" id="invite_tracker_locked" disabled><label for="invite_tracker_locked">🔒 Invite-Tracker aktivieren (Premium erforderlich)</label></div><p class="muted">The Invite Tracker remains locked until this server has an active premium subscription. <a href="/guild/' + gid + '/premium">Manage Premium →</a></p>'
+            checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
+            settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
         if section == "channels":
             for key, label in CHANNEL_SETTINGS.items():
                 if key in {"ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
