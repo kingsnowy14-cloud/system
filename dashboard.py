@@ -2022,6 +2022,10 @@ class _DashboardTextTranslator(HTMLParser):
                 print(f"[I18N] Dashboard batch translator unavailable ({type(exc).__name__}); showing source text.", flush=True)
         return "".join(self.parts)
 
+    def feed_and_translate(self, value):
+        self.feed(value)
+        return self.translate()
+
     def handle_entityref(self, name):
         self.parts.append(f"&{name};")
 
@@ -2029,17 +2033,48 @@ class _DashboardTextTranslator(HTMLParser):
         self.parts.append(f"&#{name};")
 
 
+# German dashboard labels: reverse the existing English catalogue where possible.
+_DASHBOARD_GERMAN_TRANSLATIONS = tuple(
+    sorted(
+        ((translated, source) for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
+         if translated and translated != source),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+)
+
 def _translate_dashboard(value, language):
-    if not value or language != "en":
+    if not value:
         return value
-    # English is the only supported dashboard language. Apply local, deterministic
-    # phrase replacements only; do not parse every HTML node or call slow external APIs.
-    for source, translated in _DASHBOARD_ENGLISH_TRANSLATIONS:
-        value = value.replace(source, translated)
+    if language == "en":
+        # Apply local, deterministic phrase replacements for legacy German labels.
+        for source, translated in _DASHBOARD_ENGLISH_TRANSLATIONS:
+            value = value.replace(source, translated)
+        return value
+    if language == "de":
+        # Prefer exact local translations, then translate remaining visible HTML text
+        # nodes through the cached batch translator. HTML tags, attributes and scripts
+        # are preserved by _DashboardTextTranslator.
+        for source, translated in _DASHBOARD_GERMAN_TRANSLATIONS:
+            value = value.replace(source, translated)
+        return _DashboardTextTranslator("de").translate() if not _DASHBOARD_GERMAN_TRANSLATIONS else _translate_german_html(value)
     return value
 
+
+def _translate_german_html(value):
+    return _DashboardTextTranslator("de").feed_and_translate(value)
+
+
 def _dashboard_language():
-    """The entire website and every guild dashboard are English-only."""
+    """Use the selected Discord server's bot language on its dashboard pages."""
+    match = re.match(r"^/guild/(\\d+)(?:/|$)", request.path)
+    if match:
+        try:
+            selected = str(_guild_config(int(match.group(1))).get("bot_language", "auto")).lower()
+            if selected == "de":
+                return "de"
+        except Exception:
+            pass
     return "en"
 
 
