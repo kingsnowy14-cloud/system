@@ -2428,159 +2428,101 @@ def website_statistics():
 
 @app.route("/admin/system-modules")
 def admin_system_modules():
-    """Private staging area for module drafts and explicit Discord publishing."""
+    """Private overview of every Discord server currently using IronWolf."""
     if str(session.get("user_id", "")) != "1493110334280564807":
         abort(403)
-    modules = _system_modules_read()
-    if "voice-support" not in modules:
-        modules["voice-support"] = {
-            "id": "voice-support",
-            "name": "Voice Support",
-            "command": "voice-support",
-            "title": "🎧 Voice Support",
-            "description": "Noch in Entwicklung. Voice-Support-Konfiguration, Auswahlmenüs und Nachrichten werden intern vorbereitet und erst nach ausdrücklicher Freigabe veröffentlicht.",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "status": "draft",
-            "publish_blocked": True,
-            "code": "",
-        }
-        _system_modules_write(modules)
+    if not _bot or not _bot.is_ready():
+        return _render("IronWolf · Admin Serverübersicht",
+            '<section class="card"><h1>🐺 Admin · Serverübersicht</h1>'
+            '<p>IronWolf ist gerade nicht mit Discord verbunden. Bitte lade die Seite später neu.</p></section>')
 
-    ordered_modules = sorted(
-        modules.values(),
-        key=lambda item: item.get("created_at", ""),
-        reverse=True,
-    )
-    draft_count = sum(1 for item in ordered_modules if item.get("status") != "published")
-    published_count = sum(1 for item in ordered_modules if item.get("status") == "published")
-    selectable_count = sum(
-        1 for item in ordered_modules
-        if item.get("status") != "published" and not item.get("publish_blocked")
-    )
+    guilds = sorted(list(_bot.guilds), key=lambda item: item.name.casefold())
+    invite_cache = getattr(admin_system_modules, "_invite_cache", {})
+    setattr(admin_system_modules, "_invite_cache", invite_cache)
 
-    cards = []
-    for module in ordered_modules:
-        module_id = str(module.get("id", ""))
-        safe_id = html.escape(module_id, quote=True)
-        status = str(module.get("status", "draft"))
-        blocked = bool(module.get("publish_blocked"))
-        can_publish = status != "published" and not blocked
-        title_value = html.escape(str(module.get("title") or module.get("name", "")), quote=True)
-        description_value = html.escape(str(module.get("description", "")))
-        module_name = html.escape(str(module.get("name", "Neues Modul")))
-        command = html.escape(str(module.get("command", "")))
-        created_at = html.escape(str(module.get("created_at", ""))[:19].replace("T", " "))
-        message_url = html.escape(str(module.get("message_url", "")), quote=True)
+    async def invite_for(guild):
+        cached = invite_cache.get(str(guild.id))
+        if cached:
+            return cached
+        me = guild.me
+        if me is None and _bot.user:
+            try:
+                me = await guild.fetch_member(_bot.user.id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                me = None
+        if me is None:
+            return guild.vanity_url
+        channels = list(guild.text_channels)
+        if guild.system_channel in channels:
+            channels.remove(guild.system_channel)
+            channels.insert(0, guild.system_channel)
+        for channel in channels:
+            try:
+                if not channel.permissions_for(me).create_instant_invite:
+                    continue
+                invite = await channel.create_invite(
+                    max_age=0,
+                    max_uses=0,
+                    unique=True,
+                    reason="IronWolf Admin Serverübersicht",
+                )
+                invite_cache[str(guild.id)] = invite.url
+                return invite.url
+            except (discord.Forbidden, discord.HTTPException):
+                continue
+        return guild.vanity_url
 
-        if status == "published":
-            status_label = "VERÖFFENTLICHT"
-            status_class = "published"
-            editor = (
-                '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
-                + '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
-                + '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
-                + '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
-                + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Nachricht speichern</button>'
-                + ('<a class="button secondary" href="' + message_url + '" target="_blank" rel="noopener">Discord-Nachricht öffnen ↗</a>' if message_url else '')
-                + '</div>'
-            )
-        elif blocked:
-            status_label = "GESPERRT · IN ENTWICKLUNG"
-            status_class = "blocked"
-            editor = (
-                '<p class="module-muted">Dieses Modul ist noch in Entwicklung und kann erst nach Freigabe veröffentlicht werden.</p>'
-                '<textarea rows="4" disabled>' + description_value + '</textarea>'
-            )
-        else:
-            status_label = "PRIVATER ENTWURF"
-            status_class = "draft"
-            editor = (
-                '<div class="module-select-row"><label><input class="module-select" type="checkbox" name="selected_modules" value="' + safe_id + '"> Für Veröffentlichung auswählen</label></div>'
-                '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
-                '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
-                '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
-                '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
-                + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/save-draft">💾 Entwurf speichern</button></div>'
-            )
+    async def collect_invites():
+        return await asyncio.gather(*(invite_for(guild) for guild in guilds), return_exceptions=True)
 
-        download = (
-            '<a class="button secondary" href="/admin/system-modules/' + safe_id + '/download">Privaten Modulcode ansehen</a>'
-            if module.get("code") else ''
-        )
-        cards.append(
-            '<article class="module-card" data-status="' + status_class + '" data-search="' + html.escape((str(module.get("name", "")) + " " + str(module.get("command", ""))).casefold(), quote=True) + '">'
-            '<div class="module-card-head"><div><span class="module-status ' + status_class + '">' + status_label + '</span>'
-            '<h2>' + module_name + '</h2><p>/' + command + ' <span>· Erstellt ' + created_at + '</span></p></div>'
-            + ('<span class="module-kind">Discord live</span>' if status == "published" else '<span class="module-kind">Nur intern</span>')
-            + '</div><div class="module-card-body">' + editor + download + '</div></article>'
+    try:
+        future = asyncio.run_coroutine_threadsafe(collect_invites(), _bot.loop)
+        invite_results = future.result(timeout=45)
+    except Exception:
+        invite_results = [None] * len(guilds)
+
+    rows = []
+    total_members = 0
+    for guild, invite_result in zip(guilds, invite_results):
+        count = int(getattr(guild, "member_count", 0) or 0)
+        total_members += count
+        invite_url = invite_result if isinstance(invite_result, str) else None
+        icon_url = guild.icon.url if guild.icon else ""
+        icon_html = ('<img class="server-icon" src="' + html.escape(icon_url, quote=True) + '" alt="">') if icon_url else '<span class="server-icon server-icon-fallback">🐺</span>'
+        invite_html = ('<a class="invite-link" href="' + html.escape(invite_url, quote=True) + '" target="_blank" rel="noopener noreferrer">Einladungslink öffnen ↗</a>'
+                       if invite_url else '<span class="invite-unavailable">Keine Einladung möglich · Rechte fehlen</span>')
+        rows.append(
+            '<article class="server-row"><div class="server-identity">' + icon_html
+            + '<div><strong>' + html.escape(guild.name) + '</strong><small>Server-ID: ' + str(guild.id) + '</small></div></div>'
+            + '<div class="server-members"><strong>' + (format(count, ",").replace(",", ".") if count else "—") + '</strong><small>Mitglieder</small></div>'
+            + '<div class="server-invite">' + invite_html + '</div></article>'
         )
 
-    saved_notice = '<div class="module-alert success">✓ Entwurf gespeichert.</div>' if request.args.get("saved") == "1" else ''
-    published_notice = (
-        '<div class="module-alert success">✓ ' + html.escape(request.args.get("published", "0")) + ' Modul(e) veröffentlicht und in Discord angekündigt.</div>'
-        if request.args.get("published") else ''
-    )
-    edited_notice = (
-        '<div class="module-alert success">✓ Die bestehende Discord-Ankündigung wurde aktualisiert.</div>'
-        if request.args.get("edited") == "1" else ''
-    )
-    selection_notice = '<div class="module-alert">Bitte markiere zuerst mindestens einen veröffentlichbaren Entwurf.</div>' if request.args.get("select") == "1" else ''
     body = (
-        '<section class="card module-admin">'
-        '<div class="module-hero"><span class="module-eyebrow">IRONWOLF · ADMIN BEREICH</span>'
-        '<h1>🧩 Systemmodule</h1><p>Entwürfe vorbereiten, mehrere Module gemeinsam veröffentlichen und bestehende Discord-Ankündigungen bearbeiten.</p></div>'
-        + published_notice + edited_notice + saved_notice + selection_notice
-        + '<div class="module-stats">'
-        '<div><strong>' + str(len(ordered_modules)) + '</strong><span>Alle Module</span></div>'
-        '<div><strong>' + str(draft_count) + '</strong><span>Entwürfe</span></div>'
-        '<div><strong>' + str(published_count) + '</strong><span>Veröffentlicht</span></div></div>'
-        '<div class="module-toolbar"><div><label for="module-search">Module suchen</label><input id="module-search" type="search" placeholder="Name oder Befehl eingeben …"></div>'
-        '<div><label for="module-filter">Status</label><select id="module-filter"><option value="all">Alle Module</option><option value="draft">Entwürfe</option><option value="published">Veröffentlicht</option><option value="blocked">In Entwicklung</option></select></div></div>'
-        + ('<form id="publish-selected-form" method="post" action="/admin/system-modules/publish-selected">'
-           + _csrf_field()
-           + '<div class="module-bulkbar"><label><input type="checkbox" id="select-all-modules"> Alle veröffentlichbaren Entwürfe auswählen</label>'
-           + '<span id="selection-count">0 ausgewählt</span>'
-           + '<button class="button" id="publish-selected-button" type="submit" formnovalidate>📣 Auswahl veröffentlichen</button></div>'
-           + '<p class="module-hint" id="selection-hint">Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.</p>'
-           + ''.join(cards)
-           + '</form>'
-           if cards else '<div class="module-alert">Noch keine Module angelegt.</div>')
-        + '<p class="module-footnote">Wichtig: Veröffentlichen aktiviert das Modul auf allen IronWolf-Servern und sendet anschließend die Discord-Ankündigung.</p>'
+        '<section class="card admin-server-overview">'
+        '<div class="overview-hero"><span>IRONWOLF · ADMIN BEREICH</span><h1>🐺 Serverübersicht</h1>'
+        '<p>Alle Discord-Server, auf denen IronWolf aktuell installiert ist.</p></div>'
+        '<div class="overview-stats"><div><strong>' + str(len(guilds)) + '</strong><span>Server insgesamt</span></div>'
+        '<div><strong>' + (format(total_members, ",").replace(",", ".") if total_members else "0") + '</strong><span>Mitglieder insgesamt</span></div></div>'
+        '<div class="server-list">' + (''.join(rows) if rows else '<p>IronWolf ist derzeit auf keinem Discord-Server.</p>') + '</div>'
+        '<p class="overview-note">Einladungslinks werden nur erstellt, wenn IronWolf im jeweiligen Server die Berechtigung „Einladungen erstellen“ besitzt. Die Links laufen nicht automatisch ab.</p>'
         '<style>'
-        '.module-admin{max-width:1050px;margin:24px auto;padding:clamp(18px,3vw,32px)}'
-        '.module-hero{padding:24px;border:1px solid var(--border);border-radius:18px;background:linear-gradient(130deg,rgba(65,125,190,.18),rgba(70,170,145,.08));margin-bottom:20px}'
-        '.module-eyebrow{font-size:11px;letter-spacing:.16em;font-weight:800;color:var(--accent)}'
-        '.module-hero h1{font-size:clamp(26px,4vw,36px);margin:7px 0}.module-hero p,.module-footnote,.module-hint{color:var(--muted)}'
-        '.module-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}'
-        '.module-stats>div{padding:14px;border:1px solid var(--border);border-radius:13px;background:var(--surface,rgba(127,127,127,.04))}'
-        '.module-stats strong,.module-stats span{display:block}.module-stats strong{font-size:25px}.module-stats span{font-size:12px;color:var(--muted)}'
-        '.module-toolbar{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin:20px 0}.module-toolbar input,.module-toolbar select{width:100%}'
-        '.module-bulkbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface,rgba(127,127,127,.05))}'
-        '.module-bulkbar label,.module-select-row label{display:flex;align-items:center;gap:9px;margin:0}.module-bulkbar input,.module-select-row input{width:19px;height:19px;margin:0}'
-        '.module-bulkbar #selection-count{color:var(--muted);font-size:13px;margin-right:auto}'
-        '.module-bulkbar button:disabled{opacity:.42;cursor:not-allowed;filter:grayscale(1)}'
-        '.module-hint{font-size:12px;margin:8px 2px 18px}.module-card{border:1px solid var(--border);border-radius:16px;padding:18px;margin:14px 0;background:var(--surface,rgba(127,127,127,.035))}'
-        '.module-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.module-card-head h2{margin:9px 0 2px;font-size:20px}.module-card-head p{margin:0;color:var(--muted);font-size:12px}'
-        '.module-status{display:inline-flex;padding:5px 9px;border-radius:99px;font-size:10px;font-weight:800;letter-spacing:.04em;background:rgba(127,127,127,.12)}'
-        '.module-status.published{color:#69d6a5;background:rgba(40,180,120,.12)}.module-status.blocked{color:#f0bb70;background:rgba(220,155,55,.12)}'
-        '.module-kind{font-size:11px;color:var(--muted);white-space:nowrap}.module-card-body{margin-top:16px;max-width:820px}'
-        '.module-card label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px}.module-card input:not([type=checkbox]),.module-card textarea{width:100%;box-sizing:border-box}'
-        '.module-card textarea{min-height:150px;resize:vertical}.module-select-row{padding:10px 12px;border-radius:10px;background:rgba(95,150,210,.08);margin-bottom:12px}'
-        '.module-select-row label{cursor:pointer}.module-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.module-muted{color:var(--muted);font-size:13px}'
-        '.module-alert{padding:13px 15px;border-radius:12px;border:1px solid var(--border);margin:12px 0}.module-alert.success{border-color:rgba(70,190,130,.4);background:rgba(50,160,110,.09)}'
-        '.module-footnote{font-size:12px;margin-top:22px;border-top:1px solid var(--border);padding-top:14px}'
-        '@media(max-width:650px){.module-toolbar{grid-template-columns:1fr}.module-stats{gap:7px}.module-stats>div{padding:10px}.module-stats strong{font-size:21px}.module-bulkbar{align-items:flex-start}.module-bulkbar button{width:100%}.module-card-head{display:block}.module-kind{display:inline-block;margin-top:8px}}'
-        '</style>'
-        '<script>'
-        '(()=>{const boxes=[...document.querySelectorAll(".module-select")];const all=document.getElementById("select-all-modules");const button=document.getElementById("publish-selected-button");const count=document.getElementById("selection-count");const hint=document.getElementById("selection-hint");'
-        'const update=()=>{const n=boxes.filter(x=>x.checked).length;count.textContent=n+" ausgewählt";button.disabled=n===0;hint.textContent=n===0?"Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.":n+" Modul(e) werden nach Bestätigung nacheinander angekündigt.";all.checked=boxes.length>0&&n===boxes.length;all.indeterminate=n>0&&n<boxes.length;};'
-        'boxes.forEach(x=>x.addEventListener("change",update));all?.addEventListener("change",()=>{boxes.forEach(x=>x.checked=all.checked);update();});'
-        'document.getElementById("module-search")?.addEventListener("input",e=>{const q=e.target.value.toLocaleLowerCase();document.querySelectorAll(".module-card").forEach(card=>card.hidden=!card.dataset.search.includes(q));});'
-        'document.getElementById("module-filter")?.addEventListener("change",e=>{const v=e.target.value;document.querySelectorAll(".module-card").forEach(card=>card.hidden=(v!=="all"&&card.dataset.status!==v)||!card.dataset.search.includes(document.getElementById("module-search").value.toLocaleLowerCase()));});'
-        'update();})();'
-        '</script></section>'
+        '.admin-server-overview{max-width:1100px;margin:24px auto;padding:clamp(18px,3vw,32px)}'
+        '.overview-hero{padding:24px;border:1px solid var(--border);border-radius:18px;background:linear-gradient(130deg,rgba(65,125,190,.18),rgba(70,170,145,.08));margin-bottom:20px}'
+        '.overview-hero>span{font-size:11px;letter-spacing:.16em;font-weight:800;color:var(--accent)}'
+        '.overview-hero h1{font-size:clamp(26px,4vw,36px);margin:7px 0}.overview-hero p,.overview-note{color:var(--muted)}'
+        '.overview-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0 22px}'
+        '.overview-stats>div{padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--surface,rgba(127,127,127,.04))}'
+        '.overview-stats strong,.overview-stats span{display:block}.overview-stats strong{font-size:27px}.overview-stats span{font-size:12px;color:var(--muted)}'
+        '.server-list{display:grid;gap:10px}.server-row{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(190px,auto);align-items:center;gap:16px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface,rgba(127,127,127,.035))}'
+        '.server-identity{display:flex;align-items:center;gap:12px;min-width:0}.server-identity>div{min-width:0}.server-identity strong,.server-identity small,.server-members strong,.server-members small{display:block}.server-identity strong{overflow-wrap:anywhere}.server-identity small,.server-members small{font-size:11px;color:var(--muted);margin-top:3px}'
+        '.server-icon{width:44px;height:44px;flex:0 0 44px;border-radius:13px;object-fit:cover}.server-icon-fallback{display:grid;place-items:center;background:rgba(95,150,210,.12)}'
+        '.server-members strong{font-size:19px;font-variant-numeric:tabular-nums}.server-invite{text-align:right}.invite-link{display:inline-block;padding:9px 12px;border:1px solid var(--border);border-radius:10px;text-decoration:none;font-size:12px;font-weight:700}.invite-link:hover{border-color:var(--accent)}.invite-unavailable{font-size:11px;color:var(--muted)}'
+        '.overview-note{font-size:12px;margin-top:18px}'
+        '@media(max-width:680px){.server-row{grid-template-columns:minmax(0,1fr) auto;gap:10px}.server-invite{grid-column:1/-1;text-align:left}.server-invite .invite-link{width:100%;box-sizing:border-box;text-align:center}.overview-stats{gap:8px}}'
+        '</style></section>'
     )
-    return _render("Interne Systemmodule", body)
+    return _render("Admin · Serverübersicht", body)
 
 
 @app.route("/admin/system-modules/<module_id>/edit-announcement", methods=["POST"])
