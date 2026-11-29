@@ -5759,6 +5759,10 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
     allowed_roles = {int(value) for value in cfg.get("allowed_invite_role_ids", []) if str(value).isdigit()}
     allowed_channels = {int(value) for value in cfg.get("allowed_invite_channel_ids", []) if str(value).isdigit()}
     invite_allowed = bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
+    # The configured allow-list is a global exemption for this message,
+    # including scam-domain and webhook-link checks (not just Discord invites).
+    if invite_allowed:
+        return findings
     if has_scam and cfg.get("scam_link_protection_enabled", False):
         findings.append("Verdächtiger bzw. gesperrter Scam-Link")
     if has_invite and cfg.get("invite_link_protection_enabled", False) and not invite_allowed:
