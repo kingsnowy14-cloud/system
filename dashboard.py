@@ -886,7 +886,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
-        + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" aria-label="Cursor style"><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
+        + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" aria-label="Cursor style"><option value="default">Standard-Cursor</option><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
         + ('<form class="nav-logout" method="post" action="/logout">' + _csrf_field() + '<button type="submit" class="nav-logout-button">Logout</button></form>' if logged_in and not team_only_page else ('<a href="/login">Login</a>' if not logged_in else ''))
         + '</nav>'
     )
@@ -1539,18 +1539,19 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
  }};
 
  function apply(name){{
-  const value=art[name]?name:'wolf';
+  const value=(name==='default'||art[name])?name:'default';
   picker.value=value;
+  document.documentElement.classList.toggle('iw-custom-cursor',value!=='default');
   // The DOM follower is updated after initialization and on selection changes.
  }}
- let saved='wolf';try{{saved=localStorage.getItem('ironwolf-cursor')||'wolf';}}catch(e){{}}
+ let saved='default';try{{saved=localStorage.getItem('ironwolf-cursor')||'default';}}catch(e){{}}
  apply(saved);
  // Animated DOM cursor keeps the selected artwork visible while moving, including on browsers
  // that do not support custom SVG cursor images.
  const follower=document.createElement('div');follower.id='iw-animated-cursor';
  follower.setAttribute('aria-hidden','true');
  const followerStyle=document.createElement('style');
- followerStyle.textContent='#iw-animated-cursor{{position:fixed;left:0;top:0;width:36px;height:36px;z-index:2147483647;pointer-events:none;display:none;transform:translate(-4px,-4px);filter:drop-shadow(0 0 8px rgba(139,157,255,.62));animation:iwCursorDrift 2.8s ease-in-out infinite;transform-origin:50% 55%;will-change:transform,filter}}#iw-animated-cursor svg{{display:block;width:36px;height:36px;transition:filter .2s ease}}#iw-animated-cursor.iw-over-link{{animation:iwCursorPounce .72s cubic-bezier(.2,.8,.25,1) infinite;filter:drop-shadow(0 0 15px rgba(91,235,255,1)) drop-shadow(0 0 25px rgba(91,235,255,.55))}}#iw-animated-cursor.iw-over-link:after{{content:"";position:absolute;inset:-7px;border:2px solid rgba(91,235,255,.85);border-radius:45% 55% 50% 50%;animation:iwCursorPulse .9s ease-out infinite;pointer-events:none}}@keyframes iwCursorDrift{{0%,100%{{transform:translate(-18%,-18%) rotate(-5deg) scale(.98);filter:drop-shadow(0 0 5px rgba(139,157,255,.45))}}50%{{transform:translate(-18%,-24%) rotate(5deg) scale(1.08);filter:drop-shadow(0 0 13px rgba(139,157,255,.95))}}}}@keyframes iwCursorPounce{{0%,100%{{transform:translate(-18%,-18%) rotate(-12deg) scale(.9)}}35%{{transform:translate(-18%,-34%) rotate(8deg) scale(1.22)}}65%{{transform:translate(-18%,-12%) rotate(-4deg) scale(1.08)}}}}@keyframes iwCursorPulse{{0%{{transform:scale(.72) rotate(0);opacity:.95}}100%{{transform:scale(1.55) rotate(90deg);opacity:0}}}}@media(hover:hover) and (pointer:fine){{html,html body,html body *{{cursor:none!important}}#iw-animated-cursor{{display:block}}}}@media(prefers-reduced-motion:reduce){{#iw-animated-cursor{{animation:none!important}}}}';
+ followerStyle.textContent='#iw-animated-cursor{{position:fixed;left:0;top:0;width:36px;height:36px;z-index:2147483647;pointer-events:none;display:none;transform:translate(-4px,-4px);filter:drop-shadow(0 0 8px rgba(139,157,255,.62));animation:iwCursorDrift 2.8s ease-in-out infinite;transform-origin:50% 55%;will-change:transform,filter}}#iw-animated-cursor svg{{display:block;width:36px;height:36px;transition:filter .2s ease}}#iw-animated-cursor.iw-over-link{{animation:iwCursorPounce .72s cubic-bezier(.2,.8,.25,1) infinite;filter:drop-shadow(0 0 15px rgba(91,235,255,1)) drop-shadow(0 0 25px rgba(91,235,255,.55))}}#iw-animated-cursor.iw-over-link:after{{content:"";position:absolute;inset:-7px;border:2px solid rgba(91,235,255,.85);border-radius:45% 55% 50% 50%;animation:iwCursorPulse .9s ease-out infinite;pointer-events:none}}@keyframes iwCursorDrift{{0%,100%{{transform:translate(-18%,-18%) rotate(-5deg) scale(.98);filter:drop-shadow(0 0 5px rgba(139,157,255,.45))}}50%{{transform:translate(-18%,-24%) rotate(5deg) scale(1.08);filter:drop-shadow(0 0 13px rgba(139,157,255,.95))}}}}@keyframes iwCursorPounce{{0%,100%{{transform:translate(-18%,-18%) rotate(-12deg) scale(.9)}}35%{{transform:translate(-18%,-34%) rotate(8deg) scale(1.22)}}65%{{transform:translate(-18%,-12%) rotate(-4deg) scale(1.08)}}}}@keyframes iwCursorPulse{{0%{{transform:scale(.72) rotate(0);opacity:.95}}100%{{transform:scale(1.55) rotate(90deg);opacity:0}}}}@media(hover:hover) and (pointer:fine){{html.iw-custom-cursor,html.iw-custom-cursor body,html.iw-custom-cursor body *{{cursor:none!important}}html.iw-custom-cursor #iw-animated-cursor{{display:block!important}}}}@media(prefers-reduced-motion:reduce){{#iw-animated-cursor{{animation:none!important}}}}';
  document.head.appendChild(followerStyle);document.body.appendChild(follower);
  const linkArt='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="pawGlow" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eaffff"/><stop offset=".55" stop-color="#67edff"/><stop offset="1" stop-color="#3187ff"/></linearGradient></defs><path d="M13 25c-4 0-7 4-7 8 0 4 3 7 7 6l5-2h12l5 2c4 1 7-2 7-6 0-4-3-8-7-8-4 0-5 3-8 3s-4-3-8-3Z" fill="url(#pawGlow)" stroke="#123b64" stroke-width="1.8"/><ellipse cx="10" cy="17" rx="4" ry="6" transform="rotate(-25 10 17)" fill="#9ff7ff" stroke="#123b64"/><ellipse cx="20" cy="11" rx="4" ry="6" transform="rotate(-8 20 11)" fill="#9ff7ff" stroke="#123b64"/><ellipse cx="30" cy="11" rx="4" ry="6" transform="rotate(8 30 11)" fill="#9ff7ff" stroke="#123b64"/><ellipse cx="39" cy="17" rx="4" ry="6" transform="rotate(25 39 17)" fill="#9ff7ff" stroke="#123b64"/><path d="m18 32 6 3 6-3" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg>';
  let overInteractive=false;
@@ -1568,11 +1569,11 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
  document.addEventListener('mousemove',moveCursor,{{passive:true}});
  document.addEventListener('pointerover',function(event){{setInteractiveState(event.target);}},{{passive:true}});
  document.addEventListener('pointerout',function(event){{setInteractiveState(event.relatedTarget);}},{{passive:true}});
- picker.addEventListener('change',function(){{apply(this.value);if(!overInteractive){{follower.innerHTML=art[picker.value]||art.wolf;applyCursorSize(cursorSize);}}try{{localStorage.setItem('ironwolf-cursor',this.value);}}catch(e){{}}}});
+ picker.addEventListener('change',function(){{apply(this.value);if(this.value!=='default'&&!overInteractive){{follower.innerHTML=art[picker.value]||art.wolf;applyCursorSize(cursorSize);}}try{{localStorage.setItem('ironwolf-cursor',this.value);}}catch(e){{}}}});
  // Lightweight sparkle trail; capped and disabled for reduced-motion preferences.
  const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  const touch=window.matchMedia&&window.matchMedia('(pointer: coarse)').matches;
- if(!reduce&&!touch){{
+ if(!reduce&&!touch&&picker.value!=='default'){{
   let last=0,active=0;
   document.addEventListener('pointermove',function(event){{
    const now=performance.now();if(now-last<48||active>=14)return;last=now;active++;
