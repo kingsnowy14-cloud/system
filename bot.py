@@ -1867,7 +1867,7 @@ class DecemberPremiumGermanButtonView(discord.ui.View):
         embed = discord.Embed(
             title="🎉 IronWolf – Gratis Premium im Dezember!",
             description=(
-                "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\\n\\n"
+                "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\n\n"
                 "**Vom 1. Dezember bis einschließlich 31. Dezember 2026 erhält jeder Server, "
                 "der IronWolf nutzt, kostenlos Premium!** 🎁"
             ),
@@ -1876,18 +1876,18 @@ class DecemberPremiumGermanButtonView(discord.ui.View):
         embed.add_field(
             name="💎 Was bedeutet das?",
             value=(
-                "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\\n"
-                "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\\n"
-                "• **Wichtig:** Das Aktions-Premium endet nach dem 31. Dezember 2026 automatisch.\\n"
-                "• Server, die bereits vor der Aktion ein reguläres Premium-Abonnement oder einen bestehenden Premium-Status hatten, behalten diesen selbstverständlich.\\n"
+                "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\n"
+                "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\n"
+                "• **Wichtig:** Das Aktions-Premium endet nach dem 31. Dezember 2026 automatisch.\n"
+                "• Server, die bereits vor der Aktion ein reguläres Premium-Abonnement oder einen bestehenden Premium-Status hatten, behalten diesen selbstverständlich.\n"
                 "• Neu hinzukommende Server erhalten nach dem 31. Dezember kein kostenloses Aktions-Premium mehr."
             ),
             inline=False,
         )
         embed.add_field(
             name="🐺 Danke!",
-            value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\\n\\n"
-                  "Viel Spaß mit den Premium-Funktionen! ❤️\\n\\n**Euer IronWolf-Team 🐺**",
+            value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\n\n"
+                  "Viel Spaß mit den Premium-Funktionen! ❤️\n\n**Euer IronWolf-Team 🐺**",
             inline=False,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -1916,7 +1916,7 @@ async def send_december_premium_announcement():
     embed = discord.Embed(
         title="🎉 IronWolf – Free Premium throughout December!",
         description=(
-            "We have a special holiday promotion for you! 🐺\\n\\n"
+            "We have a special holiday promotion for you! 🐺\n\n"
             "**From December 1 through December 31, 2026, every server using IronWolf gets Premium for free!** 🎁"
         ),
         color=discord.Color.from_rgb(74, 145, 255),
@@ -1924,18 +1924,18 @@ async def send_december_premium_announcement():
     embed.add_field(
         name="💎 How does it work?",
         value=(
-            "• Every participating server gets free access to Premium features throughout December.\\n"
-            "• Try out all included Premium features during the promotion.\\n"
-            "• **Important:** Promotional Premium automatically ends after December 31, 2026.\\n"
-            "• Servers that already had a regular Premium subscription or Premium status before the promotion will keep it.\\n"
+            "• Every participating server gets free access to Premium features throughout December.\n"
+            "• Try out all included Premium features during the promotion.\n"
+            "• **Important:** Promotional Premium automatically ends after December 31, 2026.\n"
+            "• Servers that already had a regular Premium subscription or Premium status before the promotion will keep it.\n"
             "• Servers joining after December 31 will not receive the free promotional Premium."
         ),
         inline=False,
     )
     embed.add_field(
         name="🐺 Thank you!",
-        value="Thank you for using IronWolf and being part of our community!\\n\\n"
-              "Enjoy the Premium features! ❤️\\n\\n**Your IronWolf Team 🐺**",
+        value="Thank you for using IronWolf and being part of our community!\n\n"
+              "Enjoy the Premium features! ❤️\n\n**Your IronWolf Team 🐺**",
         inline=False,
     )
 
