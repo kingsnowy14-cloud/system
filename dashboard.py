@@ -2457,47 +2457,121 @@ def admin_system_modules():
     cards = []
     for module in sorted(modules.values(), key=lambda item: item.get("created_at", ""), reverse=True):
         module_id = str(module.get("id", ""))
+        safe_id = html.escape(module_id, quote=True)
         status = str(module.get("status", "draft"))
-        selected = str(module.get("target_channel", ""))
-        options = '<option value="">Discord-Kanal auswählen …</option>' + "".join(
-            '<option value="' + html.escape(value, quote=True) + '"' + (" selected" if value == selected else "") + '>' + html.escape(label) + '</option>'
-            for value, label in channel_options
-        )
         published = ""
         if module.get("message_url"):
             published = '<p class="muted"><a href="' + html.escape(str(module["message_url"]), quote=True) + '" target="_blank" rel="noopener">Veröffentlichte Discord-Nachricht öffnen →</a></p>'
+        can_publish = status != "published" and not module.get("publish_blocked")
         cards.append(
             '<article class="card" style="border:1px solid var(--border);margin:14px 0">'
-            '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">'
-            '<div><span class="pill">' + ("VERÖFFENTLICHT" if status == "published" else "PRIVATER ENTWURF") + '</span>'
+            '<div style="display:flex;gap:12px;align-items:flex-start">'
+            + ('<input type="checkbox" name="selected_modules" value="' + safe_id + '" style="width:22px;height:22px;margin-top:8px" aria-label="Modul zur Veröffentlichung auswählen">' if can_publish else '<span style="width:22px;display:inline-block"></span>')
+            + '<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">'
+            '<div><span class="pill">' + ("VERÖFFENTLICHT" if status == "published" else ("GESPERRT · IN ENTWICKLUNG" if module.get("publish_blocked") else "PRIVATER ENTWURF")) + '</span>'
             '<h2 style="margin:10px 0 4px">' + html.escape(str(module.get("name", "Neues Modul"))) + '</h2>'
             '<p class="muted" style="margin:0">/' + html.escape(str(module.get("command", ""))) + ' · Erstellt ' + html.escape(str(module.get("created_at", ""))) + '</p></div>'
             '<span class="muted">' + ("Im Discord veröffentlicht" if status == "published" else "Nur für dich sichtbar") + '</span></div>'
-            '<form method="post" action="/admin/system-modules/' + html.escape(module_id, quote=True) + '/publish" style="margin-top:16px">'
-            + _csrf_field()
-            + '<label for="module-title-' + html.escape(module_id, quote=True) + '">Anzeigetitel</label>'
-            + '<input id="module-title-' + html.escape(module_id, quote=True) + '" name="title" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '" required>'
-            + '<label for="module-description-' + html.escape(module_id, quote=True) + '">Öffentliche Kurzbeschreibung</label>'
-            + '<textarea id="module-description-' + html.escape(module_id, quote=True) + '" name="description" rows="10" maxlength="3500" required style="min-height:240px;resize:vertical">' + html.escape(str(module.get("description", ""))) + '</textarea>'
-            + '<label>Fester Veröffentlichungskanal</label>'
-            + '<p class="muted">Nur im festgelegten Modul-Ankündigungskanal · <code>1566181537655816303</code></p>'
-            + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">'
-            + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else ('<button class="button" type="submit" disabled>Noch in Entwicklung</button>' if module.get("publish_blocked") else '<button class="button" type="submit">📣 Modul veröffentlichen &amp; Ankündigung senden</button>'))
-            + ('<a class="button secondary" href="/admin/system-modules/' + html.escape(module_id, quote=True) + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>') + '</div></form>'
-            + published + '</article>'
+            '<label for="module-title-' + safe_id + '">Anzeigetitel</label>'
+            '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '"' + (' required' if can_publish else ' disabled') + '>'
+            '<label for="module-description-' + safe_id + '">Öffentliche Ankündigung</label>'
+            '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="8" maxlength="3500"' + (' required' if can_publish else ' disabled') + ' style="min-height:200px;resize:vertical">' + html.escape(str(module.get("description", ""))) + '</textarea>'
+            + ('<p class="muted">Wird im festgelegten Discord-Ankündigungskanal gesendet.</p>' if can_publish else '')
+            + ('<a class="button secondary" href="/admin/system-modules/' + safe_id + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>')
+            + published + '</div></div></article>'
         )
     body = (
         '<section class="card"><span class="pill">PRIVATE · ADMIN ONLY</span><h1>🧩 Interne Systemmodule</h1>'
-        + ('<div class="notice">✅ Modul erfolgreich veröffentlicht: Die Discord-Ankündigung wurde gesendet und der Modulstatus auf „Veröffentlicht“ gesetzt.</div>' if request.args.get("published") == "1" else '')
-        + '<p>Neue Module werden zuerst als private Entwürfe gespeichert. Mit „Modul veröffentlichen &amp; Ankündigung senden“ wird die Discord-Nachricht gesendet und das Modul anschließend als veröffentlicht markiert. Danach ist die Veröffentlichungsschaltfläche deaktiviert. Der Python-Modulcode wird dabei niemals öffentlich gemacht oder automatisch geladen.</p>'
+        + ('<div class="notice">✅ ' + html.escape(request.args.get("published", "0")) + ' Modul(e) erfolgreich veröffentlicht und angekündigt.</div>' if request.args.get("published") else '')
+        + '<p>Markiere ein oder mehrere fertige Module. Mit einem Klick werden die ausgewählten Discord-Ankündigungen nacheinander gesendet. Nur bei erfolgreichem Versand wird der jeweilige Status auf „Veröffentlicht“ gesetzt. Python-Code wird dadurch nicht automatisch geladen oder öffentlich gemacht.</p>'
         '<div class="dashboard-metrics"><div class="dashboard-metric"><strong>' + str(len(modules)) + '</strong><span>Gespeicherte Module</span></div>'
         '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "draft")) + '</strong><span>Private Entwürfe</span></div>'
         '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "published")) + '</strong><span>Veröffentlicht</span></div></div>'
-        + ('<div class="notice">Noch keine Module angelegt. Neue Module erscheinen nach dem Erstellen automatisch hier.</div>' if not cards else ''.join(cards))
-        + '<p class="muted">Voice Support bleibt ein privates, nicht veröffentlichtes Modul, bis du es ausdrücklich freigibst.</p></section>'
+        + ('<form method="post" action="/admin/system-modules/publish-selected">' + _csrf_field()
+           + '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0">'
+           + '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="select-all-modules" style="width:20px;height:20px"> Alle verfügbaren Entwürfe auswählen</label>'
+           + '<button class="button" type="submit">📣 Ausgewählte Module veröffentlichen &amp; ankündigen</button></div>'
+           + ''.join(cards)
+           + '<button class="button" type="submit">📣 Ausgewählte Module veröffentlichen &amp; ankündigen</button>'
+           + '<script>document.getElementById("select-all-modules")?.addEventListener("change",function(){document.querySelectorAll("input[name=selected_modules]").forEach(function(box){box.checked=this.checked;},this);});</script></form>'
+           if cards else '<div class="notice">Noch keine Module angelegt. Neue Module erscheinen nach dem Erstellen automatisch hier.</div>')
+        + '<p class="muted">Voice Support bleibt gesperrt, solange es als „in Entwicklung“ markiert ist.</p></section>'
     )
     return _render("Interne Systemmodule", body)
 
+
+@app.route("/admin/system-modules/publish-selected", methods=["POST"])
+def admin_publish_selected_system_modules():
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    selected_ids = list(dict.fromkeys(request.form.getlist("selected_modules")))
+    if not selected_ids:
+        abort(400, "Bitte mindestens ein Modul auswählen.")
+    modules = _system_modules_read()
+    channel_id = 1566181537655816303
+    channel = _bot.get_channel(channel_id) if _bot else None
+    if not isinstance(channel, discord.TextChannel):
+        abort(503, "Der festgelegte Modul-Ankündigungskanal ist nicht verfügbar.")
+    member = channel.guild.me
+    perms = channel.permissions_for(member) if member else None
+    if not perms or not (perms.send_messages and perms.embed_links):
+        abort(403, "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ im Ankündigungskanal.")
+    published_count = 0
+    failures = []
+    for module_id in selected_ids:
+        module = modules.get(module_id)
+        if not module or module.get("status") == "published" or module.get("publish_blocked"):
+            failures.append(module_id)
+            continue
+        title = request.form.get("title_" + module_id, "").strip()[:180]
+        description = request.form.get("description_" + module_id, "").strip()[:3500]
+        if not title or not description:
+            failures.append(module_id)
+            continue
+        summary = " ".join(description.split())
+        if len(summary) > 3800:
+            summary = summary[:3797].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+        website_url = "https://ironwolf-bot.up.railway.app"
+        embed = discord.Embed(
+            title="🐺 IronWolf · New Module",
+            description=f"**{title}**\\n\\n{summary}",
+            url=website_url,
+            color=discord.Color.from_rgb(74, 145, 255),
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=channel.guild.icon.url if channel.guild.icon else None)
+        embed.add_field(name="Module", value=str(module.get("name", "IronWolf module")).replace("_", " ")[:256], inline=False)
+        embed.add_field(name="Explore IronWolf", value=f"[Visit the IronWolf website]({website_url})", inline=False)
+        embed.set_footer(text="New feature · Module overview")
+        future = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), _bot.loop)
+        try:
+            message = future.result(timeout=25)
+        except Exception:
+            failures.append(module_id)
+            continue
+        module.update({
+            "title": title,
+            "description": description,
+            "target_channel": f"{channel.guild.id}:{channel.id}",
+            "status": "published",
+            "published_at": datetime.now(timezone.utc).isoformat(),
+            "published_message_id": str(message.id),
+            "message_url": message.jump_url,
+        })
+        modules[module_id] = module
+        try:
+            _system_modules_write(modules)
+        except OSError:
+            # Do not silently count a message as published if persistence failed.
+            failures.append(module_id)
+            continue
+        _audit_dashboard_change(channel.guild.id, "System Modules", session.get("user_id"), "Published " + str(module.get("name", "")))
+        published_count += 1
+    if published_count == 0 and failures:
+        abort(502, "Keines der ausgewählten Module konnte vollständig veröffentlicht werden. Bitte Discord-Berechtigungen und Entwürfe prüfen.")
+    return redirect(url_for("admin_system_modules", published=str(published_count)))
 
 @app.route("/admin/system-modules/<module_id>/publish", methods=["POST"])
 def admin_publish_system_module(module_id):
