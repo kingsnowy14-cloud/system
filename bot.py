@@ -290,6 +290,147 @@ async def send_voice_support_release_announcement_en():
     print(f"[VOICE SUPPORT] English release announcement sent: {message.jump_url}", flush=True)
 
 
+async def send_ironwolf_feature_overview():
+    """Publish a one-time overview of IronWolf features in the requested Discord channel."""
+    marker = data_path("ironwolf_feature_overview_1576681146903830528.json")
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+        if isinstance(previous, dict) and previous.get("message_id"):
+            print("[FEATURE OVERVIEW] Already sent; skipping.", flush=True)
+            return
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    channel_id = 1576681146903830528
+    channel = bot.get_channel(channel_id)
+    if channel is None:
+        channel = await bot.fetch_channel(channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        raise RuntimeError("Feature overview target is not a text channel.")
+
+    website_url = "https://ironwolf-bot.up.railway.app"
+    embeds = [
+        discord.Embed(
+            title="🐺 IRONWOLF · Alle Funktionen im Überblick",
+            description=(
+                "IronWolf ist ein vielseitiger Discord-Bot für Serververwaltung, Moderation, "
+                "Sicherheit, Support und Community. Diese Übersicht erklärt die wichtigsten "
+                "Bereiche und wofür du sie einsetzen kannst. Mit **/help** siehst du die "
+                "aktuell auf diesem Server verfügbaren Befehle."
+            ),
+            color=discord.Color.from_rgb(74, 145, 255),
+            timestamp=datetime.now(timezone.utc),
+        ),
+        discord.Embed(
+            title="🛡️ 1 · Moderation & Sicherheit",
+            color=discord.Color.from_rgb(74, 145, 255),
+        ),
+        discord.Embed(
+            title="🎫 2 · Support, Voice & Community",
+            color=discord.Color.from_rgb(74, 145, 255),
+        ),
+        discord.Embed(
+            title="📊 3 · Verwaltung, Analyse & Extras",
+            color=discord.Color.from_rgb(74, 145, 255),
+        ),
+    ]
+    embeds[0].add_field(
+        name="🧰 Serververwaltung",
+        value=(
+            "• **Willkommenssystem:** öffentliche Begrüßungen, private Willkommens-DMs und anpassbare Texte.\n"
+            "• **Verifizierung:** Verifizierungs-Panel und konfigurierbare Verifizierungsmethoden.\n"
+            "• **Temporäre Voice-Kanäle:** Join-to-create für eigene Sprachräume.\n"
+            "• **Rollen & Einstellungen:** Module und Befehle lassen sich im Dashboard je Server verwalten."
+        ),
+        inline=False,
+    )
+    embeds[1].add_field(
+        name="🔨 Moderation",
+        value=(
+            "• Warnungen speichern und anzeigen: **/warn**, **/warnings**, **/clear-warnings**.\n"
+            "• Mitglieder verwarnen, timeouten, kicken oder bannen; Timeouts aufheben und entbannen.\n"
+            "• Nachrichten bereinigen, Slowmode setzen sowie Kanäle sperren und entsperren.\n"
+            "• Moderationsfälle und Verlauf über **/modlogs** und **/case** nachvollziehen."
+        ),
+        inline=False,
+    )
+    embeds[1].add_field(
+        name="🛡️ Schutzsysteme",
+        value=(
+            "• **AutoMod / Anti-Spam:** Discord-AutoMod-Schutz konfigurieren.\n"
+            "• **Anti-Raid & Anti-Nuke:** Beitrittswellen und auffällige administrative Aktionen überwachen.\n"
+            "• **Honeypot & Link-/Scam-Schutz:** Lockkanal und Sicherheitsreaktionen konfigurieren.\n"
+            "• **Security Center:** Schutzstatus, Bot-Berechtigungen, WolfShield, WolfMirror und Sicherheits-Backups prüfen.\n"
+            "• **WolfGuard:** zusätzliche Schutz- und Sicherheitsfunktionen."
+        ),
+        inline=False,
+    )
+    embeds[2].add_field(
+        name="🎫 Tickets & Voice Support",
+        value=(
+            "• **Tickets:** Ticket-Panels mit bis zu fünf Buttons, Support-Rollen, Kategorien und Transkripten.\n"
+            "• **KI-Tickets:** optionale Vorabfragen und KI-Support-Antworten, sofern für das Panel eingerichtet.\n"
+            "• **Voice Support:** Mitglieder können im Sprach-Warteraum Hilfe anfordern; Teammitglieder übernehmen Anfragen per Klick und der Bot verschiebt den Anfragenden in einen privaten Support-Raum.\n"
+            "• Audio-Hinweise, eigene Ansagen, Warteraum-Stummschaltung und automatische Bereinigung.\n"
+            "• **Warteraum-Limits:** Free bis zu **2**, Premium bis zu **5** Warteräume."
+        ),
+        inline=False,
+    )
+    embeds[2].add_field(
+        name="🎉 Community",
+        value=(
+            "• Umfragen, Vorschläge und Community-Events veröffentlichen.\n"
+            "• Giveaways starten und verwalten.\n"
+            "• Geburtstage speichern und automatische Glückwünsche einrichten.\n"
+            "• Server-Social-Links sowie YouTube-/Twitch-Creator-Alerts verwalten.\n"
+            "• Community-Minispiele und Aktivitätsberichte nutzen."
+        ),
+        inline=False,
+    )
+    embeds[3].add_field(
+        name="📈 Aktivität & Einblicke",
+        value=(
+            "• **/activity** zeigt Nachrichten, Voice-Zeit und jüngste Aktivität eines Mitglieds.\n"
+            "• **/inactive-members** findet länger inaktive Mitglieder.\n"
+            "• Aktivitätsberichte und **WolfAnalytics** helfen, Serveraktivität auszuwerten.\n"
+            "• **WolfChronicle / Incident Center:** Vorfälle dokumentieren und ihren Status verfolgen."
+        ),
+        inline=False,
+    )
+    embeds[3].add_field(
+        name="⚙️ Weitere Werkzeuge",
+        value=(
+            "• Server- und Bot-Backups erstellen.\n"
+            "• **/id** und **/id-card** für Account-Informationen und ID-Karten.\n"
+            "• **/poll**, **/suggest** und **/event-create** für Community-Aktionen.\n"
+            "• Modulverwaltung und Modulstatus über **/module-manager** und **/module-status**.\n"
+            "• Mehrsprachige Befehlsoberfläche (Deutsch/Englisch)."
+        ),
+        inline=False,
+    )
+    embeds[3].add_field(
+        name="🌐 Dashboard & Einstieg",
+        value=(
+            f"[IronWolf Dashboard öffnen]({website_url})\n"
+            "Öffne dort deinen Server, um verfügbare Module und Einstellungen zu konfigurieren. "
+            "Einige Funktionen benötigen passende Discord-Berechtigungen oder einen aktiven Premium-Plan."
+        ),
+        inline=False,
+    )
+    embeds[3].set_footer(text="IRONWOLF · FUNKTIONSÜBERSICHT · /help zeigt verfügbare Befehle")
+    message = await channel.send(embeds=embeds)
+    record = {
+        "channel_id": channel.id,
+        "message_id": message.id,
+        "message_url": message.jump_url,
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+    }
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(marker)
+    print(f"[FEATURE OVERVIEW] Sent: {message.jump_url}", flush=True)
+
+
 bot.activate_system_module = activate_system_module
 _current_command_guild_id = contextvars.ContextVar("ironwolf_current_command_guild_id", default=None)
 
@@ -12429,6 +12570,11 @@ async def on_ready():
         await send_voice_support_release_announcement_en()
     except Exception as exc:
         print(f"[VOICE SUPPORT] Could not send English release announcement: {type(exc).__name__}: {exc}", flush=True)
+
+    try:
+        await send_ironwolf_feature_overview()
+    except Exception as exc:
+        print(f"[FEATURE OVERVIEW] Could not send overview: {type(exc).__name__}: {exc}", flush=True)
 
     try:
         # Discord allows at most 100 global slash commands. Keep economy commands
