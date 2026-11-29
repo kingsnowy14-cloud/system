@@ -6119,54 +6119,66 @@ async def _voice_support_close_pending_request(guild, member_id, waiting_id, cfg
 
 
 def _support_embed_metadata(embed):
-    """Read workflow metadata from a durable ASCII footer marker, with legacy fallback."""
+    """Read workflow metadata from legacy footers or the invisible embed-description payload."""
     if embed is None:
         return {}
     footer = str(getattr(getattr(embed, "footer", None), "text", "") or "")
-    marker = "IWVS1;"
-    if marker in footer:
-        encoded = footer.split(marker, 1)[1]
+    description = str(getattr(embed, "description", "") or "")
+    allowed = {"requester_id", "waiting_channel_id", "support_channel_id", "request_closed", "support_channel_created", "support_category_id", "support_category_created", "supporter_id", "supporter_previous_voice_id"}
+
+    # Backwards compatibility with already-published requests using the visible ASCII footer.
+    if "IWVS1;" in footer:
+        encoded = footer.split("IWVS1;", 1)[1]
         metadata = {}
         for item in encoded.split(";"):
             if "=" not in item:
                 continue
             key, value = item.split("=", 1)
-            if key in {"requester_id", "waiting_channel_id", "support_channel_id", "request_closed", "support_channel_created", "support_category_id", "support_category_created", "supporter_id", "supporter_previous_voice_id"} and value.isdigit():
+            if key in allowed and value.isdigit():
                 metadata[key] = int(value)
         if metadata:
             return metadata
-    # Backwards compatibility with requests created using the original zero-width marker.
-    invisible_marker = "\u2063"
-    if invisible_marker not in footer:
-        return {}
-    encoded = footer.split(invisible_marker, 1)[1]
-    bits = []
-    for char in encoded:
-        if char == "\u200b":
-            bits.append("0")
-        elif char == "\u200c":
-            bits.append("1")
-        else:
-            return {}
-    if not bits or len(bits) % 8:
-        return {}
-    try:
-        raw = bytes(int("".join(bits[index:index + 8]), 2) for index in range(0, len(bits), 8))
-        value = json.loads(raw.decode("utf-8"))
-        return value if isinstance(value, dict) else {}
-    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
+
+    # New metadata is stored as zero-width bits in the description, never in the visible footer.
+    for source in (description, footer):
+        if "\u2063" not in source:
+            continue
+        encoded = source.split("\u2063", 1)[1]
+        bits = []
+        for char in encoded:
+            if char == "\u200b":
+                bits.append("0")
+            elif char == "\u200c":
+                bits.append("1")
+            else:
+                break
+        if not bits or len(bits) % 8:
+            continue
+        try:
+            raw = bytes(int("".join(bits[index:index + 8]), 2) for index in range(0, len(bits), 8))
+            value = json.loads(raw.decode("utf-8"))
+            if isinstance(value, dict):
+                return {key: int(item) for key, item in value.items() if key in allowed and str(item).isdigit()}
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+    return {}
 
 
 def _support_embed_set_metadata(embed, values):
-    """Persist workflow metadata in a Discord-safe ASCII footer marker."""
+    """Store workflow metadata invisibly in the embed description, keeping the footer clean."""
     metadata = _support_embed_metadata(embed)
     metadata.update(values or {})
+    allowed = ("requester_id", "waiting_channel_id", "support_channel_id", "request_closed", "support_channel_created", "support_category_id", "support_category_created", "supporter_id", "supporter_previous_voice_id")
+    metadata = {key: int(metadata[key]) for key in allowed if str(metadata.get(key, "")).isdigit()}
     footer = str(getattr(getattr(embed, "footer", None), "text", "") or "IRONWOLF • Voice Support")
     footer = footer.split("\u2063", 1)[0].split("IWVS1;", 1)[0].rstrip()
-    allowed = ("requester_id", "waiting_channel_id", "support_channel_id", "request_closed", "support_channel_created", "support_category_id", "support_category_created", "supporter_id", "supporter_previous_voice_id")
-    parts = [f"{key}={int(metadata[key])}" for key in allowed if str(metadata.get(key, "")).isdigit()]
-    embed.set_footer(text=footer + " IWVS1;" + ";".join(parts))
+    embed.set_footer(text=footer)
+
+    description = str(getattr(embed, "description", "") or "")
+    description = description.split("\u2063", 1)[0]
+    raw = json.dumps(metadata, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    invisible = "".join("\u200b" if bit == "0" else "\u200c" for byte in raw for bit in f"{byte:08b}")
+    embed.description = description + "\u2063" + invisible
 
 
 def _support_embed_field(embed, name):
@@ -6179,14 +6191,22 @@ def _support_embed_field(embed, name):
         except (TypeError, ValueError):
             pass
 
-    # Discord-safe fallback: the request embed already displays the requester
-    # and waiting-room mentions. These IDs survive footer loss/format changes.
+    # The request embed already displays the requester and waiting-room mentions.
     mention_pattern = {
         "requester_id": r"<@!?(\d+)>",
         "waiting_channel_id": r"<#(\d+)>",
+        "supporter_id": r"<@!?(\d+)>",
+        "support_channel_id": r"<#(\d+)>",
     }.get(name)
     if mention_pattern:
-        for field in embed.fields:
+        preferred_fields = {
+            "requester_id": ("Requesting member", "Hilfesuchendes Mitglied"),
+            "waiting_channel_id": ("Waiting room", "Warteraum"),
+            "supporter_id": ("Support agent", "Support-Team"),
+            "support_channel_id": ("Support room", "Support-Raum"),
+        }.get(name, ())
+        fields = sorted(embed.fields, key=lambda field: 0 if field.name in preferred_fields else 1)
+        for field in fields:
             match = re.search(mention_pattern, str(field.value or ""))
             if match:
                 try:
@@ -6194,7 +6214,6 @@ def _support_embed_field(embed, name):
                 except (TypeError, ValueError):
                     pass
 
-    # Backwards compatibility for requests that stored numeric IDs in fields.
     for field in embed.fields:
         if field.name == name:
             try:
@@ -6399,6 +6418,25 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
             stream_url, headers = await asyncio.to_thread(_voice_support_resolve_stream, source)
             parsed_stream = urlparse(stream_url)
             print(f"[VOICE SUPPORT] Waiting-room audio resolved for guild {guild.id}: {parsed_stream.hostname or 'local file'}{parsed_stream.path[:120]}", flush=True)
+            if not stream_url.startswith("https://"):
+                try:
+                    import subprocess
+                    from pathlib import Path
+                    if Path(stream_url).is_file():
+                        probe = await asyncio.to_thread(
+                            subprocess.run,
+                            ["ffmpeg", "-hide_banner", "-nostats", "-i", stream_url, "-t", "15", "-af", "volumedetect", "-f", "null", "-"],
+                            capture_output=True, text=True, timeout=25,
+                        )
+                        volume_output = (probe.stderr or "") + (probe.stdout or "")
+                        volume_lines = [line.strip() for line in volume_output.splitlines() if "mean_volume:" in line or "max_volume:" in line]
+                        print(
+                            f"[VOICE SUPPORT] AUDIO_DIAGNOSTIC guild={guild.id} file_bytes={Path(stream_url).stat().st_size} "
+                            f"ffmpeg_exit={probe.returncode} levels={' | '.join(volume_lines) if volume_lines else 'no volume levels reported'}.",
+                            flush=True,
+                        )
+                except Exception as diagnostic_error:
+                    print(f"[VOICE SUPPORT] Audio level diagnostic failed: {type(diagnostic_error).__name__}: {diagnostic_error}", flush=True)
             header_text = "".join(f"{key}: {value}\r\n" for key, value in headers.items())
             before_options = "-nostdin -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
             if header_text:
