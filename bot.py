@@ -6257,7 +6257,7 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                 requester = guild.get_member(requester_id)
                 if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
                     break
-                await channel.send_soundboard_sound(sound)
+                await channel.send_sound(sound)
                 await asyncio.sleep(6.0)
         else:
             stream_url, headers = await asyncio.to_thread(_voice_support_resolve_stream, source)
