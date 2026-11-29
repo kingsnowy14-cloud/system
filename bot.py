@@ -5585,7 +5585,7 @@ async def _apply_protection_action(member: discord.Member, action: str, reason: 
             except (discord.Forbidden, discord.HTTPException):
                 return True, "Verwarnung gespeichert; Direktnachricht konnte nicht zugestellt werden."
         if action == "timeout":
-            minutes = max(1, min(1440, int(timeout_minutes or 2)))
+            minutes = max(1, min(40320, int(timeout_minutes or 2)))
             await member.timeout(datetime.now(timezone.utc) + timedelta(minutes=minutes), reason=reason)
             return True, f"Timeout für {minutes} Minute(n)."
         if action == "kick":
@@ -6771,18 +6771,23 @@ async def on_message(message: discord.Message):
                     pass
                 else:
                     targets_text = ", ".join(target_names) or "eine geschützte Rolle/Person"
-                    try:
-                        await message.author.send(
-                            f"🐺 **IronWolf – Ping-Schutz**\nDeine Nachricht auf **{guild.name}** wurde gelöscht, "
-                            f"weil du {targets_text} gepingt hast. Diese Rolle bzw. Person ist geschützt. "
-                            "Bitte vermeide solche Erwähnungen."
-                        )
-                    except (discord.Forbidden, discord.HTTPException):
-                        pass
+                    ping_action = str(cfg.get("anti_ping_action", "warn")).lower()
+                    ping_minutes = max(1, min(1440, int(cfg.get("anti_ping_timeout_minutes", 5) or 5)))
+                    _, action_note = await _apply_protection_action(
+                        message.author, ping_action, "IronWolf Ping-Schutz: geschützte Erwähnung von " + targets_text, ping_minutes
+                    )
+                    if ping_action != "warn":
+                        try:
+                            await message.author.send(
+                                f"🐺 **IronWolf – Ping-Schutz**\nDeine Nachricht auf **{guild.name}** wurde gelöscht, "
+                                f"weil du {targets_text} gepingt hast. Aktion: {action_note}"
+                            )
+                        except (discord.Forbidden, discord.HTTPException):
+                            pass
                     try:
                         await security_log(guild, "🛡️ Ping-Schutz ausgelöst",
                             f"**Member:** {message.author.mention} (`{message.author.id}`)\n**Kanal:** {message.channel.mention}\n"
-                            f"**Geschützte Ziele:** {discord.utils.escape_markdown(targets_text)}\n**Nachricht gelöscht:** Ja",
+                            f"**Geschützte Ziele:** {discord.utils.escape_markdown(targets_text)}\n**Nachricht gelöscht:** Ja\n**Aktion:** {action_note}",
                             discord.Color.orange())
                     except Exception:
                         pass
@@ -7866,12 +7871,16 @@ async def on_member_join(member: discord.Member):
     if not member.bot:
         account_age_seconds = max(0, (datetime.now(timezone.utc) - member.created_at).total_seconds())
         if account_age_seconds < _NEW_ACCOUNT_ALERT_AGE_SECONDS:
+            alt_action = str(cfg.get("anti_alt_action", "warn")).lower()
+            alt_minutes = max(1, min(1440, int(cfg.get("anti_alt_timeout_minutes", 5) or 5)))
+            _, action_note = await _apply_protection_action(
+                member, alt_action, "IronWolf Anti-Alt: sehr junges Discord-Konto", alt_minutes
+            )
             await security_log(
                 member.guild,
                 "🔎 Neues Discord-Konto beigetreten",
                 f"{member.mention} (`{member.id}`) ist mit einem erst "
-                f"{account_age_seconds / 3600:.1f} Stunden alten Konto beigetreten. "
-                "Hinweis zur Moderatorenprüfung; keine automatische Strafe.",
+                f"{account_age_seconds / 3600:.1f} Stunden alten Konto beigetreten. Aktion: {action_note}",
                 discord.Color.orange(),
             )
     # Run welcome handling first so other optional modules cannot suppress it.
