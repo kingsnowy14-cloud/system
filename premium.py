@@ -172,6 +172,7 @@ def mark_expiry_dm_sent(user_id):
 
 PREMIUM_FEATURES = {
     "ticket": "Ticket-System Pro",
+    "voice_support": "Voice Support Premium (up to 5 waiting rooms)",
     "branding": "Custom Branding",
     "custom_bot": "Custom Bot Profile (server-specific)",
     "automation": "Automation Pro",
