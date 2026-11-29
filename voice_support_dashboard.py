@@ -62,8 +62,12 @@ def register():
             audio_url = request.form.get("audio_url", "").strip()
             if audio_url:
                 parsed = urlsplit(audio_url)
-                if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-                    abort(400, "Please enter a valid direct HTTPS audio URL.")
+                if parsed.scheme == "soundboard":
+                    sound_id = parsed.netloc or parsed.path.strip("/")
+                    if not sound_id.isdigit():
+                        abort(400, "Use a valid Discord soundboard sound ID.")
+                elif parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+                    abort(400, "Please enter a valid HTTPS audio or media URL.")
             uploaded = request.files.get("audio_file")
             current_audio_file = cfg.get("voice_support_audio_file", "")
             if uploaded and uploaded.filename:
@@ -130,7 +134,10 @@ def register():
         audio_url_value = html.escape(str(cfg.get("voice_support_audio_url") or ""), quote=True)
         audio_file = str(cfg.get("voice_support_audio_file") or "")
         audio_status = ("File saved: " + html.escape(audio_file)) if audio_file else ("Audio link saved." if audio_url_value else "No audio source configured.")
-        saved = '<div class="notice">Settings saved successfully.</div>' if request.args.get("saved") == "1" else ""
+        saved = '<div class="notice">✓ Settings saved successfully.</div>' if request.args.get("saved") == "1" else ""
+        preview_title = html.escape(str(cfg.get("voice_support_message_title") or "🎧 Voice Support Request"))
+        preview_message = html.escape(str(cfg.get("voice_support_message") or "A member needs help. Click the button below to claim this support request."))
+        preview_button = html.escape(str(cfg.get("voice_support_claim_label") or "Claim Voice Support"))
         # Live configuration and permission checks: these are read-only and help admins
         # identify exactly why a Voice Support workflow may fail before enabling it.
         import shutil
@@ -166,8 +173,20 @@ def register():
             add_check("Bot member loaded", False, "Could not load the bot member from Discord")
         audio_file_path = audio_dir / Path(audio_file).name if audio_file else None
         audio_ready = bool(audio_url_value or (audio_file_path and audio_file_path.is_file()))
-        add_check("Audio source", audio_ready, "HTTPS link or uploaded audio file" if audio_ready else "Optional — playback is skipped when no source is configured")
+        add_check("Audio source", audio_ready, "Uploaded file, media URL, or Discord soundboard link" if audio_ready else "Optional — playback is skipped when no source is configured")
         add_check("FFmpeg", bool(shutil.which("ffmpeg")), "Required for voice playback")
+        if audio_url_value:
+            from urllib.parse import parse_qs, urlsplit
+            parsed_audio = urlsplit(audio_url_value)
+            is_soundboard = parsed_audio.scheme == "soundboard" or (
+                parsed_audio.hostname in {"cdn.discordapp.com", "media.discordapp.net"}
+                and parsed_audio.path.startswith("/soundboard-sounds/")
+            ) or any(key in parse_qs(parsed_audio.query) for key in ("soundboardSoundId", "soundboard_sound_id", "sound_id"))
+            if is_soundboard and bot_member:
+                sound_perms = (live_waiting[0].permissions_for(bot_member) if live_waiting else bot_member.guild_permissions)
+                add_check("Use Discord Soundboard", bool(sound_perms.speak and sound_perms.use_soundboard), "IronWolf needs Speak and Use Soundboard in the support voice channel")
+                if parse_qs(parsed_audio.query).get("source_guild_id") or parse_qs(parsed_audio.query).get("sourceGuildId"):
+                    add_check("External soundboard sounds", bool(sound_perms.use_external_sounds), "Required when the sound comes from another server")
         check_rows = "".join(
             '<div class="row"><strong>' + ("✅ " if ok else "⚠️ ") + html.escape(label) +
             '</strong><span class="muted">' + html.escape(detail) + '</span></div>'
@@ -182,7 +201,23 @@ def register():
         )
         body = (
             '<style>'
-            '.vs-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}'
+            '.vs-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;background:radial-gradient(ellipse at 85% 15%,rgba(75,151,255,.22),transparent 42%),linear-gradient(135deg,rgba(18,34,58,.96),rgba(8,15,28,.98));border:1px solid rgba(126,180,255,.2)}'
+            '.vs-intro h1{font-size:clamp(28px,4vw,40px);letter-spacing:-.04em;margin:10px 0 7px}'
+            '.vs-layout{margin-top:18px}'
+            '.vs-panel{background:linear-gradient(160deg,rgba(21,34,55,.92),rgba(10,17,30,.96));border:1px solid rgba(134,177,226,.14);box-shadow:0 12px 35px rgba(0,0,0,.16);border-radius:18px;padding:22px}'
+            '.vs-panel h2{font-size:17px;letter-spacing:-.02em}'
+            '.vs-panel .vs-subtitle{line-height:1.55}'
+            '.vs-preview{margin-top:18px;border:1px solid rgba(128,177,239,.18);background:linear-gradient(145deg,rgba(20,33,54,.96),rgba(9,16,29,.98));border-radius:18px;padding:20px}'
+            '.vs-preview-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.8fr);gap:22px;align-items:center}'
+            '.vs-discord-embed{display:flex;overflow:hidden;border:1px solid rgba(255,255,255,.1);border-radius:12px;background:#1e2430;box-shadow:0 12px 35px rgba(0,0,0,.22)}'
+            '.vs-embed-accent{width:4px;background:linear-gradient(180deg,#73c5ff,#7c8dff)}'
+            '.vs-embed-content{padding:17px 18px;min-width:0}'
+            '.vs-embed-title{font-size:16px;font-weight:800;color:#f4f7ff;margin-bottom:8px}'
+            '.vs-embed-description{font-size:13px;color:#c5ccda;line-height:1.55;white-space:pre-wrap}'
+            '.vs-preview-meta{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}'
+            '.vs-preview-meta span{padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.06);color:#c7d2e3;font-size:12px}'
+            '.vs-preview-button{display:inline-flex;margin-top:16px;padding:10px 15px;border-radius:9px;background:#3979d8;color:white;font-size:13px;font-weight:800}'
+            '.vs-audio-note{padding:12px 14px;border:1px solid rgba(113,169,235,.16);border-radius:12px;background:rgba(75,135,210,.08);font-size:12px;line-height:1.6;color:var(--muted)}'
             '.vs-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}'
             '.vs-panel{margin:0;min-width:0}'
             '.vs-panel h2{display:flex;align-items:center;gap:9px;margin:0 0 8px}'
@@ -202,6 +237,8 @@ def register():
             '<span class="vs-chip">IRONWOLF CONTROL CENTER</span></section>'
             + diagnostics.replace('<section class="card">','<section class="card vs-diagnostics">')
             + saved
+            + '<section class="vs-preview"><div class="vs-preview-layout"><div><span class="pill">LIVE MESSAGE PREVIEW</span><h2 style="margin:12px 0 6px">What your members will see</h2><p class="vs-subtitle">This preview updates as you edit the notification fields.</p><div class="vs-discord-embed"><div class="vs-embed-accent"></div><div class="vs-embed-content"><div class="vs-embed-title" id="vs-preview-title">' + preview_title + '</div><div class="vs-embed-description" id="vs-preview-message">' + preview_message + '</div><div class="vs-preview-meta"><span>👤 Example member</span><span>🔊 Waiting room</span></div><div class="vs-preview-button" id="vs-preview-button">' + preview_button + '</div></div></div></div><div><span class="pill">AUDIO ENGINE</span><h3 style="margin:12px 0 8px">Native soundboard + media playback</h3><p class="vs-subtitle">Use uploaded MP3/WAV/OGG files, direct audio URLs, supported media-page links, or a Discord soundboard sound CDN link. Soundboard sounds use Discord’s native soundboard API; other links are resolved to a playable audio stream.</p><div class="vs-audio-note">Tip: a Discord soundboard CDN link looks like <code>https://cdn.discordapp.com/soundboard-sounds/SOUND_ID</code>. Native soundboard playback repeats during the active support session.</div></div></div></section>'
+            + '<script>(function(){const pairs=[["message_title","vs-preview-title"],["message_text","vs-preview-message"],["claim_label","vs-preview-button"]];pairs.forEach(([a,b])=>{const x=document.getElementById(a),y=document.getElementById(b);if(x&&y)x.addEventListener("input",()=>y.textContent=x.value||"—");});})();</script>'
             + '<form method="post" enctype="multipart/form-data" class="vs-layout">' + d._csrf_field()
             + '<section class="card vs-panel"><h2>01 · Workflow</h2><p class="vs-subtitle">Choose where requests begin and how many waiting rooms are monitored.</p>'
             + '<div class="check"><input type="checkbox" id="enabled" name="enabled"' + checked + '><label for="enabled">Enable Voice Support</label></div>'
@@ -228,8 +265,8 @@ def register():
             + '<section class="card vs-panel"><h2>04 · Voice playback</h2><p class="vs-subtitle">Choose the audio IronWolf plays in the voice channel while a support case is active.</p>'
             + '<p class="muted">' + audio_status + '</p>'
             + '<label for="audio_file">Upload audio (MP3, WAV, OGG, M4A, FLAC; maximum 8 MB)</label><input id="audio_file" name="audio_file" type="file" accept=".mp3,.wav,.ogg,.oga,.m4a,.flac,audio/*">'
-            + '<label for="audio_url">Or enter a direct HTTPS audio URL</label><input id="audio_url" name="audio_url" type="url" placeholder="https://example.com/audio.mp3" value="' + audio_url_value + '">'
-            + '<p class="vs-subtitle">Uploading a file replaces the URL; entering a URL replaces the uploaded file. The URL must point directly to a reachable audio stream.</p>'
+            + '<label for="audio_url">Audio, media, or Discord soundboard link</label><input id="audio_url" name="audio_url" type="text" placeholder="https://cdn.discordapp.com/soundboard-sounds/SOUND_ID" value="' + audio_url_value + '">'
+            + '<p class="vs-subtitle">Supports direct audio URLs, supported media pages (resolved with yt-dlp), Discord soundboard CDN links, and soundboard://SOUND_ID. Uploading a file replaces the link; entering a link replaces the uploaded file.</p>'
             + '</section>'
             + '<div class="vs-savebar"><button type="submit">Save Voice Support settings</button></div>'
             + '</form>'
