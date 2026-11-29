@@ -440,9 +440,12 @@ class SecuritySuite(commands.Cog):
         except (discord.Forbidden, discord.HTTPException):
             pass
         try:
-            # The dashboard stores protection actions in the main per-guild config.
-            from bot import _apply_protection_action, guild_config as main_guild_config
-            main_cfg = main_guild_config(message.guild.id)
+            # The main bot exposes the shared action handler on its live instance.
+            apply_action = getattr(self.bot, "_apply_protection_action", None)
+            get_main_config = getattr(self.bot, "_guild_config", None)
+            if not callable(apply_action) or not callable(get_main_config):
+                raise RuntimeError("Shared protection action handler is unavailable.")
+            main_cfg = get_main_config(message.guild.id)
             action_key = "anti_invite_action" if invite_match else "anti_scam_action"
             timeout_key = "anti_invite_timeout_minutes" if invite_match else "anti_scam_timeout_minutes"
             action = str(main_cfg.get(action_key, "")).lower()
@@ -450,7 +453,7 @@ class SecuritySuite(commands.Cog):
                 action = "warn"
             default_minutes = 5
             minutes = max(1, min(1440, int(main_cfg.get(timeout_key, default_minutes) or default_minutes)))
-            _, action_note = await _apply_protection_action(
+            _, action_note = await apply_action(
                 message.author, action, "IronWolf Anti-Invite" if invite_match else "IronWolf Anti-Scam", minutes
             )
         except Exception as exc:
