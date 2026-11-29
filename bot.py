@@ -6216,6 +6216,9 @@ class ClaimVoiceSupportView(discord.ui.View):
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
             requester: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True),
+            # The person who clicked "claim" must also be able to see and join
+            # the private room, including moderators who do not hold the support role.
+            interaction.user: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True),
         }
         if role:
             overwrites[role] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True)
