@@ -6500,7 +6500,7 @@ class ClaimVoiceSupportView(discord.ui.View):
             return
         updated = embed.copy() if embed else discord.Embed(title="🎧 Voice-Support")
         updated.title = _voice_support_text(guild.id, "🎧 Voice Support · In Progress", "🎧 Voice Support · In Bearbeitung")
-        updated.description = _voice_support_text(guild.id, "A support agent has taken this request.", "Diese Anfrage wurde von einem Support-Teammitglied übernommen.")
+        updated.description = None
         updated.clear_fields()
         updated.add_field(name=_voice_support_text(guild.id, "Member", "Mitglied"), value=requester.mention, inline=True)
         updated.add_field(name=_voice_support_text(guild.id, "Support agent", "Support-Team"), value=interaction.user.mention, inline=True)
