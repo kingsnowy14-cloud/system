@@ -2480,7 +2480,6 @@ def admin_system_modules():
                 + '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
                 + '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
                 + '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
-                + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/save-draft">💾 Entwurf speichern</button></div>'
                 + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Nachricht speichern</button>'
                 + ('<a class="button secondary" href="' + message_url + '" target="_blank" rel="noopener">Discord-Nachricht öffnen ↗</a>' if message_url else '')
                 + '</div>'
@@ -2501,6 +2500,7 @@ def admin_system_modules():
                 '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
                 '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
                 '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
+                + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/save-draft">💾 Entwurf speichern</button></div>'
             )
 
         download = (
