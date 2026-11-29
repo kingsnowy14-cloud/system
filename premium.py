@@ -177,12 +177,17 @@ PREMIUM_FEATURES = {
     "automation": "Automation Pro",
     "applications": "Pro application system (unlimited panels and questions)",
     "application_ai_estimate": "AI-assisted application review",
-    "shift_tracker": "Schicht- und Zeiterfassungssystem",
     "wolfanalytics": "WolfAnalytics",
 }
 
+FREE_FEATURES = {
+    "shift_tracker": "Schicht- und Zeiterfassungssystem",
+    "server_boost": "Server-Booster-System",
+    "invite_tracker": "Invite-Tracker-System",
+}
+
 PLAN_FEATURES = {
-    "free": frozenset(),
+    "free": frozenset(FREE_FEATURES),
     "premium": frozenset(PREMIUM_FEATURES),
 }
 
@@ -212,7 +217,7 @@ def has_feature(user_id, feature):
 
 
 def feature_label(feature):
-    return PREMIUM_FEATURES.get(feature, "Unbekanntes Premium-Modul")
+    return PREMIUM_FEATURES.get(feature, FREE_FEATURES.get(feature, "Unbekanntes Modul"))
 
 
 def guild_trial_active(guild_config):
@@ -228,6 +233,9 @@ def guild_trial_active(guild_config):
 
 
 def guild_has_feature(guild_config, feature):
+    # These community systems are permanently available on the Free plan.
+    if feature in FREE_FEATURES:
+        return True
     if not isinstance(guild_config, dict) or feature not in PREMIUM_FEATURES:
         return False
     override_plan = guild_config.get("premium_server_override")
