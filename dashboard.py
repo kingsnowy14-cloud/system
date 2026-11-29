@@ -1481,33 +1481,32 @@ main{{position:relative!important;z-index:1!important;}}
 .module-nav{{scroll-padding-block:16px!important;}}
 
 
-/* IRONWOLF // GALACTIC WOLF COMMAND UI */
-:root{{--bg:#050912;--panel:#0b1422;--panel2:#101e31;--text:#eaf5ff;--muted:#91a9c2;--accent:#69e5ff;--accent2:#c3f6ff;--border:rgba(91,190,224,.22);--shadow:0 24px 70px rgba(0,0,0,.52);--glow:rgba(25,168,218,.18);}}
-body{{background:radial-gradient(ellipse at 50% -18%,rgba(19,87,132,.35),transparent 42%),radial-gradient(ellipse at 0% 50%,rgba(0,188,212,.10),transparent 34%),linear-gradient(180deg,#050912 0%,#080f1c 48%,#03060d 100%)!important;background-attachment:fixed!important;}}
-body::before{{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;background-image:linear-gradient(rgba(99,201,235,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(99,201,235,.07) 1px,transparent 1px);background-size:54px 54px;mask-image:linear-gradient(to bottom,black,transparent 85%);}}
-.top-nav{{background:linear-gradient(100deg,rgba(3,8,16,.98),rgba(8,21,36,.97),rgba(3,8,16,.98))!important;border-bottom:1px solid rgba(89,221,255,.32)!important;box-shadow:0 8px 36px rgba(0,0,0,.55),0 1px 0 rgba(79,213,255,.1)!important;}}
-.top-nav .brand-mark{{color:#eafaff!important;letter-spacing:2px!important;text-shadow:0 0 16px rgba(70,219,255,.4)!important;}}
-.top-nav .brand-mark::first-letter{{color:#72edff!important;}}
-nav a.nav-server,.top-nav a.nav-server{{background:linear-gradient(120deg,rgba(16,87,120,.35),rgba(17,37,66,.65))!important;border-color:rgba(88,207,239,.28)!important;color:#c9f5ff!important;}}
-.card{{background:linear-gradient(145deg,rgba(12,25,42,.96),rgba(6,14,26,.98))!important;border:1px solid rgba(89,190,224,.2)!important;border-radius:15px!important;box-shadow:0 18px 48px rgba(0,0,0,.42),inset 0 1px rgba(178,239,255,.035)!important;backdrop-filter:blur(16px)!important;}}
-.card::before{{height:2px!important;background:linear-gradient(90deg,#67edff,#287ebc 48%,transparent)!important;box-shadow:0 0 16px rgba(77,221,255,.5)!important;}}
-.card::after{{background:rgba(31,163,205,.12)!important;}}
-h1,h2{{color:#effaff!important;text-shadow:0 0 24px rgba(73,196,231,.12);}}
-h3{{color:#7feaff!important;letter-spacing:1.5px!important;}}
-a{{color:#83eaff;}}
-button,.button{{background:linear-gradient(120deg,#8af1ff,#319bc8 55%,#23608e)!important;color:#04111c!important;border:1px solid rgba(149,241,255,.48)!important;box-shadow:0 7px 22px rgba(20,166,210,.16)!important;text-transform:uppercase;letter-spacing:.35px;}}
-button.secondary,.button.secondary{{background:linear-gradient(120deg,rgba(22,51,75,.9),rgba(10,24,41,.95))!important;color:#d9f7ff!important;border-color:rgba(92,191,224,.27)!important;}}
-input[type=text],input[type=password],input[type=search],select,textarea{{background:rgba(3,10,19,.9)!important;border-color:rgba(88,190,223,.27)!important;color:#e8faff!important;}}
-input:focus,select:focus,textarea:focus{{border-color:#65e8ff!important;box-shadow:0 0 0 3px rgba(69,211,243,.13),0 0 18px rgba(53,195,231,.1)!important;}}
-.pill{{background:rgba(36,159,192,.13)!important;border-color:rgba(89,218,244,.35)!important;color:#a8f3ff!important;}}
-.module-nav{{background:linear-gradient(180deg,rgba(5,14,25,.98),rgba(4,9,18,.98))!important;border-right:1px solid rgba(77,194,225,.2)!important;}}
-.module-nav-link{{border:1px solid transparent!important;color:#b9cede!important;}}
-.module-nav-link:hover{{background:rgba(38,148,185,.15)!important;border-color:rgba(79,213,245,.25)!important;color:#e4fbff!important;}}
-.module-nav-link.is-active,.module-nav-link.active,.module-nav-link[aria-current="page"]{{background:linear-gradient(90deg,rgba(28,154,192,.23),rgba(18,47,75,.32))!important;border-color:rgba(95,222,248,.38)!important;color:#bdf7ff!important;box-shadow:inset 3px 0 #67eaff,0 0 18px rgba(44,190,225,.08)!important;}}
-.dashboard-metric{{background:linear-gradient(145deg,rgba(10,28,46,.95),rgba(5,13,24,.96))!important;border-color:rgba(85,188,222,.2)!important;}}
-::selection{{background:rgba(75,215,244,.32);color:#fff;}}
-@media(prefers-reduced-motion:no-preference){{.card,.dashboard-card,button,.button{{transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(94,224,255,.48)!important;box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 22px rgba(45,193,228,.08)!important;}}}}
-
+/* IRONWOLF // STARRY WOLF COMMAND UI */
+:root{{--bg:#101a31;--panel:#1a2a48;--panel2:#223858;--text:#f4f8ff;--muted:#b5c8e3;--accent:#9cecff;--accent2:#e1f8ff;--border:rgba(160,218,255,.34);--shadow:0 22px 65px rgba(2,9,25,.38);--glow:rgba(103,198,255,.24);}}
+body{{background:radial-gradient(ellipse at 50% -12%,rgba(113,190,255,.36),transparent 42%),radial-gradient(ellipse at 8% 30%,rgba(107,157,255,.2),transparent 34%),radial-gradient(ellipse at 92% 18%,rgba(143,226,255,.19),transparent 32%),linear-gradient(180deg,#172746 0%,#101b33 52%,#0b1428 100%)!important;background-attachment:fixed!important;}}
+body::before{{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.72;background-image:radial-gradient(2px 2px at 7% 13%,#fff 45%,transparent 60%),radial-gradient(1.5px 1.5px at 18% 72%,#dff8ff 45%,transparent 60%),radial-gradient(2px 2px at 29% 34%,#fff 45%,transparent 60%),radial-gradient(1px 1px at 41% 86%,#d9edff 45%,transparent 60%),radial-gradient(2px 2px at 53% 19%,#fff 45%,transparent 60%),radial-gradient(1.5px 1.5px at 64% 61%,#e6faff 45%,transparent 60%),radial-gradient(2px 2px at 77% 28%,#fff 45%,transparent 60%),radial-gradient(1px 1px at 89% 78%,#d9edff 45%,transparent 60%),radial-gradient(1.5px 1.5px at 96% 9%,#fff 45%,transparent 60%);background-size:380px 310px;animation:iwStarDrift 48s linear infinite;}}
+body::after{{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.36;background:radial-gradient(ellipse at 50% 0%,rgba(132,211,255,.2),transparent 58%),radial-gradient(ellipse at 80% 75%,rgba(101,148,255,.12),transparent 38%);animation:iwStarGlow 8s ease-in-out infinite alternate;}}
+.top-nav{{background:linear-gradient(100deg,rgba(15,28,52,.96),rgba(27,48,78,.96),rgba(15,28,52,.96))!important;border-bottom:1px solid rgba(160,226,255,.42)!important;box-shadow:0 8px 34px rgba(2,9,25,.34),0 0 22px rgba(112,202,255,.12)!important;}}
+.top-nav .brand-mark{{color:#f5fbff!important;letter-spacing:2px!important;text-shadow:0 0 18px rgba(137,224,255,.6)!important;}}
+.top-nav .brand-mark::first-letter{{color:#a7efff!important;}}
+nav a.nav-server,.top-nav a.nav-server{{background:linear-gradient(120deg,rgba(91,155,205,.24),rgba(62,100,154,.3))!important;border-color:rgba(163,222,255,.34)!important;color:#e3f7ff!important;}}
+.card{{background:linear-gradient(145deg,rgba(34,54,86,.96),rgba(23,39,66,.98))!important;border:1px solid rgba(158,211,246,.32)!important;border-radius:17px!important;box-shadow:0 18px 48px rgba(2,9,25,.3),inset 0 1px rgba(229,247,255,.09)!important;}}
+.card::before{{background:linear-gradient(90deg,rgba(167,235,255,.9),rgba(123,170,255,.18),transparent)!important;}}
+h1,h2,h3{{color:#f3f9ff!important;text-shadow:0 0 18px rgba(135,207,255,.15);}}
+p,.muted,small{{color:var(--muted);}}
+button,.button{{border:1px solid rgba(170,228,255,.4)!important;box-shadow:0 5px 18px rgba(3,12,30,.24),0 0 14px rgba(110,196,255,.08)!important;}}
+input,select,textarea{{background:rgba(10,22,43,.78)!important;color:#f4f9ff!important;border-color:rgba(157,207,244,.32)!important;}}
+input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
+.pill,.badge{{background:rgba(117,190,238,.18)!important;border-color:rgba(161,221,255,.38)!important;color:#e6f8ff!important;}}
+.module-nav{{background:linear-gradient(180deg,rgba(25,43,72,.98),rgba(15,28,50,.98))!important;border-color:rgba(154,212,248,.26)!important;}}
+.module-nav a.active,.module-nav a[aria-current="page"]{{background:rgba(122,194,238,.2)!important;color:#f1fbff!important;box-shadow:inset 3px 0 #a5eaff,0 0 16px rgba(124,202,255,.12)!important;}}
+.dashboard-metric{{background:linear-gradient(145deg,rgba(39,64,100,.96),rgba(23,41,70,.97))!important;border-color:rgba(157,215,251,.3)!important;}}
+::selection{{background:rgba(144,222,255,.38);color:#fff;}}
+@keyframes iwStarDrift{{from{{background-position:0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0;}}to{{background-position:0 310px,0 310px,0 310px,0 310px,0 310px,0 310px,0 310px,0 310px,0 310px;}}}}
+@keyframes iwStarGlow{{0%{{opacity:.22;}}100%{{opacity:.5;}}}}
+@media(prefers-reduced-motion:no-preference){{.card,.dashboard-card,button,.button{{transition:transform .24s ease,border-color .24s ease,box-shadow .24s ease!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(180,237,255,.62)!important;box-shadow:0 24px 60px rgba(2,9,25,.38),0 0 24px rgba(126,210,255,.14)!important;}}}}
+@media(prefers-reduced-motion:reduce){{body::before,body::after{{animation:none!important;}}}}
+ 
 {home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>Powered by IronWolf Studios</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
