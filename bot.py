@@ -6402,6 +6402,9 @@ async def register_voice_support_views():
 
 @bot.listen("on_voice_state_update")
 async def voice_support_waiting_room(member, before, after):
+    # Ignore the bot's own voice-state update when it joins the waiting room.
+    if member.bot:
+        return
     active = _voice_support_active_requesters.get(member.guild.id)
     if active and member.id == active[0] and before.channel and before.channel.id == active[1] and (after.channel is None or after.channel.id != active[1]):
         playback_task = _voice_support_playback_tasks.get(member.guild.id)
