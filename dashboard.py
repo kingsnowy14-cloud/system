@@ -38,6 +38,23 @@ MANAGE_GUILD = 0x20
 ADMINISTRATOR = 0x8
 MODULE_OUTPUT_DIR = data_path("created_modules")
 MODULE_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+SYSTEM_MODULES_FILE = data_path("system_modules.json")
+
+
+def _system_modules_read():
+    try:
+        value = json.loads(SYSTEM_MODULES_FILE.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _system_modules_write(value):
+    temporary = SYSTEM_MODULES_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, SYSTEM_MODULES_FILE)
+
+
 WEBSITE_VERSION = "1.0.0"
 
 app = Flask("ironwolf_dashboard")
@@ -2411,16 +2428,134 @@ def website_statistics():
 
 @app.route("/admin/system-modules")
 def admin_system_modules():
-    """Private planning area for unreleased IronWolf modules and ideas."""
+    """Private staging area for module drafts and explicit Discord publishing."""
     if str(session.get("user_id", "")) != "1493110334280564807":
         abort(403)
+    modules = _system_modules_read()
+    guilds = list(getattr(_bot, "guilds", []) or [])
+    channel_options = []
+    for server in guilds:
+        for channel in getattr(server, "text_channels", []):
+            perms = channel.permissions_for(server.me) if getattr(server, "me", None) else None
+            if perms and perms.send_messages and perms.embed_links:
+                label = f"{server.name} · #{channel.name}"
+                channel_options.append((f"{server.id}:{channel.id}", label))
+    channel_options.sort(key=lambda item: item[1].casefold())
+    cards = []
+    for module in sorted(modules.values(), key=lambda item: item.get("created_at", ""), reverse=True):
+        module_id = str(module.get("id", ""))
+        status = str(module.get("status", "draft"))
+        selected = str(module.get("target_channel", ""))
+        options = '<option value="">Discord-Kanal auswählen …</option>' + "".join(
+            '<option value="' + html.escape(value, quote=True) + '"' + (" selected" if value == selected else "") + '>' + html.escape(label) + '</option>'
+            for value, label in channel_options
+        )
+        published = ""
+        if module.get("message_url"):
+            published = '<p class="muted"><a href="' + html.escape(str(module["message_url"]), quote=True) + '" target="_blank" rel="noopener">Veröffentlichte Discord-Nachricht öffnen →</a></p>'
+        cards.append(
+            '<article class="card" style="border:1px solid var(--border);margin:14px 0">'
+            '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">'
+            '<div><span class="pill">' + ("VERÖFFENTLICHT" if status == "published" else "PRIVATER ENTWURF") + '</span>'
+            '<h2 style="margin:10px 0 4px">' + html.escape(str(module.get("name", "Neues Modul"))) + '</h2>'
+            '<p class="muted" style="margin:0">/' + html.escape(str(module.get("command", ""))) + ' · Erstellt ' + html.escape(str(module.get("created_at", ""))) + '</p></div>'
+            '<span class="muted">' + ("Im Discord veröffentlicht" if status == "published" else "Nur für dich sichtbar") + '</span></div>'
+            '<form method="post" action="/admin/system-modules/' + html.escape(module_id, quote=True) + '/publish" style="margin-top:16px">'
+            + _csrf_field()
+            + '<label for="module-title-' + html.escape(module_id, quote=True) + '">Anzeigetitel</label>'
+            + '<input id="module-title-' + html.escape(module_id, quote=True) + '" name="title" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '" required>'
+            + '<label for="module-description-' + html.escape(module_id, quote=True) + '">Öffentliche Kurzbeschreibung</label>'
+            + '<textarea id="module-description-' + html.escape(module_id, quote=True) + '" name="description" rows="3" maxlength="1000" required>' + html.escape(str(module.get("description", ""))) + '</textarea>'
+            + '<label for="module-channel-' + html.escape(module_id, quote=True) + '">Veröffentlichungskanal</label>'
+            + '<select id="module-channel-' + html.escape(module_id, quote=True) + '" name="target_channel" required>' + options + '</select>'
+            + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">'
+            + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else '<button class="button" type="submit">📣 Im Discord veröffentlichen</button>')
+            + '<a class="button secondary" href="/admin/system-modules/' + html.escape(module_id, quote=True) + '/download">Privaten Modulcode ansehen</a></div></form>'
+            + published + '</article>'
+        )
     body = (
-        '<section class="card"><h1>🧩 Interne Systemmodule &amp; Ideen</h1>'
-        '<p>Dieser Bereich ist ausschließlich für den Website-Admin sichtbar. Neue Module, Konzepte und geplante Funktionen bleiben hier intern, bis sie ausdrücklich zur Veröffentlichung freigegeben werden.</p>'
-        '<div class="notice">Noch keine unveröffentlichten Module eingetragen.</div>'
-        '<p class="muted">Bestehende Website-Module bleiben öffentlich erreichbar. Premium-Verwaltung bleibt separat geschützt.</p></section>'
+        '<section class="card"><span class="pill">PRIVATE · ADMIN ONLY</span><h1>🧩 Interne Systemmodule</h1>'
+        '<p>Neue Module werden zuerst als private Entwürfe gespeichert. Nur du kannst sie hier ansehen, Beschreibung und Zielkanal einstellen und mit „Im Discord veröffentlichen“ eine Ankündigung senden. Der Python-Modulcode wird dabei niemals öffentlich gemacht oder automatisch geladen.</p>'
+        '<div class="dashboard-metrics"><div class="dashboard-metric"><strong>' + str(len(modules)) + '</strong><span>Gespeicherte Module</span></div>'
+        '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "draft")) + '</strong><span>Private Entwürfe</span></div>'
+        '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "published")) + '</strong><span>Veröffentlicht</span></div></div>'
+        + ('<div class="notice">Noch keine Module angelegt. Neue Module erscheinen nach dem Erstellen automatisch hier.</div>' if not cards else ''.join(cards))
+        + '<p class="muted">Voice Support bleibt ein privates, nicht veröffentlichtes Modul, bis du es ausdrücklich freigibst.</p></section>'
     )
     return _render("Interne Systemmodule", body)
+
+
+@app.route("/admin/system-modules/<module_id>/publish", methods=["POST"])
+def admin_publish_system_module(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    modules = _system_modules_read()
+    module = modules.get(module_id)
+    if not module:
+        abort(404)
+    if module.get("status") == "published":
+        abort(409, "Dieses Modul wurde bereits veröffentlicht.")
+    title = request.form.get("title", "").strip()[:180]
+    description = request.form.get("description", "").strip()[:1000]
+    target = request.form.get("target_channel", "").strip()
+    if not title or not description or not re.fullmatch(r"\d{5,25}:\d{5,25}", target):
+        abort(400, "Bitte Titel, Beschreibung und einen gültigen Discord-Kanal auswählen.")
+    try:
+        guild_id, channel_id = (int(value) for value in target.split(":", 1))
+    except ValueError:
+        abort(400)
+    guild = _bot.get_guild(guild_id) if _bot else None
+    channel = guild.get_channel(channel_id) if guild else None
+    if not isinstance(channel, discord.TextChannel):
+        abort(400, "Der ausgewählte Discord-Kanal ist nicht verfügbar.")
+    member = guild.me
+    perms = channel.permissions_for(member) if member else None
+    if not perms or not (perms.send_messages and perms.embed_links):
+        abort(403, "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ in diesem Kanal.")
+    embed = discord.Embed(
+        title=title,
+        description=description,
+        color=discord.Color.from_rgb(74, 145, 255),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(name="IRONWOLF · SYSTEM MODULES", icon_url=guild.icon.url if guild.icon else None)
+    embed.add_field(name="Modul", value=str(module.get("name", "IronWolf module"))[:256], inline=True)
+    embed.add_field(name="Slash-Befehl", value="/" + str(module.get("command", ""))[:100], inline=True)
+    embed.set_footer(text="IronWolf · Offizielle Modulankündigung")
+    future = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), _bot.loop)
+    try:
+        message = future.result(timeout=25)
+    except Exception as exc:
+        abort(502, "Discord konnte die Ankündigung nicht senden: " + type(exc).__name__)
+    module.update({
+        "title": title,
+        "description": description,
+        "target_channel": target,
+        "status": "published",
+        "published_at": datetime.now(timezone.utc).isoformat(),
+        "published_message_id": str(message.id),
+        "message_url": message.jump_url,
+    })
+    modules[module_id] = module
+    _system_modules_write(modules)
+    _audit_dashboard_change(guild.id, "System Modules", session.get("user_id"), "Published " + str(module.get("name", "")))
+    return redirect(url_for("admin_system_modules", published="1"))
+
+
+@app.route("/admin/system-modules/<module_id>/download")
+def admin_download_system_module(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    module = _system_modules_read().get(module_id)
+    if not module:
+        abort(404)
+    response = make_response(str(module.get("code", "")))
+    response.headers["Content-Type"] = "text/plain; charset=utf-8"
+    response.headers["Content-Disposition"] = 'inline; filename="' + re.sub(r"[^A-Za-z0-9_.-]", "_", str(module.get("name", "module"))) + '.py"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/privacy")
@@ -9729,6 +9864,20 @@ async def setup(bot: commands.Bot):
 '''
     filename = MODULE_OUTPUT_DIR / f"{name}.py"
     filename.write_text(code, encoding="utf-8")
+    modules = _system_modules_read()
+    module_id = secrets.token_urlsafe(12)
+    modules[module_id] = {
+        "id": module_id,
+        "name": name,
+        "command": command,
+        "title": name.replace("_", " "),
+        "description": description or f"Neues IronWolf-Modul: {name}",
+        "guild_id": str(guild.id),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "draft",
+        "code": code,
+    }
+    _system_modules_write(modules)
     response = make_response(code)
     response.headers["Content-Type"] = "text/x-python; charset=utf-8"
     response.headers["Content-Disposition"] = f'attachment; filename="{name}.py"'
