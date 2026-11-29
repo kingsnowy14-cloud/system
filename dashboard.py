@@ -9781,8 +9781,8 @@ def guild_wolfshield(guild_id):
         role_key = "protection_" + module + "_allowed_role_ids"
         channel_key = "protection_" + module + "_allowed_channel_ids"
         if module == "invites":
-            selected_roles = {str(value) for value in cfg.get(role_key, cfg.get("allowed_invite_role_ids", []))}
-            selected_channels = {str(value) for value in cfg.get(channel_key, cfg.get("allowed_invite_channel_ids", []))}
+            selected_roles = {str(value) for value in (cfg.get(role_key) or cfg.get("allowed_invite_role_ids", []))}
+            selected_channels = {str(value) for value in (cfg.get(channel_key) or cfg.get("allowed_invite_channel_ids", []))}
         else:
             selected_roles = {str(value) for value in cfg.get(role_key, [])}
             selected_channels = {str(value) for value in cfg.get(channel_key, [])}
