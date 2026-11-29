@@ -6116,6 +6116,7 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         voice_client = guild.voice_client
         if voice_client is None or not voice_client.is_connected():
             voice_client = await channel.connect()
+        await asyncio.sleep(1)
         while True:
             requester = guild.get_member(requester_id)
             if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
@@ -6206,7 +6207,7 @@ class ClaimVoiceSupportView(discord.ui.View):
         if role:
             overwrites[role] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True)
         if guild.me:
-            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, manage_channels=True, move_members=True)
+            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, manage_channels=True, move_members=True)
         support_channel = None
         created_channel = False
         existing_id = cfg.get("voice_support_existing_channel")
