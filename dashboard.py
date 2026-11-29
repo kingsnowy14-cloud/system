@@ -2478,7 +2478,7 @@ def admin_system_modules():
             + '<label for="module-title-' + html.escape(module_id, quote=True) + '">Anzeigetitel</label>'
             + '<input id="module-title-' + html.escape(module_id, quote=True) + '" name="title" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '" required>'
             + '<label for="module-description-' + html.escape(module_id, quote=True) + '">Öffentliche Kurzbeschreibung</label>'
-            + '<textarea id="module-description-' + html.escape(module_id, quote=True) + '" name="description" rows="3" maxlength="1000" required>' + html.escape(str(module.get("description", ""))) + '</textarea>'
+            + '<textarea id="module-description-' + html.escape(module_id, quote=True) + '" name="description" rows="10" maxlength="3500" required style="min-height:240px;resize:vertical">' + html.escape(str(module.get("description", ""))) + '</textarea>'
             + '<label>Fester Veröffentlichungskanal</label>'
             + '<p class="muted">Nur im festgelegten Modul-Ankündigungskanal · <code>1566181537655816303</code></p>'
             + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">'
@@ -2513,7 +2513,7 @@ def admin_publish_system_module(module_id):
     if module.get("publish_blocked"):
         abort(409, "Dieses Modul ist noch in Entwicklung und kann noch nicht veröffentlicht werden.")
     title = request.form.get("title", "").strip()[:180]
-    description = request.form.get("description", "").strip()[:1000]
+    description = request.form.get("description", "").strip()[:3500]
     if not title or not description:
         abort(400, "Bitte Titel und Kurzbeschreibung angeben.")
     # All explicit module announcements go to this one channel only.
@@ -2530,8 +2530,8 @@ def admin_publish_system_module(module_id):
     module_name = str(module.get("name", "IronWolf module")).replace("_", " ").strip()
     # English, user-facing overview: explain the module, not its slash command.
     summary = " ".join(description.split())
-    if len(summary) > 700:
-        summary = summary[:697].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+    if len(summary) > 3800:
+        summary = summary[:3797].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
     website_url = "https://ironwolf-bot.up.railway.app"
     embed = discord.Embed(
         title="🐺 IronWolf · New Module",
