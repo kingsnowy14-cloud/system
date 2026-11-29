@@ -301,8 +301,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
                 description=(
                     "Your all-in-one Discord server companion for **management, moderation, "
                     "security, support and community tools**.\n\n"
-                    "Use **/help** to see commands available on your server. Some features "
-                    "require permissions or an active Premium plan."
+                    "Some features require specific Discord permissions or an active Premium plan."
                 ),
                 color=discord.Color.from_rgb(74, 145, 255),
             ),
@@ -325,7 +324,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
                 "• Warn members and review or clear warnings: **/warn**, **/warnings**, **/clear-warnings**.\n"
                 "• Timeout, kick, ban, untimeout and unban members.\n"
                 "• Bulk-delete messages, configure slowmode, and lock or unlock channels.\n"
-                "• Review moderation history with **/modlogs** and **/case**."
+                "• Review moderation cases and their history."
             ), inline=False,
         )
         embeds[1].add_field(
@@ -368,8 +367,8 @@ def build_ironwolf_feature_overview_embeds(language="en"):
         embeds[3].add_field(
             name="📈 Analytics & insights",
             value=(
-                "• **/activity:** view member messages, voice time and recent activity.\n"
-                "• **/inactive-members:** find members who have been inactive.\n"
+                "• Review member messages, voice time and recent activity.\n"
+                "• Identify members who have been inactive for a longer period.\n"
                 "• **WolfAnalytics:** review server activity and reports.\n"
                 "• **WolfChronicle / Incident Center:** document incidents and track their status."
             ), inline=False,
@@ -378,9 +377,9 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             name="⚙️ Extra tools",
             value=(
                 "• Create server and bot backups.\n"
-                "• **/id** and **/id-card:** account information and ID cards.\n"
-                "• **/poll**, **/suggest** and **/event-create:** community actions.\n"
-                "• **/module-manager** and **/module-status:** manage modules and check their status.\n"
+                "• Account information and ID cards.\n"
+                "• Create polls, submit suggestions and publish community events.\n"
+                "• Manage modules and review their current status.\n"
                 "• Multilingual command interface (English/German)."
             ), inline=False,
         )
@@ -389,7 +388,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             value=(
                 f"[Open the IronWolf Dashboard]({website_url})\n"
                 "Select your server to configure available modules and settings. "
-                "Use **/help** for commands enabled on your server."
+                "Use the Commands button below for the public command list."
             ), inline=False,
         )
         embeds[3].set_footer(text="IRONWOLF · FEATURE OVERVIEW · PUBLIC VERSION: ENGLISH")
@@ -400,8 +399,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
                 description=(
                     "Dein Discord-Begleiter für **Serververwaltung, Moderation, Sicherheit, "
                     "Support und Community-Funktionen**.\n\n"
-                    "Mit **/help** siehst du die Befehle, die auf deinem Server verfügbar sind. "
-                    "Einige Funktionen benötigen bestimmte Berechtigungen oder Premium."
+                    "Einige Funktionen benötigen bestimmte Discord-Berechtigungen oder einen aktiven Premium-Plan."
                 ),
                 color=discord.Color.from_rgb(74, 145, 255),
             ),
@@ -424,7 +422,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
                 "• Mitglieder verwarnen und Warnungen ansehen oder löschen: **/warn**, **/warnings**, **/clear-warnings**.\n"
                 "• Mitglieder timeouten, kicken oder bannen; Timeouts und Banns aufheben.\n"
                 "• Nachrichten löschen, Slowmode einstellen sowie Kanäle sperren und entsperren.\n"
-                "• Moderationsverlauf mit **/modlogs** und **/case** nachvollziehen."
+                "• Moderationsfälle und ihren Verlauf nachvollziehen."
             ), inline=False,
         )
         embeds[1].add_field(
@@ -467,8 +465,8 @@ def build_ironwolf_feature_overview_embeds(language="en"):
         embeds[3].add_field(
             name="📈 Aktivität & Einblicke",
             value=(
-                "• **/activity:** Nachrichten, Voice-Zeit und aktuelle Aktivität eines Mitglieds ansehen.\n"
-                "• **/inactive-members:** länger inaktive Mitglieder finden.\n"
+                "• Nachrichten, Voice-Zeit und aktuelle Aktivität eines Mitglieds ansehen.\n"
+                "• Länger inaktive Mitglieder finden.\n"
                 "• **WolfAnalytics:** Serveraktivität und Berichte auswerten.\n"
                 "• **WolfChronicle / Incident Center:** Vorfälle dokumentieren und ihren Status verfolgen."
             ), inline=False,
@@ -477,9 +475,9 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             name="⚙️ Weitere Werkzeuge",
             value=(
                 "• Server- und Bot-Backups erstellen.\n"
-                "• **/id** und **/id-card:** Account-Informationen und ID-Karten.\n"
-                "• **/poll**, **/suggest** und **/event-create:** Community-Aktionen.\n"
-                "• **/module-manager** und **/module-status:** Module verwalten und Status prüfen.\n"
+                "• Account-Informationen und ID-Karten abrufen.\n"
+                "• Umfragen erstellen, Vorschläge einreichen und Community-Events veröffentlichen.\n"
+                "• Module verwalten und ihren Status prüfen.\n"
                 "• Mehrsprachige Befehlsoberfläche (Deutsch/Englisch)."
             ), inline=False,
         )
@@ -488,15 +486,69 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             value=(
                 f"[IronWolf-Dashboard öffnen]({website_url})\n"
                 "Wähle dort deinen Server aus, um verfügbare Module und Einstellungen zu konfigurieren. "
-                "Mit **/help** findest du die auf deinem Server aktivierten Befehle."
+                "Über den Commands-Button findest du die öffentlichen Bot-Befehle."
             ), inline=False,
         )
         embeds[3].set_footer(text="IRONWOLF · FUNKTIONSÜBERSICHT · PRIVATE DEUTSCHE VERSION")
     return embeds
 
 
+def build_public_command_embeds():
+    """Return only commands without command-specific permission/check decorators."""
+    entries = []
+
+    def collect_slash(command_list, parent="", inherited_checks=False):
+        for command in command_list:
+            full_name = f"{parent} {command.name}".strip()
+            has_checks = inherited_checks or bool(getattr(command, "checks", []))
+            if isinstance(command, app_commands.Group):
+                collect_slash(command.commands, full_name, has_checks)
+            elif not has_checks:
+                description = (getattr(command, "description", None) or "No description available.").strip()
+                entries.append((f"/{full_name}", description))
+
+    collect_slash(bot.tree.get_commands())
+
+    for command in bot.commands:
+        if command.hidden or command.name == "help" or getattr(command, "checks", []):
+            continue
+        description = (command.help or command.brief or "No description available.").strip()
+        names = [command.name, *command.aliases]
+        for name in names:
+            if name.casefold() in {"serverbau", "serverrpbau", "developerbuild", "filmserver", "theislebau"}:
+                continue
+            entries.append((f"!{name}", description))
+
+    entries.sort(key=lambda item: item[0].casefold())
+    if not entries:
+        embed = discord.Embed(
+            title="📚 Public commands",
+            description="No unrestricted public commands are currently registered.",
+            color=discord.Color.from_rgb(74, 145, 255),
+        )
+        return [embed]
+
+    pages = []
+    page_size = 18
+    for page_index in range(0, len(entries), page_size):
+        chunk = entries[page_index:page_index + page_size]
+        embed = discord.Embed(
+            title="📚 IronWolf · Public commands",
+            description=(
+                "Commands without additional command-specific permission requirements. "
+                "Discord may still enforce its own server permissions."
+            ),
+            color=discord.Color.from_rgb(74, 145, 255),
+        )
+        for name, description in chunk:
+            embed.add_field(name=name[:256], value=description[:900], inline=False)
+        embed.set_footer(text=f"Page {len(pages) + 1} · Public commands only")
+        pages.append(embed)
+    return pages[:10]
+
+
 class IronWolfFeatureOverviewView(discord.ui.View):
-    """Persistent button that sends the German overview as a private interaction reply."""
+    """Persistent buttons for private German translation and public command list."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -510,6 +562,18 @@ class IronWolfFeatureOverviewView(discord.ui.View):
     async def german_overview(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
             embeds=build_ironwolf_feature_overview_embeds("de"),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="Commands",
+        emoji="📚",
+        style=discord.ButtonStyle.primary,
+        custom_id="ironwolf:feature-overview:commands",
+    )
+    async def public_commands(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            embeds=build_public_command_embeds(),
             ephemeral=True,
         )
 
