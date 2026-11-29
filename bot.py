@@ -6177,14 +6177,30 @@ def _support_embed_field(embed, name):
         try:
             return int(metadata[name])
         except (TypeError, ValueError):
-            return None
-    # Backwards compatibility for support requests created before hidden metadata.
+            pass
+
+    # Discord-safe fallback: the request embed already displays the requester
+    # and waiting-room mentions. These IDs survive footer loss/format changes.
+    mention_pattern = {
+        "requester_id": r"<@!?(\d+)>",
+        "waiting_channel_id": r"<#(\d+)>",
+    }.get(name)
+    if mention_pattern:
+        for field in embed.fields:
+            match = re.search(mention_pattern, str(field.value or ""))
+            if match:
+                try:
+                    return int(match.group(1))
+                except (TypeError, ValueError):
+                    pass
+
+    # Backwards compatibility for requests that stored numeric IDs in fields.
     for field in embed.fields:
         if field.name == name:
             try:
                 return int(field.value)
             except (TypeError, ValueError):
-                return None
+                continue
     return None
 
 
