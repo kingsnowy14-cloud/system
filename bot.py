@@ -6684,12 +6684,12 @@ async def voice_support_waiting_room(member, before, after):
     embed.set_thumbnail(url=member.display_avatar.url)
     embed.add_field(
         name=_voice_support_text(member.guild.id, "Requesting member", "Hilfesuchendes Mitglied"),
-        value=f"{member.mention}\n{member.display_name}",
+        value=member.mention,
         inline=True,
     )
     embed.add_field(
         name=_voice_support_text(member.guild.id, "Waiting room", "Warteraum"),
-        value=f"{after.channel.mention}\n{after.channel.name}",
+        value=after.channel.mention,
         inline=True,
     )
     embed.add_field(
