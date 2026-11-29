@@ -160,11 +160,16 @@ def install_discord_localization(bot, translate, language):
     # channel messages such as welcomes, logs, alerts, and automation notices.
     patch(discord.abc.Messageable, "send")
 
+    # Messages edited after their initial send must follow the same guild locale.
+    # This includes persistent panels and status messages updated by button clicks.
+    patch(discord.Message, "edit")
+
     # Covers slash-command initial responses, edits, and interaction follow-ups.
     patch(discord.InteractionResponse, "send_message")
     patch(discord.InteractionResponse, "edit_message")
     patch(discord.Interaction, "edit_original_response")
 
-    # Interaction follow-ups are Webhook.send calls. The interaction channel ID
-    # is used to resolve the owning guild without guessing a server.
+    # Interaction follow-ups and webhook edits are also localized at the boundary.
+    # The interaction channel ID resolves the owning guild without guessing.
     patch(discord.Webhook, "send")
+    patch(discord.Webhook, "edit_message")
