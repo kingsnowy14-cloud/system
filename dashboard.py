@@ -1460,6 +1460,12 @@ main{{position:relative!important;z-index:1!important;}}
  .top-nav{{height:62px!important;min-height:62px!important;padding:0 8px!important;gap:5px!important;}}
 }}
 
+
+/* IRONWOLF // MODULE SIDEBAR SCROLL FIX */
+.module-nav{{overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior-y:contain!important;-webkit-overflow-scrolling:touch!important;scrollbar-width:thin!important;scrollbar-color:#3b829e rgba(8,19,31,.35)!important;}}
+.module-nav-list{{min-height:0!important;}}
+.module-nav{{scroll-padding-block:16px!important;}}
+
 </style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
