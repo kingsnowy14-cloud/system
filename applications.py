@@ -262,6 +262,28 @@ class Applications(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    async def dashboard_update_button_label(self, guild_id, panel_id, button_label):
+        """Update a published application panel's button label in-place."""
+        settings = guild_settings(guild_id)
+        panel = settings.get("panels", {}).get(str(panel_id))
+        if not isinstance(panel, dict):
+            raise ValueError("Das Bewerbungs-Panel wurde nicht gefunden.")
+        label = str(button_label or "").strip()
+        if not label or len(label) > 80:
+            raise ValueError("Der Button-Name muss zwischen 1 und 80 Zeichen lang sein.")
+        guild = self.bot.get_guild(int(guild_id))
+        channel = guild.get_channel(int(panel.get("panel_channel_id") or 0)) if guild else None
+        if not isinstance(channel, discord.TextChannel):
+            raise ValueError("Der Panel-Kanal ist nicht verfügbar.")
+        message_id = int(panel.get("message_id") or 0)
+        if not message_id:
+            raise ValueError("Die veröffentlichte Panel-Nachricht wurde nicht gefunden.")
+        message = await channel.fetch_message(message_id)
+        panel["button_label"] = label
+        await message.edit(view=ApplicationPanelView(self, int(guild_id), panel_id=str(panel_id), button_label=label))
+        save_config()
+        return "Button-Name aktualisiert."
+
     async def dashboard_create_panel(self, guild_id, panel_channel_id, review_channel_id, log_channel_id, title, description, questions, review_role_id=None, ping_role_id=None, panel_name="Application", button_label=None):
         """Create and persist a dashboard-managed application panel.
 
