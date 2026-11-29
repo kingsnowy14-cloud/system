@@ -120,9 +120,7 @@ def register():
                 "voice_support_audio_file": current_audio_file,
             })
             d._save_json(d.data_path("config.json"), d._config)
-            is_autosave = request.headers.get("X-IronWolf-Autosave") == "1"
-            if not is_autosave:
-                d._audit_dashboard_change(guild.id, "Voice Support", session.get("user_id"), "Settings saved")
+            d._audit_dashboard_change(guild.id, "Voice Support", session.get("user_id"), "Settings saved")
             saved_audio_path = audio_dir / Path(current_audio_file).name if current_audio_file else None
             audio_file_exists = bool(saved_audio_path and saved_audio_path.is_file())
             saved_audio_size = saved_audio_path.stat().st_size if audio_file_exists else 0
@@ -130,8 +128,6 @@ def register():
                 print(f"[VOICE SUPPORT] AUDIO_FILE_MISSING guild={guild.id} file={current_audio_file} expected_path={saved_audio_path} data_dir={DATA_DIR}.", flush=True)
             else:
                 print(f"[VOICE SUPPORT] AUDIO_SETTINGS_SAVED guild={guild.id} file={current_audio_file or 'none'} exists={audio_file_exists} bytes={saved_audio_size} path={saved_audio_path}.", flush=True)
-            if is_autosave:
-                return {"ok": True, "audio_file": current_audio_file if audio_file_exists else "", "audio_exists": audio_file_exists, "audio_size": saved_audio_size}
             return redirect(url_for("guild_voice_support", guild_id=gid, saved="1"))
         def options(items, selected, placeholder):
             out = f'<option value="0">{html.escape(placeholder)}</option>'
@@ -374,9 +370,8 @@ def register():
             + '<label for="audio_url">Audio, media, or Discord soundboard link</label><input id="audio_url" name="audio_url" type="text" placeholder="https://cdn.discordapp.com/soundboard-sounds/SOUND_ID" value="' + audio_url_value + '">'
             + '<p class="vs-subtitle">Supports direct audio URLs, supported media pages (resolved with yt-dlp), Discord soundboard CDN links, and soundboard://SOUND_ID. Uploading a file replaces the link; entering a link replaces the uploaded file.</p>'
             + '</section>'
-            + '<div class="vs-savebar" style="position:static"><button type="submit">Save Voice Support settings</button><span id="vs-autosave-status">Auto-save every 5 seconds</span></div>'
+            + '<div class="vs-savebar" style="position:static"><button type="submit">Save Voice Support settings</button></div>'
             + '</form>'
-            + '<script>(function(){const f=document.querySelector("form.vs-layout"),s=document.getElementById("vs-autosave-status");if(!f)return;let dirty=false,busy=false;f.addEventListener("input",()=>dirty=true);f.addEventListener("change",()=>dirty=true);setInterval(async()=>{if(!dirty||busy)return;busy=true;s.textContent="Saving…";try{const r=await fetch(location.href,{method:"POST",body:new FormData(f),headers:{"X-IronWolf-Autosave":"1"}});if(!r.ok)throw Error(r.status);const j=await r.json();if(!j.ok)throw Error("save failed");dirty=false;const file=f.querySelector("#audio_file");if(file&&file.files.length){const a=document.getElementById("vs-audio-status");if(a)a.textContent=j.audio_exists?"✓ Saved on persistent storage: "+j.audio_file+" ("+(j.audio_size/1048576).toFixed(2)+" MB)":"⚠ Upload did not persist — please retry.";}s.textContent="✓ Automatically saved";}catch(e){s.textContent="Auto-save failed: "+(e&&e.message?e.message:"unknown error");console.error("Voice Support auto-save failed",e);}finally{busy=false;}},5000);})();</script>'
             + '<p class="muted">IronWolf joins the waiting room when a request is posted, moves into the support room when a request is claimed, and leaves when the requester disconnects.</p>'
             + '<p><a class="button secondary" href="/guild/' + gid + '">← Back to server dashboard</a></p>'
         )
