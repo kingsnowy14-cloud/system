@@ -6841,11 +6841,7 @@ async def voice_support_waiting_room(member, before, after):
         value=_voice_support_text(member.guild.id, "Waiting for a support agent", "Wartet auf ein Support-Teammitglied"),
         inline=False,
     )
-    embed.set_footer(text=_voice_support_text(
-        member.guild.id,
-        "IRONWOLF • Voice Support | Click the button to claim this request",
-        "IRONWOLF • Voice Support | Anfrage mit dem Button übernehmen",
-    ))
+    embed.set_footer(text="IRONWOLF • Voice Support")
     _support_embed_set_metadata(embed, {
         "requester_id": member.id,
         "waiting_channel_id": after.channel.id,
