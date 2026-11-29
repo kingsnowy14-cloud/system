@@ -3143,6 +3143,14 @@ async def help_command(interaction: discord.Interaction):
         for command_name in [command.name, *command.aliases]:
             prefix_commands.append((f"!{command_name}", description, "Prefix"))
 
+    # Server-template builders are shown in help only to the website administrator.
+    if interaction.user.id != 1493110334280564807:
+        hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
+        prefix_commands = [
+            entry for entry in prefix_commands
+            if entry[0].lstrip("!.").casefold() not in hidden_server_builders
+        ]
+
     entries = sorted(slash_commands + prefix_commands, key=lambda item: item[0].casefold())
     if not entries:
         await interaction.response.send_message("Es sind derzeit keine Befehle registriert.", ephemeral=True)
