@@ -141,6 +141,8 @@ def register():
         notification_channel = guild.get_channel(int(cfg.get("voice_support_notification_channel") or 0))
         support_role = guild.get_role(int(cfg.get("voice_support_role") or 0))
         existing_support = guild.get_channel(int(cfg.get("voice_support_existing_channel") or 0))
+        add_check("Voice Support aktiviert", bool(cfg.get("voice_support_enabled", False)), "Warteraum-Ereignisse werden nur im aktiven Zustand verarbeitet")
+        add_check("Voice-State-Events", bool(d._bot and d._bot.intents.voice_states), "Erforderlich, damit Beitritte und Verlassen erkannt werden")
         add_check("Mindestens ein gültiger Warteraum", bool(live_waiting), "Wird beim Beitritt überwacht")
         add_check("Benachrichtigungskanal", isinstance(notification_channel, discord.TextChannel), "Textkanal muss vorhanden sein")
         add_check("Support-Team-Rolle", support_role is not None, "Rolle muss noch auf dem Server existieren")
