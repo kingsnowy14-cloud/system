@@ -1144,17 +1144,7 @@ input:focus,select:focus,textarea:focus{{border-color:#36aaff!important;box-shad
 .iw-spark{{color:#7bd4ff!important;text-shadow:0 0 14px #168cff!important;}}
 @media(prefers-reduced-motion:no-preference){{.card,.iw-module-card,.iw-popular-card,button,.button{{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease,background .2s ease!important;}}button:hover,.button:hover{{transform:translateY(-2px)!important;}}}}
 @media(max-width:760px){{main{{margin-top:24px!important;}}.card{{padding:19px!important;border-radius:16px!important;}}}}
-/* Keep navigation controls fully visible; wrap instead of clipping the cursor picker */
-nav:not(.module-nav){{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;gap:7px!important;overflow:visible!important;white-space:normal!important;}}
-nav:not(.module-nav) .brand-mark{{flex:0 0 auto!important;width:auto!important;grid-column:auto!important;margin:0 10px 0 0!important;padding:7px 10px!important;border:0!important;white-space:nowrap!important;}}
-nav:not(.module-nav) a:not(.brand-mark){{flex:0 0 auto!important;width:auto!important;min-width:max-content!important;white-space:nowrap!important;}}
-nav:not(.module-nav) .cursor-picker-label{{flex:0 1 auto!important;grid-column:auto!important;white-space:nowrap!important;max-width:100%!important;}}
-nav:not(.module-nav) .nav-logout{{flex:0 0 auto!important;width:auto!important;}}
-nav:not(.module-nav) .nav-logout-button{{width:auto!important;white-space:nowrap!important;}}
-.cursor-picker-label{{display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px;font-weight:850;color:var(--muted);margin:0;max-width:100%;}}
-.cursor-picker-label select{{width:auto;min-width:145px;max-width:min(100%,260px);padding:7px 30px 7px 10px;font-size:12px;border-radius:9px}}
-@media(max-width:900px){{nav:not(.module-nav) .cursor-picker-label{{flex-basis:100%;}}.cursor-controls{{order:5;flex-wrap:wrap}}.cursor-size-label input{{width:84px}}}}
-@media(max-width:560px){{nav:not(.module-nav){{align-items:stretch!important;}}nav:not(.module-nav) .cursor-picker-label{{flex-wrap:wrap;white-space:normal;}}nav:not(.module-nav) .cursor-picker-label select{{flex:1 1 180px;min-width:0;}}}}
+/* Restore the original grouped navigation layout. */
 
 /* IronWolf dashboard: consistent left rail, calmer content hierarchy */
 :root{{--accent:#39a9ff!important;--accent2:#8bd5ff!important;--border:rgba(65,164,255,.22)!important;}}
@@ -1829,10 +1819,7 @@ def _module_navigation():
     return (
         '<aside class="module-nav" aria-label="Server modules">'
         '<div class="module-nav-title">SERVER MODULES</div>' +
-        '<label class="module-search-label" for="module-nav-search">🔎 Search modules</label>' +
-        '<input id="module-nav-search" class="module-nav-search" type="search" placeholder="Search modules …" autocomplete="off" aria-label="Search modules">' +
-        '<div class="module-nav-list">' + ''.join(links) + '</div>' +
-        '<script>(function(){var input=document.getElementById("module-nav-search");if(!input)return;var items=Array.prototype.slice.call(document.querySelectorAll(".module-nav-list .module-nav-link"));input.addEventListener("input",function(){var q=input.value.trim().toLocaleLowerCase();items.forEach(function(item){item.hidden=q!==""&&item.textContent.toLocaleLowerCase().indexOf(q)===-1;});});})();</script></aside>'
+        '<div class="module-nav-list">' + ''.join(links) + '</div></aside>'
     )
 
 DASHBOARD_TRANSLATIONS = {
