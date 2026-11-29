@@ -6373,7 +6373,7 @@ class ClaimVoiceSupportView(discord.ui.View):
         if role:
             overwrites[role] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True)
         if guild.me:
-            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, manage_channels=True, move_members=True)
+            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, use_soundboard=True, use_external_sounds=True, manage_channels=True, move_members=True)
         support_channel = None
         created_channel = False
         created_category = False
