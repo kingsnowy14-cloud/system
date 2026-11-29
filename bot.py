@@ -6119,14 +6119,27 @@ async def _voice_support_close_pending_request(guild, member_id, waiting_id, cfg
 
 
 def _support_embed_metadata(embed):
-    """Read invisible workflow metadata stored in the embed footer."""
+    """Read workflow metadata from a durable ASCII footer marker, with legacy fallback."""
     if embed is None:
         return {}
     footer = str(getattr(getattr(embed, "footer", None), "text", "") or "")
-    marker = "\u2063"
-    if marker not in footer:
+    marker = "IWVS1;"
+    if marker in footer:
+        encoded = footer.split(marker, 1)[1]
+        metadata = {}
+        for item in encoded.split(";"):
+            if "=" not in item:
+                continue
+            key, value = item.split("=", 1)
+            if key in {"requester_id", "waiting_channel_id", "support_channel_id", "request_closed"} and value.isdigit():
+                metadata[key] = int(value)
+        if metadata:
+            return metadata
+    # Backwards compatibility with requests created using the original zero-width marker.
+    invisible_marker = "\u2063"
+    if invisible_marker not in footer:
         return {}
-    encoded = footer.split(marker, 1)[1]
+    encoded = footer.split(invisible_marker, 1)[1]
     bits = []
     for char in encoded:
         if char == "\u200b":
@@ -6146,14 +6159,14 @@ def _support_embed_metadata(embed):
 
 
 def _support_embed_set_metadata(embed, values):
-    """Persist IDs and state without exposing internal fields in Discord."""
+    """Persist workflow metadata in a Discord-safe ASCII footer marker."""
     metadata = _support_embed_metadata(embed)
     metadata.update(values or {})
-    raw = json.dumps(metadata, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-    encoded = "".join("\u200c" if (byte >> shift) & 1 else "\u200b" for byte in raw for shift in range(7, -1, -1))
     footer = str(getattr(getattr(embed, "footer", None), "text", "") or "IRONWOLF • Voice Support")
-    footer = footer.split("\u2063", 1)[0]
-    embed.set_footer(text=footer + "\u2063" + encoded)
+    footer = footer.split("\u2063", 1)[0].split("IWVS1;", 1)[0].rstrip()
+    allowed = ("requester_id", "waiting_channel_id", "support_channel_id", "request_closed")
+    parts = [f"{key}={int(metadata[key])}" for key in allowed if str(metadata.get(key, "")).isdigit()]
+    embed.set_footer(text=footer + " IWVS1;" + ";".join(parts))
 
 
 def _support_embed_field(embed, name):
