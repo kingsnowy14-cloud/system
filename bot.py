@@ -581,7 +581,6 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             ("Activity Reports", "Summarizes member messages, voice time and recent activity."),
             ("Inactive Member Finder", "Helps staff identify members who have been inactive for a longer period."),
             ("WolfChronicle & Incident Center", "Documents incidents and tracks their status."),
-            ("Multilingual Interface", "Provides supported bot interactions in English and German.")
         ])
     )
     if not english:
@@ -620,7 +619,6 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             "Creator Alerts": "Creator-Benachrichtigungen", "Social Links": "Social-Links",
             "Activity Reports": "Aktivitätsberichte", "Inactive Member Finder": "Inaktive Mitglieder finden",
             "WolfChronicle & Incident Center": "WolfChronicle & Incident Center",
-            "Multilingual Interface": "Mehrsprachige Oberfläche"
         }
         german_descriptions = {
             "Welcome & Goodbye": "Versendet Willkommens- und Abschiedsnachrichten sowie optional private Begrüßungs-DMs.",
@@ -692,7 +690,6 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             "Activity Reports": "Fasst Nachrichten, Voice-Zeit und aktuelle Mitgliederaktivität zusammen.",
             "Inactive Member Finder": "Hilft dem Team, länger inaktive Mitglieder zu finden.",
             "WolfChronicle & Incident Center": "Dokumentiert Vorfälle und verfolgt deren Bearbeitungsstatus.",
-            "Multilingual Interface": "Bietet unterstützte Bot-Interaktionen auf Deutsch und Englisch."
         }
         module_pages = [
             (german_titles[i], [(german_names.get(n, n), german_descriptions.get(n, d)) for n, d in items])
@@ -711,23 +708,24 @@ def build_public_command_embeds():
     """List all registered non-owner-only commands, including permission-gated commands."""
     entries = []
     owner_only = {"serverbau", "serverRPbau", "server_rp_bau", "developerbuild", "serverbuild", "server-rp-bau", "deleteserver", "filmserver", "flimserver", "theislebau"}
+    excluded_translation_commands = {"translate", "englisch", "english", "translateenglish"}
     def collect_slash(command_list, parent=""):
         for command in command_list:
             full_name = f"{parent} {command.name}".strip()
             if isinstance(command, app_commands.Group):
                 collect_slash(command.commands, full_name)
-            elif command.name.casefold() != "developerbuild":
+            elif command.name.casefold() not in ({"developerbuild"} | excluded_translation_commands) and full_name.split()[-1].casefold() not in excluded_translation_commands:
                 description = (getattr(command, "description", None) or "No description available.").strip()
                 entries.append((f"/{full_name}", description))
     collect_slash(bot.tree.get_commands())
     for guild in bot.guilds:
         collect_slash(bot.tree.get_commands(guild=discord.Object(id=guild.id)))
     for command in bot.walk_commands():
-        if command.hidden or command.name == "help" or command.qualified_name.casefold() in {x.casefold() for x in owner_only}:
+        if command.hidden or command.name == "help" or command.name.casefold() in excluded_translation_commands or command.qualified_name.casefold() in {x.casefold() for x in owner_only}:
             continue
         description = (command.help or command.brief or "No description available.").strip()
         for name in [command.name, *command.aliases]:
-            if name.casefold() not in {x.casefold() for x in owner_only}:
+            if name.casefold() not in ({x.casefold() for x in owner_only} | excluded_translation_commands):
                 entries.append((f"!{name}", description))
     unique = {name.casefold(): (name, description) for name, description in entries}
     entries = sorted(unique.values(), key=lambda item: item[0].casefold())
