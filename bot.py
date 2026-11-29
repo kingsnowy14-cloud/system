@@ -6335,7 +6335,27 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         elif voice_client.channel != channel:
             await voice_client.move_to(channel)
         await asyncio.sleep(1)
-        print(f"[VOICE SUPPORT] Waiting-room audio ready in guild {guild.id}, channel {channel.id}; source={'configured' if source else 'none'}.", flush=True)
+        channel_permissions = channel.permissions_for(guild.me) if guild.me else None
+        print(
+            f"[VOICE SUPPORT] Waiting-room audio ready in guild {guild.id}, channel {channel.id}; "
+            f"source={'configured' if source else 'none'}, speak_permission={bool(channel_permissions and channel_permissions.speak)}, "
+            f"connected={voice_client.is_connected()}, opus_loaded={discord.opus.is_loaded()}.",
+            flush=True,
+        )
+
+        # Prefer PCM from FFmpeg and let discord.py encode it with libopus.
+        # This avoids relying on FFmpeg's pre-encoded Opus stream path, which
+        # can appear as active speaking in Discord while producing no audible audio.
+        opus_ready = discord.opus.is_loaded()
+        if not opus_ready:
+            try:
+                import ctypes.util
+                opus_library = ctypes.util.find_library("opus") or "libopus.so.0"
+                discord.opus.load_opus(opus_library)
+                opus_ready = discord.opus.is_loaded()
+                print(f"[VOICE SUPPORT] Loaded libopus from {opus_library}: {opus_ready}.", flush=True)
+            except Exception as opus_error:
+                print(f"[VOICE SUPPORT] Could not load libopus for PCM playback: {type(opus_error).__name__}: {opus_error}; using FFmpeg Opus output.", flush=True)
 
         def humans_waiting():
             return any(not person.bot for person in channel.members)
@@ -6384,15 +6404,23 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                     if error:
                         playback_error["value"] = error
                     bot.loop.call_soon_threadsafe(finished.set)
-                audio = discord.FFmpegOpusAudio(
+                audio_options = "-vn -af loudnorm=I=-16:TP=-1.5:LRA=11 -loglevel warning"
+                audio_class = discord.FFmpegPCMAudio if opus_ready else discord.FFmpegOpusAudio
+                audio = audio_class(
                     stream_url,
                     before_options=before_options if stream_url.startswith("https://") else "-nostdin",
-                    options="-vn -loglevel warning",
+                    options=audio_options if opus_ready else "-vn -loglevel warning",
                 )
                 if voice_client.is_playing():
                     voice_client.stop()
                 voice_client.play(audio, after=_after_play)
-                print(f"[VOICE SUPPORT] AUDIO_PLAY_STARTED guild={guild.id} channel={channel.id} ffmpeg=available opus_loaded={discord.opus.is_loaded()} stream_host={urlparse(stream_url).hostname or 'local-file'}.", flush=True)
+                print(
+                    f"[VOICE SUPPORT] AUDIO_PLAY_STARTED guild={guild.id} channel={channel.id} "
+                    f"source_type={'PCM+libopus' if opus_ready else 'FFmpeg-Opus'} "
+                    f"opus_loaded={discord.opus.is_loaded()} speak_permission={bool(channel_permissions and channel_permissions.speak)} "
+                    f"stream_host={urlparse(stream_url).hostname or 'local-file'}.",
+                    flush=True,
+                )
                 while not finished.is_set() and humans_waiting():
                     await asyncio.sleep(0.5)
                 if not humans_waiting():
