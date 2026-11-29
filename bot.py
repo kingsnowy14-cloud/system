@@ -6220,8 +6220,19 @@ class ClaimVoiceSupportView(discord.ui.View):
             return
         try:
             if isinstance(selected_channel, discord.VoiceChannel):
+                # Reuse an existing room without replacing its permission overwrites.
+                # This avoids silently making a shared channel private or changing its ACL.
                 support_channel = selected_channel
-                await support_channel.edit(overwrites=overwrites, reason=f"Voice-Support für {requester} vorbereitet")
+                requester_perms = support_channel.permissions_for(requester)
+                supporter_perms = support_channel.permissions_for(interaction.user)
+                bot_perms = support_channel.permissions_for(guild.me) if guild.me else None
+                if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak):
+                    await interaction.response.send_message(
+                        "Der vorhandene Support-Kanal erlaubt nicht allen Beteiligten den Zugriff. "
+                        "Gib Hilfesuchendem, Support-Team und IronWolf Anzeigen-/Verbinden-/Sprechen-Rechte oder nutze automatische Support-Räume.",
+                        ephemeral=True,
+                    )
+                    return
             else:
                 support_channel = await guild.create_voice_channel(
                     name=f"{prefix}-{safe_name}"[:100],
@@ -6248,6 +6259,7 @@ class ClaimVoiceSupportView(discord.ui.View):
         updated = embed.copy() if embed else discord.Embed(title="🎧 Voice-Support")
         updated.title = "🎧 Voice-Support · In Bearbeitung"
         updated.add_field(name="support_channel_id", value=str(support_channel.id), inline=False)
+        updated.add_field(name="support_channel_created", value="1" if created_channel else "0", inline=False)
         updated.add_field(name="supporter_id", value=str(interaction.user.id), inline=False)
         updated.add_field(name="supporter_previous_voice_id", value=str(previous_voice_id), inline=False)
         updated.add_field(name="Support-Raum", value=support_channel.mention, inline=False)
@@ -6282,17 +6294,34 @@ class ActiveVoiceSupportView(discord.ui.View):
             playback_task = _voice_support_playback_tasks.get(guild.id)
             if playback_task and not playback_task.done():
                 playback_task.cancel()
+        channel_created = _support_embed_field(embed, "support_channel_created") == 1
         if isinstance(support_channel, discord.VoiceChannel):
-            # Everyone in the support room is disconnected before the room is deleted.
-            for member in list(support_channel.members):
+            if channel_created:
+                # Only rooms created for this case may be deleted. Never delete a
+                # pre-existing channel selected in the dashboard.
+                for member in list(support_channel.members):
+                    try:
+                        await member.move_to(None, reason=f"Voice-Support beendet von {interaction.user}")
+                    except (discord.Forbidden, discord.HTTPException):
+                        pass
                 try:
-                    await member.move_to(None, reason=f"Voice-Support beendet von {interaction.user}")
-                except (discord.Forbidden, discord.HTTPException):
+                    await support_channel.delete(reason=f"Voice-Support beendet von {interaction.user}")
+                except discord.HTTPException:
                     pass
-            try:
-                await support_channel.delete(reason=f"Voice-Support beendet von {interaction.user}")
-            except discord.HTTPException:
-                pass
+            else:
+                # Return the two participants to their previous voice channels,
+                # leaving the configured shared room and its other members intact.
+                requester = guild.get_member(requester_id) if requester_id else None
+                supporter = guild.get_member(supporter_id) if supporter_id else None
+                requester_target = guild.get_channel(_support_embed_field(embed, "waiting_channel_id") or 0)
+                supporter_target = guild.get_channel(previous_id or 0)
+                for member, target in ((requester, requester_target), (supporter, supporter_target)):
+                    if member and member.voice and member.voice.channel == support_channel:
+                        try:
+                            await member.move_to(target if isinstance(target, discord.VoiceChannel) else None,
+                                                 reason=f"Voice-Support beendet von {interaction.user}")
+                        except (discord.Forbidden, discord.HTTPException):
+                            pass
         closed = discord.Embed(
             title="🔒 Voice-Support beendet",
             description=f"Der Support-Fall wurde von {interaction.user.mention} beendet.",
