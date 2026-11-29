@@ -241,6 +241,8 @@ def guild_has_feature(guild_config, feature):
         return True
     if not isinstance(guild_config, dict) or feature not in PREMIUM_FEATURES:
         return False
+    if guild_config.get("ironwolf_december_2026_premium"):
+        return True
     override_plan = guild_config.get("premium_server_override")
     if override_plan in {"premium", "premium_plus"}:
         return feature in PLAN_FEATURES["premium"]
@@ -254,6 +256,8 @@ def guild_has_feature(guild_config, feature):
 def guild_plan(guild_config):
     if not isinstance(guild_config, dict):
         return "free"
+    if guild_config.get("ironwolf_december_2026_premium"):
+        return "premium"
     override = guild_config.get("premium_server_override")
     if override in {"premium", "premium_plus"}:
         return "premium"
