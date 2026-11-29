@@ -2476,15 +2476,13 @@ def admin_system_modules():
             status_label = "VERÖFFENTLICHT"
             status_class = "published"
             editor = (
-                '<form class="module-editor" method="post" action="/admin/system-modules/' + safe_id + '/edit-announcement">'
-                + _csrf_field()
-                + '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
-                + '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
+                '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
+                + '<input id="module-title-' + safe_id + '" form="publish-selected-form" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
                 + '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
-                + '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
-                + '<div class="module-actions"><button class="button secondary" type="submit">✏️ Discord-Nachricht aktualisieren</button>'
+                + '<textarea id="module-description-' + safe_id + '" form="publish-selected-form" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
+                + '<div class="module-actions"><button class="button secondary" type="submit" form="publish-selected-form" formnovalidate formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Nachricht speichern</button>'
                 + ('<a class="button secondary" href="' + message_url + '" target="_blank" rel="noopener">Discord-Nachricht öffnen ↗</a>' if message_url else '')
-                + '</div></form>'
+                + '</div>'
             )
         elif blocked:
             status_label = "GESPERRT · IN ENTWICKLUNG"
@@ -2542,8 +2540,8 @@ def admin_system_modules():
            + '<span id="selection-count">0 ausgewählt</span>'
            + '<button class="button" id="publish-selected-button" type="submit" formnovalidate disabled>📣 Auswahl veröffentlichen</button></div>'
            + '<p class="module-hint" id="selection-hint">Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.</p>'
-           + '</form>'
            + ''.join(cards)
+           + '</form>'
            if cards else '<div class="module-alert">Noch keine Module angelegt.</div>')
         + '<p class="module-footnote">Wichtig: Veröffentlichen sendet die Ankündigung in Discord und setzt den Status. Der Python-Modulcode wird dadurch nicht automatisch ausgeführt oder öffentlich bereitgestellt.</p>'
         '<style>'
