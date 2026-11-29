@@ -6093,6 +6093,7 @@ def _support_embed_field(embed, name):
 
 
 _voice_support_playback_tasks = {}
+_voice_support_active_requesters = {}
 
 
 def _voice_support_audio_source(cfg):
@@ -6143,6 +6144,7 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
             except Exception:
                 pass
         _voice_support_playback_tasks.pop(guild.id, None)
+        _voice_support_active_requesters.pop(guild.id, None)
 
 
 def _start_voice_support_audio(guild, channel, requester_id, cfg):
@@ -6152,6 +6154,7 @@ def _start_voice_support_audio(guild, channel, requester_id, cfg):
     old_task = _voice_support_playback_tasks.get(guild.id)
     if old_task and not old_task.done():
         old_task.cancel()
+    _voice_support_active_requesters[guild.id] = (requester_id, channel.id)
     _voice_support_playback_tasks[guild.id] = bot.loop.create_task(_run_voice_support_audio(guild, channel, requester_id, source))
 
 
@@ -6273,6 +6276,11 @@ class ActiveVoiceSupportView(discord.ui.View):
             await interaction.response.send_message("Only the assigned support agent or a moderator can close this case.", ephemeral=True)
             return
         support_channel = guild.get_channel(channel_id) if channel_id else None
+        active = _voice_support_active_requesters.get(guild.id)
+        if active and (not channel_id or active[1] == channel_id):
+            playback_task = _voice_support_playback_tasks.get(guild.id)
+            if playback_task and not playback_task.done():
+                playback_task.cancel()
         if isinstance(support_channel, discord.VoiceChannel):
             # Everyone in the support room is disconnected before the room is deleted.
             for member in list(support_channel.members):
@@ -6304,6 +6312,11 @@ async def register_voice_support_views():
 
 @bot.listen("on_voice_state_update")
 async def voice_support_waiting_room(member, before, after):
+    active = _voice_support_active_requesters.get(member.guild.id)
+    if active and member.id == active[0] and before.channel and before.channel.id == active[1] and (after.channel is None or after.channel.id != active[1]):
+        playback_task = _voice_support_playback_tasks.get(member.guild.id)
+        if playback_task and not playback_task.done():
+            playback_task.cancel()
     cfg = guild_config(member.guild.id)
     waiting_ids = cfg.get("voice_support_waiting_channels")
     if not isinstance(waiting_ids, list) or not waiting_ids:
