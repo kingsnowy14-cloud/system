@@ -1831,7 +1831,7 @@ def migrate_all_guild_configs():
 
 DECEMBER_PREMIUM_START = datetime(2026, 12, 1, 0, 0, tzinfo=ZoneInfo("Europe/Vienna"))
 DECEMBER_PREMIUM_END = datetime(2027, 1, 1, 0, 0, tzinfo=ZoneInfo("Europe/Vienna"))
-DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID = 1576681146903830528
+DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID = 1566181537655816303
 
 
 def grant_december_premium_if_eligible(guild_id):
@@ -1930,6 +1930,11 @@ async def send_december_premium_announcement():
             "• Servers that already had a regular Premium subscription or Premium status before the promotion will keep it.\n"
             "• Servers joining after December 31 will not receive the free promotional Premium."
         ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🌐 IronWolf Website",
+        value="Visit the official IronWolf website: https://ironwolf-bot.up.railway.app",
         inline=False,
     )
     embed.add_field(
