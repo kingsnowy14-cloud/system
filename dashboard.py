@@ -2524,11 +2524,12 @@ def admin_system_modules():
         '<div class="module-alert success">✓ Die bestehende Discord-Ankündigung wurde aktualisiert.</div>'
         if request.args.get("edited") == "1" else ''
     )
+    selection_notice = '<div class="module-alert">Bitte markiere zuerst mindestens einen veröffentlichbaren Entwurf.</div>' if request.args.get("select") == "1" else ''
     body = (
         '<section class="card module-admin">'
         '<div class="module-hero"><span class="module-eyebrow">IRONWOLF · ADMIN BEREICH</span>'
         '<h1>🧩 Systemmodule</h1><p>Entwürfe vorbereiten, mehrere Module gemeinsam veröffentlichen und bestehende Discord-Ankündigungen bearbeiten.</p></div>'
-        + published_notice + edited_notice
+        + published_notice + edited_notice + selection_notice
         + '<div class="module-stats">'
         '<div><strong>' + str(len(ordered_modules)) + '</strong><span>Alle Module</span></div>'
         '<div><strong>' + str(draft_count) + '</strong><span>Entwürfe</span></div>'
@@ -2539,7 +2540,7 @@ def admin_system_modules():
            + _csrf_field()
            + '<div class="module-bulkbar"><label><input type="checkbox" id="select-all-modules"> Alle veröffentlichbaren Entwürfe auswählen</label>'
            + '<span id="selection-count">0 ausgewählt</span>'
-           + '<button class="button" id="publish-selected-button" type="submit" disabled>📣 Auswahl veröffentlichen</button></div>'
+           + '<button class="button" id="publish-selected-button" type="submit" formnovalidate disabled>📣 Auswahl veröffentlichen</button></div>'
            + '<p class="module-hint" id="selection-hint">Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.</p>'
            + '</form>'
            + ''.join(cards)
@@ -2655,7 +2656,7 @@ def admin_publish_selected_system_modules():
         abort(400, "CSRF-Prüfung fehlgeschlagen.")
     selected_ids = list(dict.fromkeys(request.form.getlist("selected_modules")))
     if not selected_ids:
-        abort(400, "Bitte mindestens ein Modul auswählen.")
+        return redirect(url_for("admin_system_modules", select="1"))
     modules = _system_modules_read()
     channel_id = 1566181537655816303
     channel = _bot.get_channel(channel_id) if _bot else None
