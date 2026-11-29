@@ -784,9 +784,10 @@ def server_language(guild_id):
     if guild_id is None:
         return "en"
     try:
-        selected = str(guild_config(guild_id).get("bot_language", "auto")).lower()
+        selected = str(guild_config(guild_id).get("bot_language", "auto")).strip().lower()
     except Exception:
         selected = "auto"
+    selected = {"german": "de", "deutsch": "de", "de-de": "de", "english": "en", "en-us": "en", "en-gb": "en"}.get(selected, selected)
     if selected in {"en", "de"}:
         return selected
     guild = bot.get_guild(int(guild_id))
@@ -874,7 +875,10 @@ def _cached_bot_translation(text, language):
 
     try:
         from deep_translator import MyMemoryTranslator
-        result = MyMemoryTranslator(source="auto", target=language).translate(text)
+        # MyMemory does not accept Google's "auto" source marker. Use the
+        # dominant source language of IronWolf's built-in messages explicitly.
+        fallback_source = "de" if language == "en" else "en"
+        result = MyMemoryTranslator(source=fallback_source, target=language).translate(text)
         if isinstance(result, str) and result.strip():
             return result
         raise ValueError("Empty MyMemory translation response")
@@ -913,7 +917,7 @@ def bot_text(guild_id, text):
         key = f"IWPLACEHOLDER{len(placeholders)}TOKEN"
         placeholders[key] = match.group(0)
         return key
-    protected = re.sub(r"\\{[^{}]+\\}|<@!?[0-9]+>|<@&[0-9]+>|<#[0-9]+>|https?://\\S+", protect, text)
+    protected = re.sub(r"\{[^{}]+\}|<@!?[0-9]+>|<@&[0-9]+>|<#[0-9]+>|https?://\S+", protect, text)
     translated = _cached_bot_translation(protected, language)
     for key, value in placeholders.items():
         translated = translated.replace(key, value)
@@ -11020,9 +11024,10 @@ class RPStatusButton(discord.ui.Button):
         announcement = str(settings.get("start_message" if self.action == "start" else "stop_message", "")).strip()
         if not announcement:
             announcement = "Roleplay is now starting!" if self.action == "start" else "Roleplay has ended."
+        status_title = "🟢 Roleplay Started" if self.action == "start" else "🔴 Roleplay Stopped"
         status_embed = discord.Embed(
-            title="🟢 Roleplay Started" if self.action == "start" else "🔴 Roleplay Stopped",
-            description=announcement + f"\n\nStatus changed by {member.mention}.",
+            title=bot_text(self.guild_id, status_title),
+            description=bot_text(self.guild_id, announcement + f"\n\nStatus changed by {member.mention}"),
             color=color,
             timestamp=datetime.now(timezone.utc),
         )
