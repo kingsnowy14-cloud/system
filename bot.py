@@ -6116,12 +6116,15 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         voice_client = guild.voice_client
         if voice_client is None or not voice_client.is_connected():
             voice_client = await channel.connect()
+        elif voice_client.channel != channel:
+            # IronWolf first joins the waiting room, then follows the claimed case.
+            await voice_client.move_to(channel)
         await asyncio.sleep(1)
         while True:
             requester = guild.get_member(requester_id)
             if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
                 break
-            if not voice_client.is_playing():
+            if source and not voice_client.is_playing():
                 finished = asyncio.Event()
                 def _after_play(error):
                     if error:
@@ -6131,6 +6134,7 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                 voice_client.play(discord.PCMVolumeTransformer(audio), after=_after_play)
                 await finished.wait()
             else:
+                # Keep the bot in the support call even when no looped audio was configured.
                 await asyncio.sleep(1)
     except asyncio.CancelledError:
         raise
@@ -6153,14 +6157,13 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
 
 def _start_voice_support_audio(guild, channel, requester_id, cfg):
     source = _voice_support_audio_source(cfg)
-    if not source:
-        print(f"[VOICE SUPPORT] No audio source configured for guild {guild.id}; voice audio was not started.", flush=True)
-        return False
     old_task = _voice_support_playback_tasks.get(guild.id)
     if old_task and not old_task.done():
         print(f"[VOICE SUPPORT] Audio session already active in guild {guild.id}; refusing a second connection.", flush=True)
         return False
     _voice_support_active_requesters[guild.id] = (requester_id, channel.id)
+    if not source:
+        print(f"[VOICE SUPPORT] No audio source configured for guild {guild.id}; joining the support voice channel without playback.", flush=True)
     _voice_support_playback_tasks[guild.id] = bot.loop.create_task(_run_voice_support_audio(guild, channel, requester_id, source))
     return True
 
@@ -6208,9 +6211,9 @@ class ClaimVoiceSupportView(discord.ui.View):
             await interaction.response.send_message("This case has already been claimed.", ephemeral=True)
             return
         category_id = cfg.get("voice_support_category")
-        category = guild.get_channel(int(category_id)) if category_id else requester.voice.channel.category
+        category = guild.get_channel(int(category_id)) if category_id else None
         if category is not None and not isinstance(category, discord.CategoryChannel):
-            category = requester.voice.channel.category
+            category = None
         prefix = str(cfg.get("voice_support_prefix") or "Support")[:40]
         safe_name = re.sub(r"[^a-zA-Z0-9-]", "-", requester.display_name.lower()).strip("-")[:60] or "member"
         overwrites = {
@@ -6226,6 +6229,8 @@ class ClaimVoiceSupportView(discord.ui.View):
             overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, manage_channels=True, move_members=True)
         support_channel = None
         created_channel = False
+        created_category = False
+        support_category = category
         existing_id = cfg.get("voice_support_existing_channel")
         selected_channel = guild.get_channel(int(existing_id)) if existing_id else None
         if existing_id and not isinstance(selected_channel, discord.VoiceChannel):
@@ -6252,22 +6257,47 @@ class ClaimVoiceSupportView(discord.ui.View):
             if isinstance(selected_channel, discord.VoiceChannel):
                 # Reuse an existing room without replacing its permission overwrites.
                 support_channel = selected_channel
+                support_category = selected_channel.category
             else:
+                if support_category is None:
+                    category_overwrites = {
+                        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                        requester: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True),
+                        interaction.user: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True),
+                    }
+                    if role:
+                        category_overwrites[role] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True)
+                    if guild.me:
+                        category_overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, manage_channels=True, move_members=True)
+                    support_category = await guild.create_category(
+                        name="🎧・Voice Support",
+                        overwrites=category_overwrites,
+                        reason=f"Voice-Support-Kategorie für {requester}",
+                    )
+                    created_category = True
                 support_channel = await guild.create_voice_channel(
                     name=f"{prefix}-{safe_name}"[:100],
-                    category=category,
+                    category=support_category,
                     overwrites=overwrites,
                     reason=f"Voice-Support übernommen von {interaction.user}",
                 )
                 created_channel = True
             previous_voice_id = interaction.user.voice.channel.id if interaction.user.voice and interaction.user.voice.channel else 0
+            # Mark the hand-off before moving the requester so the waiting-room listener does not disconnect the bot.
+            _voice_support_active_requesters[guild.id] = (requester.id, support_channel.id)
             await requester.move_to(support_channel, reason="Voice-Support gestartet")
             await interaction.user.move_to(support_channel, reason="Voice-Support übernommen")
             _start_voice_support_audio(guild, support_channel, requester.id, cfg)
         except (discord.Forbidden, discord.HTTPException) as exc:
+            _voice_support_active_requesters.pop(guild.id, None)
             if created_channel and support_channel is not None:
                 try:
                     await support_channel.delete(reason="Support konnte nicht gestartet werden")
+                except discord.HTTPException:
+                    pass
+            if created_category and support_category is not None:
+                try:
+                    await support_category.delete(reason="Support konnte nicht gestartet werden")
                 except discord.HTTPException:
                     pass
             await interaction.followup.send(
@@ -6279,6 +6309,8 @@ class ClaimVoiceSupportView(discord.ui.View):
         updated.title = "🎧 Voice-Support · In Bearbeitung"
         updated.add_field(name="support_channel_id", value=str(support_channel.id), inline=False)
         updated.add_field(name="support_channel_created", value="1" if created_channel else "0", inline=False)
+        updated.add_field(name="support_category_id", value=str(support_category.id) if support_category else "0", inline=False)
+        updated.add_field(name="support_category_created", value="1" if created_category else "0", inline=False)
         updated.add_field(name="supporter_id", value=str(interaction.user.id), inline=False)
         updated.add_field(name="supporter_previous_voice_id", value=str(previous_voice_id), inline=False)
         updated.add_field(name="Support-Raum", value=support_channel.mention, inline=False)
@@ -6315,6 +6347,9 @@ class ActiveVoiceSupportView(discord.ui.View):
             if playback_task and not playback_task.done():
                 playback_task.cancel()
         channel_created = _support_embed_field(embed, "support_channel_created") == 1
+        category_id = _support_embed_field(embed, "support_category_id")
+        category_created = _support_embed_field(embed, "support_category_created") == 1
+        support_category = guild.get_channel(category_id) if category_id else None
         if isinstance(support_channel, discord.VoiceChannel):
             if channel_created:
                 # Only rooms created for this case may be deleted. Never delete a
@@ -6328,6 +6363,11 @@ class ActiveVoiceSupportView(discord.ui.View):
                     await support_channel.delete(reason=f"Voice-Support beendet von {interaction.user}")
                 except discord.HTTPException:
                     pass
+                if category_created and isinstance(support_category, discord.CategoryChannel) and not support_category.channels:
+                    try:
+                        await support_category.delete(reason=f"Leere Voice-Support-Kategorie nach Fallabschluss von {interaction.user}")
+                    except discord.HTTPException:
+                        pass
             else:
                 # Return the two participants to their previous voice channels,
                 # leaving the configured shared room and its other members intact.
@@ -6379,6 +6419,17 @@ async def voice_support_waiting_room(member, before, after):
     key = (member.guild.id, member.id)
     if before.channel and before.channel.id in waiting_ids and (after.channel is None or after.channel.id != before.channel.id):
         _support_pending.discard(key)
+    if before.channel and before.channel.id in waiting_ids and (after.channel is None or after.channel.id != before.channel.id):
+        voice_client = member.guild.voice_client
+        active_case = _voice_support_active_requesters.get(member.guild.id)
+        if voice_client and voice_client.is_connected() and voice_client.channel == before.channel and not active_case:
+            remaining_humans = [person for person in before.channel.members if not person.bot and person.id != member.id]
+            if not remaining_humans:
+                try:
+                    await voice_client.disconnect(force=True)
+                    print(f"[VOICE SUPPORT] IronWolf left empty waiting room {before.channel.id} in guild {member.guild.id}.", flush=True)
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    print(f"[VOICE SUPPORT] Could not leave waiting room: {type(exc).__name__}: {exc}", flush=True)
     if after.channel is None or (before.channel and before.channel.id == after.channel.id):
         return
     if not cfg.get("voice_support_enabled", False):
@@ -6397,13 +6448,20 @@ async def voice_support_waiting_room(member, before, after):
     _support_pending.add(key)
     embed = create_embed(
         title=str(cfg.get("voice_support_message_title") or "🎧 Voice-Support benötigt"),
-        description=str(cfg.get("voice_support_message") or "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen.") + f"\n\n**Mitglied:** {member.mention}\n**Warteraum:** {after.channel.mention}",
-        color=discord.Color.blurple(),
+        description=str(cfg.get("voice_support_message") or "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."),
+        color=discord.Color.from_rgb(79, 156, 255),
         timestamp=datetime.now(timezone.utc),
         guild=member.guild,
     )
+    embed.set_author(name=f"{member.guild.name} · IRONWOLF SUPPORT",
+                     icon_url=member.guild.icon.url if member.guild.icon else discord.Embed.Empty)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="🙋 Hilfesuchendes Mitglied", value=f"{member.mention}\n{member.display_name}", inline=True)
+    embed.add_field(name="🔊 Warteraum", value=f"{after.channel.mention}\n{after.channel.name}", inline=True)
+    embed.add_field(name="🟢 Status", value="Wartet auf ein Support-Teammitglied", inline=False)
     embed.add_field(name="requester_id", value=str(member.id), inline=False)
     embed.add_field(name="waiting_channel_id", value=str(after.channel.id), inline=False)
+    embed.set_footer(text="IRONWOLF • Voice Support | Anfrage mit dem Button übernehmen")
     try:
         await notification.send(
             content=role.mention if role else None,
@@ -6411,6 +6469,12 @@ async def voice_support_waiting_room(member, before, after):
             view=ClaimVoiceSupportView(cfg.get("voice_support_claim_label")),
             allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
         )
+        voice_client = member.guild.voice_client
+        if voice_client is None or not voice_client.is_connected():
+            await after.channel.connect()
+            print(f"[VOICE SUPPORT] IronWolf joined waiting room {after.channel.id} in guild {member.guild.id}.", flush=True)
+        elif voice_client.channel != after.channel:
+            print(f"[VOICE SUPPORT] Waiting-room join skipped in guild {member.guild.id}; bot is already connected to {voice_client.channel.id}.", flush=True)
     except (discord.Forbidden, discord.HTTPException):
         _support_pending.discard(key)
 
