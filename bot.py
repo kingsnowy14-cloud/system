@@ -6164,7 +6164,7 @@ def _support_embed_set_metadata(embed, values):
     metadata.update(values or {})
     footer = str(getattr(getattr(embed, "footer", None), "text", "") or "IRONWOLF • Voice Support")
     footer = footer.split("\u2063", 1)[0].split("IWVS1;", 1)[0].rstrip()
-    allowed = ("requester_id", "waiting_channel_id", "support_channel_id", "request_closed")
+    allowed = ("requester_id", "waiting_channel_id", "support_channel_id", "request_closed", "support_channel_created", "support_category_id", "support_category_created", "supporter_id", "supporter_previous_voice_id")
     parts = [f"{key}={int(metadata[key])}" for key in allowed if str(metadata.get(key, "")).isdigit()]
     embed.set_footer(text=footer + " IWVS1;" + ";".join(parts))
 
