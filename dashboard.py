@@ -2479,8 +2479,8 @@ def admin_system_modules():
             + '<input id="module-title-' + html.escape(module_id, quote=True) + '" name="title" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '" required>'
             + '<label for="module-description-' + html.escape(module_id, quote=True) + '">Öffentliche Kurzbeschreibung</label>'
             + '<textarea id="module-description-' + html.escape(module_id, quote=True) + '" name="description" rows="3" maxlength="1000" required>' + html.escape(str(module.get("description", ""))) + '</textarea>'
-            + '<label for="module-channel-' + html.escape(module_id, quote=True) + '">Veröffentlichungskanal</label>'
-            + '<select id="module-channel-' + html.escape(module_id, quote=True) + '" name="target_channel" required>' + options + '</select>'
+            + '<label>Fester Veröffentlichungskanal</label>'
+            + '<p class="muted">Nur im festgelegten Modul-Ankündigungskanal · <code>1566181537655816303</code></p>'
             + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">'
             + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else ('<button class="button" type="submit" disabled>Noch in Entwicklung</button>' if module.get("publish_blocked") else '<button class="button" type="submit">📣 Im Discord veröffentlichen</button>'))
             + ('<a class="button secondary" href="/admin/system-modules/' + html.escape(module_id, quote=True) + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>') + '</div></form>'
@@ -2514,31 +2514,36 @@ def admin_publish_system_module(module_id):
         abort(409, "Dieses Modul ist noch in Entwicklung und kann noch nicht veröffentlicht werden.")
     title = request.form.get("title", "").strip()[:180]
     description = request.form.get("description", "").strip()[:1000]
-    target = request.form.get("target_channel", "").strip()
-    if not title or not description or not re.fullmatch(r"\d{5,25}:\d{5,25}", target):
-        abort(400, "Bitte Titel, Beschreibung und einen gültigen Discord-Kanal auswählen.")
-    try:
-        guild_id, channel_id = (int(value) for value in target.split(":", 1))
-    except ValueError:
-        abort(400)
-    guild = _bot.get_guild(guild_id) if _bot else None
-    channel = guild.get_channel(channel_id) if guild else None
+    if not title or not description:
+        abort(400, "Bitte Titel und Kurzbeschreibung angeben.")
+    # All explicit module announcements go to this one channel only.
+    channel_id = 1566181537655816303
+    channel = _bot.get_channel(channel_id) if _bot else None
     if not isinstance(channel, discord.TextChannel):
-        abort(400, "Der ausgewählte Discord-Kanal ist nicht verfügbar.")
+        abort(503, "Der festgelegte Modul-Ankündigungskanal ist nicht verfügbar.")
+    guild = channel.guild
+    target = f"{guild.id}:{channel.id}"
     member = guild.me
     perms = channel.permissions_for(member) if member else None
     if not perms or not (perms.send_messages and perms.embed_links):
         abort(403, "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ in diesem Kanal.")
+    module_name = str(module.get("name", "IronWolf module")).replace("_", " ").strip()
+    # Compact human-readable summary based on the admin-approved module description.
+    summary = " ".join(description.split())
+    if len(summary) > 260:
+        summary = summary[:257].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
     embed = discord.Embed(
-        title=title,
-        description=description,
+        title="🐺 IronWolf · Neues Modul",
+        description=f"**{title}**\n{summary}",
         color=discord.Color.from_rgb(74, 145, 255),
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="IRONWOLF · SYSTEM MODULES", icon_url=guild.icon.url if guild.icon else None)
-    embed.add_field(name="Modul", value=str(module.get("name", "IronWolf module"))[:256], inline=True)
-    embed.add_field(name="Slash-Befehl", value="/" + str(module.get("command", ""))[:100], inline=True)
-    embed.set_footer(text="IronWolf · Offizielle Modulankündigung")
+    embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=guild.icon.url if guild.icon else None)
+    embed.add_field(name="Modul", value=module_name[:256], inline=True)
+    command_name = str(module.get("command", "")).strip()
+    if command_name:
+        embed.add_field(name="Befehl", value="/" + command_name[:100], inline=True)
+    embed.set_footer(text="Neue Funktion · Kurzüberblick")
     future = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), _bot.loop)
     try:
         message = future.result(timeout=25)
