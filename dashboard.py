@@ -2473,16 +2473,17 @@ def admin_system_modules():
             '<p class="muted" style="margin:0">/' + html.escape(str(module.get("command", ""))) + ' · Erstellt ' + html.escape(str(module.get("created_at", ""))) + '</p></div>'
             '<span class="muted">' + ("Im Discord veröffentlicht" if status == "published" else "Nur für dich sichtbar") + '</span></div>'
             '<label for="module-title-' + safe_id + '">Anzeigetitel</label>'
-            '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '"' + (' required' if can_publish else ' disabled') + '>'
+            '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '"' + ' required' + '>'
             '<label for="module-description-' + safe_id + '">Öffentliche Ankündigung</label>'
-            '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="8" maxlength="3500"' + (' required' if can_publish else ' disabled') + ' style="min-height:200px;resize:vertical">' + html.escape(str(module.get("description", ""))) + '</textarea>'
-            + ('<p class="muted">Wird im festgelegten Discord-Ankündigungskanal gesendet.</p>' if can_publish else '')
+            '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="8" maxlength="3500"' + ' required' + ' style="min-height:200px;resize:vertical">' + html.escape(str(module.get("description", ""))) + '</textarea>'
+            + ('<p class="muted">Wird im festgelegten Discord-Ankündigungskanal gesendet.</p>' if can_publish else '<button class="button secondary" type="submit" formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Ankündigung bearbeiten</button>')
             + ('<a class="button secondary" href="/admin/system-modules/' + safe_id + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>')
             + published + '</div></div></article>'
         )
     body = (
         '<section class="card"><span class="pill">PRIVATE · ADMIN ONLY</span><h1>🧩 Interne Systemmodule</h1>'
         + ('<div class="notice">✅ ' + html.escape(request.args.get("published", "0")) + ' Modul(e) erfolgreich veröffentlicht und angekündigt.</div>' if request.args.get("published") else '')
+        + ('<div class="notice">✅ Discord-Ankündigung wurde aktualisiert.</div>' if request.args.get("edited") == "1" else '')
         + '<p>Markiere ein oder mehrere fertige Module. Mit einem Klick werden die ausgewählten Discord-Ankündigungen nacheinander gesendet. Nur bei erfolgreichem Versand wird der jeweilige Status auf „Veröffentlicht“ gesetzt. Python-Code wird dadurch nicht automatisch geladen oder öffentlich gemacht.</p>'
         '<div class="dashboard-metrics"><div class="dashboard-metric"><strong>' + str(len(modules)) + '</strong><span>Gespeicherte Module</span></div>'
         '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "draft")) + '</strong><span>Private Entwürfe</span></div>'
@@ -2499,6 +2500,71 @@ def admin_system_modules():
     )
     return _render("Interne Systemmodule", body)
 
+
+@app.route("/admin/system-modules/<module_id>/edit-announcement", methods=["POST"])
+def admin_edit_system_module_announcement(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    modules = _system_modules_read()
+    module = modules.get(module_id)
+    if not module or module.get("status") != "published":
+        abort(404, "Veröffentlichtes Modul nicht gefunden.")
+    title = request.form.get("title_" + module_id, "").strip()[:180]
+    description = request.form.get("description_" + module_id, "").strip()[:3500]
+    if not title or not description:
+        abort(400, "Bitte Titel und Ankündigung ausfüllen.")
+    try:
+        _, channel_id = str(module.get("target_channel", "")).split(":", 1)
+        message_id = int(module.get("published_message_id", ""))
+        channel_id = int(channel_id)
+    except (TypeError, ValueError):
+        abort(409, "Die gespeicherte Discord-Nachricht hat keine gültigen IDs.")
+    if not _bot or not _bot.loop or _bot.loop.is_closed():
+        abort(503, "IronWolf ist momentan nicht mit Discord verbunden.")
+    async def _edit_existing_announcement():
+        channel = _bot.get_channel(channel_id)
+        if channel is None:
+            channel = await _bot.fetch_channel(channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            raise RuntimeError("Der gespeicherte Ankündigungskanal ist kein Textkanal.")
+        message = await channel.fetch_message(message_id)
+        summary = " ".join(description.split())
+        if len(summary) > 3800:
+            summary = summary[:3797].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+        website_url = "https://ironwolf-bot.up.railway.app"
+        embed = discord.Embed(
+            title="🐺 IronWolf · New Module",
+            description=f"**{title}**\\n\\n{summary}",
+            url=website_url,
+            color=discord.Color.from_rgb(74, 145, 255),
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=channel.guild.icon.url if channel.guild.icon else None)
+        embed.add_field(name="Module", value=str(module.get("name", "IronWolf module")).replace("_", " ")[:256], inline=False)
+        embed.add_field(name="Explore IronWolf", value=f"[Visit the IronWolf website]({website_url})", inline=False)
+        embed.set_footer(text="Updated module announcement")
+        await message.edit(embed=embed)
+        return message
+    try:
+        future = asyncio.run_coroutine_threadsafe(_edit_existing_announcement(), _bot.loop)
+        message = future.result(timeout=30)
+    except Exception as exc:
+        abort(502, "Discord-Nachricht konnte nicht bearbeitet werden: " + type(exc).__name__)
+    module.update({
+        "title": title,
+        "description": description,
+        "message_url": message.jump_url,
+        "announcement_updated_at": datetime.now(timezone.utc).isoformat(),
+    })
+    modules[module_id] = module
+    try:
+        _system_modules_write(modules)
+    except OSError:
+        abort(500, "Discord-Nachricht wurde bearbeitet, aber die Dashboard-Daten konnten nicht gespeichert werden.")
+    _audit_dashboard_change(message.guild.id, "System Modules", session.get("user_id"), "Edited announcement for " + str(module.get("name", "")))
+    return redirect(url_for("admin_system_modules", edited="1"))
 
 @app.route("/admin/system-modules/publish-selected", methods=["POST"])
 def admin_publish_selected_system_modules():
