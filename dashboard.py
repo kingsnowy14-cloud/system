@@ -2477,10 +2477,11 @@ def admin_system_modules():
             status_class = "published"
             editor = (
                 '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
-                + '<input id="module-title-' + safe_id + '" form="publish-selected-form" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
+                + '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
                 + '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
-                + '<textarea id="module-description-' + safe_id + '" form="publish-selected-form" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
-                + '<div class="module-actions"><button class="button secondary" type="submit" form="publish-selected-form" formnovalidate formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Nachricht speichern</button>'
+                + '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
+                + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/save-draft">💾 Entwurf speichern</button></div>'
+                + '<div class="module-actions"><button class="button secondary" type="submit" formnovalidate formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Nachricht speichern</button>'
                 + ('<a class="button secondary" href="' + message_url + '" target="_blank" rel="noopener">Discord-Nachricht öffnen ↗</a>' if message_url else '')
                 + '</div>'
             )
@@ -2495,11 +2496,11 @@ def admin_system_modules():
             status_label = "PRIVATER ENTWURF"
             status_class = "draft"
             editor = (
-                '<div class="module-select-row"><label><input class="module-select" type="checkbox" name="selected_modules" value="' + safe_id + '" form="publish-selected-form"> Für Veröffentlichung auswählen</label></div>'
+                '<div class="module-select-row"><label><input class="module-select" type="checkbox" name="selected_modules" value="' + safe_id + '"> Für Veröffentlichung auswählen</label></div>'
                 '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
-                '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" form="publish-selected-form" maxlength="180" required value="' + title_value + '">'
+                '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
                 '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
-                '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" form="publish-selected-form" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
+                '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
             )
 
         download = (
@@ -2514,6 +2515,7 @@ def admin_system_modules():
             + '</div><div class="module-card-body">' + editor + download + '</div></article>'
         )
 
+    saved_notice = '<div class="module-alert success">✓ Entwurf gespeichert.</div>' if request.args.get("saved") == "1" else ''
     published_notice = (
         '<div class="module-alert success">✓ ' + html.escape(request.args.get("published", "0")) + ' Modul(e) veröffentlicht und in Discord angekündigt.</div>'
         if request.args.get("published") else ''
@@ -2527,7 +2529,7 @@ def admin_system_modules():
         '<section class="card module-admin">'
         '<div class="module-hero"><span class="module-eyebrow">IRONWOLF · ADMIN BEREICH</span>'
         '<h1>🧩 Systemmodule</h1><p>Entwürfe vorbereiten, mehrere Module gemeinsam veröffentlichen und bestehende Discord-Ankündigungen bearbeiten.</p></div>'
-        + published_notice + edited_notice + selection_notice
+        + published_notice + edited_notice + saved_notice + selection_notice
         + '<div class="module-stats">'
         '<div><strong>' + str(len(ordered_modules)) + '</strong><span>Alle Module</span></div>'
         '<div><strong>' + str(draft_count) + '</strong><span>Entwürfe</span></div>'
@@ -2538,12 +2540,12 @@ def admin_system_modules():
            + _csrf_field()
            + '<div class="module-bulkbar"><label><input type="checkbox" id="select-all-modules"> Alle veröffentlichbaren Entwürfe auswählen</label>'
            + '<span id="selection-count">0 ausgewählt</span>'
-           + '<button class="button" id="publish-selected-button" type="submit" formnovalidate disabled>📣 Auswahl veröffentlichen</button></div>'
+           + '<button class="button" id="publish-selected-button" type="submit" formnovalidate>📣 Auswahl veröffentlichen</button></div>'
            + '<p class="module-hint" id="selection-hint">Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.</p>'
            + ''.join(cards)
            + '</form>'
            if cards else '<div class="module-alert">Noch keine Module angelegt.</div>')
-        + '<p class="module-footnote">Wichtig: Veröffentlichen sendet die Ankündigung in Discord und setzt den Status. Der Python-Modulcode wird dadurch nicht automatisch ausgeführt oder öffentlich bereitgestellt.</p>'
+        + '<p class="module-footnote">Wichtig: Veröffentlichen aktiviert das Modul auf allen IronWolf-Servern und sendet anschließend die Discord-Ankündigung.</p>'
         '<style>'
         '.module-admin{max-width:1050px;margin:24px auto;padding:clamp(18px,3vw,32px)}'
         '.module-hero{padding:24px;border:1px solid var(--border);border-radius:18px;background:linear-gradient(130deg,rgba(65,125,190,.18),rgba(70,170,145,.08));margin-bottom:20px}'
@@ -2646,6 +2648,28 @@ def admin_edit_system_module_announcement(module_id):
     _audit_dashboard_change(message.guild.id, "System Modules", session.get("user_id"), "Edited announcement for " + str(module.get("name", "")))
     return redirect(url_for("admin_system_modules", edited="1"))
 
+
+@app.route("/admin/system-modules/<module_id>/save-draft", methods=["POST"])
+def admin_save_system_module_draft(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    modules = _system_modules_read()
+    module = modules.get(module_id)
+    if not module or module.get("status") == "published" or module.get("publish_blocked"):
+        abort(404, "Bearbeitbarer Entwurf nicht gefunden.")
+    title = request.form.get("title_" + module_id, "").strip()[:180]
+    description = request.form.get("description_" + module_id, "").strip()[:3500]
+    if not title or not description:
+        abort(400, "Bitte Titel und Beschreibung ausfüllen.")
+    module.update({"title": title, "description": description, "updated_at": datetime.now(timezone.utc).isoformat()})
+    modules[module_id] = module
+    _system_modules_write(modules)
+    _audit_dashboard_change(int(module.get("guild_id") or 0), "System Modules", session.get("user_id"), "Saved draft " + str(module.get("name", "")))
+    return redirect(url_for("admin_system_modules", saved="1"))
+
+
 @app.route("/admin/system-modules/publish-selected", methods=["POST"])
 def admin_publish_selected_system_modules():
     if str(session.get("user_id", "")) != "1493110334280564807":
@@ -2697,6 +2721,20 @@ def admin_publish_selected_system_modules():
         except Exception:
             failures.append(module_id)
             continue
+        try:
+            activation_future = asyncio.run_coroutine_threadsafe(
+                _bot.activate_system_module(module_id),
+                _bot.loop,
+            )
+            activation_future.result(timeout=60)
+        except Exception as exc:
+            print(f"[SYSTEM MODULE] Activation failed for {module_id}: {type(exc).__name__}: {exc}", flush=True)
+            try:
+                asyncio.run_coroutine_threadsafe(message.delete(), _bot.loop).result(timeout=15)
+            except Exception:
+                pass
+            failures.append(module_id)
+            continue
         module.update({
             "title": title,
             "description": description,
@@ -2704,6 +2742,7 @@ def admin_publish_selected_system_modules():
             "status": "published",
             "published_at": datetime.now(timezone.utc).isoformat(),
             "published_message_id": str(message.id),
+            "activated_at": datetime.now(timezone.utc).isoformat(),
             "message_url": message.jump_url,
         })
         modules[module_id] = module
