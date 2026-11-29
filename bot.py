@@ -4956,7 +4956,7 @@ class IDCardReviewView(discord.ui.View):
 @app_commands.checks.has_permissions(manage_guild=True)
 async def ausweis_command(interaction: discord.Interaction):
     if interaction.guild is None:
-        await interaction.response.send_message("This command is only available in a server.", ephemeral=True)
+        await interaction.response.send_message(_voice_support_text(guild.id if guild else None, "This action is only available in a server.", "Diese Aktion ist nur auf einem Server verfügbar."), ephemeral=True)
         return
     cfg = guild_config(interaction.guild.id)
     if not cfg.get("id_card_enabled", False):
@@ -6327,7 +6327,7 @@ class ClaimVoiceSupportView(discord.ui.View):
         requester_id = _support_embed_field(embed, "requester_id")
         waiting_id = _support_embed_field(embed, "waiting_channel_id")
         if not requester_id or not waiting_id:
-            await interaction.response.send_message("The support request is incomplete.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "The support request is incomplete.", "Die Support-Anfrage ist unvollständig."), ephemeral=True)
             return
         requester = guild.get_member(requester_id)
         if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != waiting_id:
@@ -6338,7 +6338,7 @@ class ClaimVoiceSupportView(discord.ui.View):
                 pass
             return
         if embed and _support_embed_field(embed, "support_channel_id"):
-            await interaction.response.send_message("This case has already been claimed.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "This case has already been claimed.", "Dieser Fall wurde bereits übernommen."), ephemeral=True)
             return
         category_id = cfg.get("voice_support_category")
         category = guild.get_channel(int(category_id)) if category_id else None
@@ -6364,10 +6364,10 @@ class ClaimVoiceSupportView(discord.ui.View):
         existing_id = cfg.get("voice_support_existing_channel")
         selected_channel = guild.get_channel(int(existing_id)) if existing_id else None
         if existing_id and not isinstance(selected_channel, discord.VoiceChannel):
-            await interaction.response.send_message("The selected support channel no longer exists. Please check the dashboard settings.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "The selected support channel no longer exists. Check the dashboard settings.", "Der ausgewählte Support-Kanal existiert nicht mehr. Bitte prüfe die Dashboard-Einstellungen."), ephemeral=True)
             return
         if isinstance(selected_channel, discord.VoiceChannel) and selected_channel.members:
-            await interaction.response.send_message("The selected support channel is already occupied. Please clear it or choose another channel in the dashboard.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "The selected support channel is occupied. Clear it or choose another channel in the dashboard.", "Der ausgewählte Support-Kanal ist belegt. Bitte leere ihn oder wähle einen anderen Kanal im Dashboard."), ephemeral=True)
             return
         if isinstance(selected_channel, discord.VoiceChannel):
             requester_perms = selected_channel.permissions_for(requester)
