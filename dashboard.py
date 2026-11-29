@@ -2482,13 +2482,14 @@ def admin_system_modules():
             + '<label>Fester Veröffentlichungskanal</label>'
             + '<p class="muted">Nur im festgelegten Modul-Ankündigungskanal · <code>1566181537655816303</code></p>'
             + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">'
-            + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else ('<button class="button" type="submit" disabled>Noch in Entwicklung</button>' if module.get("publish_blocked") else '<button class="button" type="submit">📣 Im Discord veröffentlichen</button>'))
+            + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else ('<button class="button" type="submit" disabled>Noch in Entwicklung</button>' if module.get("publish_blocked") else '<button class="button" type="submit">📣 Modul veröffentlichen &amp; Ankündigung senden</button>'))
             + ('<a class="button secondary" href="/admin/system-modules/' + html.escape(module_id, quote=True) + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>') + '</div></form>'
             + published + '</article>'
         )
     body = (
         '<section class="card"><span class="pill">PRIVATE · ADMIN ONLY</span><h1>🧩 Interne Systemmodule</h1>'
-        '<p>Neue Module werden zuerst als private Entwürfe gespeichert. Nur du kannst sie hier ansehen, Beschreibung und Zielkanal einstellen und mit „Im Discord veröffentlichen“ eine Ankündigung senden. Der Python-Modulcode wird dabei niemals öffentlich gemacht oder automatisch geladen.</p>'
+        + ('<div class="notice">✅ Modul erfolgreich veröffentlicht: Die Discord-Ankündigung wurde gesendet und der Modulstatus auf „Veröffentlicht“ gesetzt.</div>' if request.args.get("published") == "1" else '')
+        + '<p>Neue Module werden zuerst als private Entwürfe gespeichert. Mit „Modul veröffentlichen &amp; Ankündigung senden“ wird die Discord-Nachricht gesendet und das Modul anschließend als veröffentlicht markiert. Danach ist die Veröffentlichungsschaltfläche deaktiviert. Der Python-Modulcode wird dabei niemals öffentlich gemacht oder automatisch geladen.</p>'
         '<div class="dashboard-metrics"><div class="dashboard-metric"><strong>' + str(len(modules)) + '</strong><span>Gespeicherte Module</span></div>'
         '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "draft")) + '</strong><span>Private Entwürfe</span></div>'
         '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "published")) + '</strong><span>Veröffentlicht</span></div></div>'
