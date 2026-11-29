@@ -1,4 +1,5 @@
 import os
+import importlib.util
 import sqlite3
 import json
 import hashlib
@@ -69,6 +70,113 @@ class GuildGateBot(commands.Bot):
 
 
 bot = GuildGateBot(command_prefix=("!", "."), intents=intents, case_insensitive=True, context_class=LocalizedContext)
+
+_SYSTEM_MODULES_FILE = data_path("system_modules.json")
+_SYSTEM_MODULE_DIR = data_path("created_modules")
+_SYSTEM_MODULES_LOADED = {}
+
+
+async def activate_system_module(module_id, sync=True):
+    """Load an approved generated module and register its command in every bot guild."""
+    module_id = str(module_id)
+    if module_id in _SYSTEM_MODULES_LOADED:
+        return _SYSTEM_MODULES_LOADED[module_id]
+
+    try:
+        records = json.loads(_SYSTEM_MODULES_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        records = {}
+    record = records.get(module_id) if isinstance(records, dict) else None
+    if not isinstance(record, dict) or record.get("status") != "draft":
+        raise RuntimeError("Das Modul ist kein veröffentlichbarer Entwurf.")
+
+    name = str(record.get("name", ""))
+    command_name = str(record.get("command", ""))
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,39}", name):
+        raise RuntimeError("Ungültiger Modulname.")
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", command_name):
+        raise RuntimeError("Ungültiger Befehlsname.")
+    if bot.get_cog(name) is not None or bot.tree.get_command(command_name) is not None:
+        raise RuntimeError("Modulname oder Slash-Befehl ist bereits vergeben.")
+
+    module_path = (_SYSTEM_MODULE_DIR / (name + ".py")).resolve()
+    if module_path.parent != _SYSTEM_MODULE_DIR.resolve() or not module_path.is_file():
+        raise RuntimeError("Die Moduldatei wurde nicht gefunden.")
+    source = module_path.read_text(encoding="utf-8")
+    expected_source = str(record.get("code", ""))
+    if not expected_source or source != expected_source:
+        raise RuntimeError("Der Modulcode stimmt nicht mit dem gespeicherten Entwurf überein.")
+
+    spec = importlib.util.spec_from_file_location("ironwolf_system_" + module_id, module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Das Modul konnte nicht vorbereitet werden.")
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+
+    added_cog = False
+    registered_guilds = []
+    try:
+        setup = getattr(loaded, "setup", None)
+        if not callable(setup):
+            raise RuntimeError("Das Modul besitzt keine gültige setup-Funktion.")
+        await setup(bot)
+        added_cog = bot.get_cog(name) is not None
+        command = bot.tree.remove_command(command_name)
+        if command is None:
+            raise RuntimeError("Der erwartete Slash-Befehl wurde vom Modul nicht registriert.")
+        if not bot.guilds:
+            raise RuntimeError("IronWolf ist derzeit mit keinem Discord-Server verbunden.")
+        for guild in bot.guilds:
+            if bot.tree.get_command(command_name, guild=guild) is not None:
+                raise RuntimeError("Der Befehl /" + command_name + " ist auf mindestens einem Server bereits vergeben.")
+        for guild in bot.guilds:
+            bot.tree.add_command(command.copy(), guild=guild)
+            registered_guilds.append(guild)
+        if sync:
+            for guild in bot.guilds:
+                await bot.tree.sync(guild=guild)
+        _SYSTEM_MODULES_LOADED[module_id] = {
+            "name": name,
+            "command": command_name,
+            "guild_count": len(registered_guilds),
+        }
+        print(f"[SYSTEM MODULE] Activated {name} (/{command_name}) in {len(registered_guilds)} guild(s).", flush=True)
+        return _SYSTEM_MODULES_LOADED[module_id]
+    except Exception:
+        for guild in registered_guilds:
+            bot.tree.remove_command(command_name, guild=guild)
+        if added_cog:
+            try:
+                await bot.remove_cog(name)
+            except Exception:
+                pass
+        raise
+
+
+async def load_published_system_modules():
+    """Restore modules that were published before the latest bot restart."""
+    try:
+        records = json.loads(_SYSTEM_MODULES_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(records, dict):
+        return
+    for module_id, record in records.items():
+        if not isinstance(record, dict) or record.get("status") != "published":
+            continue
+        # The loader accepts drafts during the publish transaction only.
+        record["status"] = "draft"
+        try:
+            original = records[module_id].get("status")
+            records[module_id]["status"] = "draft"
+            await activate_system_module(module_id, sync=False)
+            records[module_id]["status"] = original
+        except Exception as exc:
+            records[module_id]["status"] = "published"
+            print(f"[SYSTEM MODULE] Could not restore {record.get('name', module_id)}: {type(exc).__name__}: {exc}", flush=True)
+
+
+bot.activate_system_module = activate_system_module
 _current_command_guild_id = contextvars.ContextVar("ironwolf_current_command_guild_id", default=None)
 
 # Persistent community mini-games; launched exclusively through the web dashboard.
@@ -12192,6 +12300,11 @@ async def on_ready():
             print("[I18N] Discord slash-command localizations registered (client locale: English/German).", flush=True)
         except Exception as exc:
             print(f"[I18N] Could not register slash-command translator: {type(exc).__name__}: {exc}", flush=True)
+
+    try:
+        await load_published_system_modules()
+    except Exception as exc:
+        print(f"[SYSTEM MODULE] Startup restoration failed: {type(exc).__name__}: {exc}", flush=True)
 
     try:
         # Discord allows at most 100 global slash commands. Keep economy commands
