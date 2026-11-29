@@ -1238,49 +1238,42 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
 @media(max-width:560px){{.top-nav{{height:64px!important;padding:0 9px!important;}}body{{padding-top:64px!important;}}.top-nav .brand-mark{{font-size:12px!important;letter-spacing:1px!important;}}.top-nav a.nav-server,.top-nav a:not(.brand-mark){{padding:6px 7px!important;font-size:9px!important;}}.top-nav .nav-logout-button{{padding:6px 8px!important;font-size:9px!important;}}.module-nav{{max-height:220px!important;margin:0 8px 10px!important;padding:9px!important;}}main{{padding:14px 9px 38px!important;}}.iw-hero{{min-height:0!important;padding:23px 18px!important;border-radius:16px!important;}}.iw-hero::after{{right:0!important;font-size:100px!important;}}.iw-metrics{{gap:8px!important;}}.iw-metrics>div{{padding:12px!important;}}.iw-metrics strong{{font-size:23px!important;}}.card{{padding:16px!important;}}.iw-card-grid{{grid-template-columns:1fr!important;}}.iw-heading{{align-items:flex-start!important;flex-direction:column!important;}}}}
 @media(prefers-reduced-motion:reduce){{*,*::before,*::after{{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;}}}}
 
-/* IronWolf professional dashboard refresh */
-:root{{--bg:#0d1117!important;--panel:#161d27!important;--panel2:#1c2633!important;--text:#e6edf3!important;--muted:#9aa8b7!important;--accent:#69a9e8!important;--accent2:#a9c9eb!important;--border:rgba(160,180,205,.16)!important;--shadow:0 8px 24px rgba(0,0,0,.18)!important;--glow:transparent!important;}}
-html{{scroll-behavior:smooth}}
-body{{background:#0d1117!important;background-image:none!important;color:#e6edf3!important;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;font-size:14px!important;line-height:1.6!important}}
-.top-nav{{background:#111821!important;background-image:none!important;backdrop-filter:none!important;border-bottom:1px solid #263241!important;box-shadow:0 2px 8px rgba(0,0,0,.16)!important;min-height:64px!important;gap:8px!important}}
-.top-nav .brand-mark{{text-shadow:none!important;letter-spacing:.5px!important;font-size:17px!important;font-weight:750!important}}
-.top-nav a.nav-server,.top-nav a:not(.brand-mark){{background:transparent!important;border:1px solid transparent!important;border-radius:8px!important;color:#b9c6d5!important;box-shadow:none!important;font-weight:600!important;transform:none!important}}
-.top-nav a.nav-server:hover,.top-nav a:not(.brand-mark):hover{{background:#1b2735!important;border-color:#30445b!important;color:#dcecff!important;box-shadow:none!important}}
-.top-nav .nav-logout-button{{background:#1b2735!important;border-color:#304052!important;border-radius:8px!important;color:#dce6f0!important;box-shadow:none!important}}
-main{{max-width:1320px!important;margin:30px auto!important;padding:0 28px 56px!important}}
-h1{{font-size:clamp(27px,3vw,36px)!important;font-weight:750!important;letter-spacing:-.7px!important}}
-h2{{font-size:19px!important;font-weight:700!important}}
-h3{{font-size:13px!important;letter-spacing:.45px!important;text-transform:none!important;color:#9eb8d4!important}}
-.card,.grid>.card,.grid>div>.card{{background:#151d27!important;background-image:none!important;border:1px solid #293646!important;border-radius:12px!important;box-shadow:0 5px 18px rgba(0,0,0,.14)!important;backdrop-filter:none!important;padding:22px!important}}
-.card::before,.card::after{{display:none!important}}
-.grid>a.card:hover{{transform:translateY(-2px)!important;border-color:#496987!important;box-shadow:0 9px 24px rgba(0,0,0,.2)!important}}
-.dashboard-metric{{background:#151d27!important;border:1px solid #293646!important;border-radius:10px!important;box-shadow:none!important}}
-.dashboard-metric strong{{color:#a9c9eb!important;font-size:24px!important}}
-.dashboard-metric span{{font-weight:550!important;letter-spacing:.1px!important}}
-.dashboard-card{{min-height:132px!important}}
-.pill{{background:#1b2b3d!important;border:1px solid #304a65!important;color:#b8d5f2!important;letter-spacing:.45px!important;font-size:10px!important}}
-button,.button{{background:#367fbd!important;background-image:none!important;color:white!important;border:1px solid #438bc7!important;border-radius:8px!important;box-shadow:none!important;font-weight:650!important;transition:background .15s,border-color .15s!important}}
-button:hover,.button:hover{{background:#438fcf!important;box-shadow:none!important;transform:translateY(-1px)!important}}
-button.secondary,.button.secondary{{background:#202c3a!important;border:1px solid #35485d!important;color:#d8e3ee!important}}
-button.danger,.button.danger{{background:#8e3943!important;border-color:#a34a55!important;color:white!important}}
-input[type=text],input[type=password],input[type=search],select,textarea{{background:#0f151d!important;border:1px solid #344354!important;border-radius:8px!important;color:#e6edf3!important;box-shadow:none!important}}
-input:focus,select:focus,textarea:focus{{border-color:#5b91c1!important;box-shadow:0 0 0 3px rgba(91,145,193,.14)!important}}
-.notice{{background:#172536!important;border:1px solid #304b66!important;border-radius:9px!important;color:#d5e4f2!important}}
-.section-nav{{background:#131c26!important;border:1px solid #293646!important;border-radius:10px!important}}
-.section-nav a{{border-radius:7px!important;color:#b9c9d9!important}}
-.section-nav a:hover{{background:#1b2b3b!important;border-color:#3a5875!important}}
-.row{{border-bottom-color:#293646!important}}
-.command-group{{background:#111923!important;border:1px solid #293646!important;border-radius:10px!important}}
-table{{background:#111923!important;border:1px solid #293646!important;border-radius:9px!important}}
-th{{background:#1a2633!important;color:#b9cde0!important;letter-spacing:.35px!important}}
-td,th{{border-bottom:1px solid #293646!important}}
-tr:hover td{{background:#182431!important}}
-code{{background:#101821!important;border-color:#304052!important;color:#b8d5f2!important}}
-.cursor-controls{{display:none!important}}
-@media(max-width:899px){{main{{margin:0 auto!important;padding:20px 16px 44px!important}}}}
-@media(max-width:560px){{main{{padding:14px 10px 36px!important}}.card{{padding:17px!important}}}}
-
-
+/* Refined original IronWolf visual identity */
+:root{{--bg:#080d18!important;--panel:#111b2b!important;--panel2:#17243a!important;--text:#edf4ff!important;--muted:#9aabc2!important;--accent:#70c8f2!important;--accent2:#b8e7ff!important;--border:rgba(125,170,215,.2)!important;--shadow:0 18px 48px rgba(0,0,0,.28)!important;--glow:rgba(73,154,220,.09)!important;}}
+body{{background-color:#080d18!important;background-image:radial-gradient(ellipse at 8% 0%,rgba(55,126,207,.17),transparent 34%),radial-gradient(ellipse at 94% 7%,rgba(63,190,204,.08),transparent 27%),linear-gradient(180deg,#0b1424 0%,#080d18 65%,#070a12 100%)!important;color:var(--text)!important;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif!important}}
+.top-nav{{background:rgba(8,14,25,.9)!important;border-bottom:1px solid rgba(125,170,215,.2)!important;box-shadow:0 8px 28px rgba(0,0,0,.22)!important;backdrop-filter:blur(18px)!important}}
+.top-nav .brand-mark{{font-size:18px!important;letter-spacing:1px!important;text-shadow:0 0 18px rgba(91,177,236,.2)!important}}
+.top-nav a.nav-server{{background:linear-gradient(135deg,rgba(56,112,175,.22),rgba(46,156,176,.12))!important;border-color:rgba(111,177,222,.26)!important;color:#e5f3ff!important}}
+.top-nav a.nav-server:hover{{border-color:rgba(112,200,242,.6)!important;box-shadow:0 5px 18px rgba(42,130,190,.13)!important}}
+main{{max-width:1280px!important;margin:36px auto!important;padding:0 24px 54px!important}}
+h1{{font-size:clamp(30px,4vw,43px)!important;font-weight:850!important;letter-spacing:-.9px!important}}
+h2{{font-weight:800!important;letter-spacing:-.3px!important}}
+h3{{color:#8edcf5!important;letter-spacing:.7px!important}}
+.card{{background:linear-gradient(145deg,rgba(19,31,50,.96),rgba(12,20,34,.98))!important;border:1px solid rgba(117,160,207,.2)!important;border-radius:17px!important;box-shadow:0 15px 42px rgba(0,0,0,.24)!important;backdrop-filter:blur(10px)!important}}
+.card::before{{height:2px!important;opacity:.65!important;background:linear-gradient(90deg,var(--accent),rgba(104,150,230,.65),transparent)!important}}
+.card::after{{background:rgba(73,154,220,.07)!important;filter:blur(24px)!important}}
+.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(112,200,242,.48)!important;box-shadow:0 22px 54px rgba(0,0,0,.34)!important}}
+.dashboard-metric{{background:linear-gradient(145deg,rgba(20,34,54,.96),rgba(12,21,36,.96))!important;border:1px solid rgba(117,160,207,.2)!important;border-radius:14px!important}}
+.dashboard-metric strong{{color:#b8e7ff!important}}
+.dashboard-metric span{{letter-spacing:.2px!important}}
+.pill{{background:rgba(74,164,211,.12)!important;border-color:rgba(112,200,242,.3)!important;color:#a9e5ff!important;letter-spacing:.8px!important}}
+button,.button{{background:linear-gradient(125deg,#75c9f1,#478fd0)!important;color:#071321!important;border:1px solid rgba(169,225,255,.3)!important;border-radius:11px!important;box-shadow:0 7px 20px rgba(45,133,190,.16)!important;font-weight:800!important}}
+button:hover,.button:hover{{filter:brightness(1.08)!important;box-shadow:0 10px 26px rgba(45,133,190,.22)!important}}
+button.secondary,.button.secondary{{background:rgba(31,49,73,.86)!important;border-color:rgba(125,170,215,.24)!important;color:#e4f0ff!important;box-shadow:none!important}}
+input[type=text],input[type=password],input[type=search],select,textarea{{background:rgba(6,12,22,.82)!important;border-color:rgba(125,170,215,.24)!important;border-radius:11px!important}}
+input:focus,select:focus,textarea:focus{{border-color:rgba(112,200,242,.72)!important;box-shadow:0 0 0 4px rgba(112,200,242,.1)!important}}
+.notice{{background:linear-gradient(110deg,rgba(49,113,166,.14),rgba(43,142,155,.08))!important;border-color:rgba(112,200,242,.24)!important;border-radius:12px!important}}
+.section-nav{{background:rgba(11,19,32,.78)!important;border-color:rgba(125,170,215,.2)!important}}
+.section-nav a:hover{{background:rgba(74,164,211,.1)!important;border-color:rgba(112,200,242,.32)!important}}
+.command-group{{background:rgba(8,15,27,.56)!important;border-color:rgba(125,170,215,.18)!important}}
+table{{background:rgba(7,14,25,.55)!important;border-color:rgba(125,170,215,.18)!important}}
+th{{background:rgba(41,88,125,.3)!important;color:#a9e5ff!important}}
+td,th{{border-bottom-color:rgba(125,170,215,.13)!important}}
+tr:hover td{{background:rgba(69,151,195,.06)!important}}
+code{{background:#081321!important;border-color:rgba(125,170,215,.22)!important;color:#a9e5ff!important}}
+.cursor-controls{{opacity:.85!important}}
+@media(max-width:899px){{main{{margin:20px auto!important;padding:16px 14px 44px!important}}}}
+@media(max-width:560px){{main{{padding:13px 9px 36px!important}}.card{{padding:17px!important}}}}
 </style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
