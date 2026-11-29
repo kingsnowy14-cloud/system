@@ -5622,6 +5622,38 @@ def guild_page(guild_id):
                 if settings_section == "security":
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
                         cfg[key] = request.form.get(key) == "on"
+                    action_settings = {
+                        "anti_spam_action": "timeout",
+                        "anti_flood_action": "timeout",
+                        "anti_scam_action": "warn",
+                        "anti_invite_action": "warn",
+                        "anti_link_action": "warn",
+                        "raid_action": "timeout",
+                        "anti_nuke_action": "kick",
+                    }
+                    valid_actions = {"warn", "timeout", "kick", "ban"}
+                    for key, default_action in action_settings.items():
+                        selected_action = request.form.get(key, default_action).strip().lower()
+                        if selected_action not in valid_actions:
+                            abort(400, f"Ungültige Schutzaktion für {key}.")
+                        cfg[key] = selected_action
+                    timeout_settings = {
+                        "anti_spam_timeout_minutes": 2,
+                        "anti_flood_timeout_minutes": 2,
+                        "anti_scam_timeout_minutes": 5,
+                        "anti_invite_timeout_minutes": 5,
+                        "anti_link_timeout_minutes": 5,
+                        "raid_timeout_minutes": 10,
+                        "anti_nuke_timeout_minutes": 5,
+                    }
+                    for key, default_minutes in timeout_settings.items():
+                        try:
+                            minutes = int(request.form.get(key, str(cfg.get(key, default_minutes))).strip())
+                        except (TypeError, ValueError):
+                            abort(400, f"{key}: Bitte eine ganze Zahl eingeben.")
+                        if not 1 <= minutes <= 1440:
+                            abort(400, f"{key} muss zwischen 1 und 1440 Minuten liegen.")
+                        cfg[key] = minutes
                     for key, meta in NUMBER_SETTINGS.items():
                         raw = request.form.get(key, str(meta["default"])).strip()
                         try:
@@ -5762,6 +5794,40 @@ def guild_page(guild_id):
                 label = BOOL_SETTINGS[key]
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+            settings_html += '<h3>⚖️ Moderation actions for protection systems</h3><p class="muted">Choose what IronWolf should do when a protection system detects a violation. These settings apply only to this Discord server. Timeout durations are configured separately for each protection.</p>'
+            protection_actions = [
+                ("anti_spam_action", "Anti-Spam", "timeout"),
+                ("anti_flood_action", "Anti-Flood", "timeout"),
+                ("anti_scam_action", "Anti-Scam", "warn"),
+                ("anti_invite_action", "Anti-Invite", "warn"),
+                ("anti_link_action", "Anti-Link / Webhook", "warn"),
+                ("raid_action", "Anti-Raid", "timeout"),
+                ("anti_nuke_action", "Anti-Nuke", "kick"),
+            ]
+            for key, label, default_action in protection_actions:
+                selected_action = str(cfg.get(key, default_action)).lower()
+                if selected_action not in {"warn", "timeout", "kick", "ban"}:
+                    selected_action = default_action
+                settings_html += f'<label for="{key}">{label} · Aktion</label><select id="{key}" name="{key}">'
+                for action_value, action_label in (("warn", "Warnung"), ("timeout", "Timeout"), ("kick", "Kick"), ("ban", "Ban")):
+                    selected = " selected" if selected_action == action_value else ""
+                    settings_html += f'<option value="{action_value}"{selected}>{action_label}</option>'
+                settings_html += '</select>'
+            timeout_settings = [
+                ("anti_spam_timeout_minutes", "Anti-Spam · Timeout-Dauer (Minuten)", 2),
+                ("anti_flood_timeout_minutes", "Anti-Flood · Timeout-Dauer (Minuten)", 2),
+                ("anti_scam_timeout_minutes", "Anti-Scam · Timeout-Dauer (Minuten)", 5),
+                ("anti_invite_timeout_minutes", "Anti-Invite · Timeout-Dauer (Minuten)", 5),
+                ("anti_link_timeout_minutes", "Anti-Link · Timeout-Dauer (Minuten)", 5),
+                ("raid_timeout_minutes", "Anti-Raid · Timeout-Dauer (Minuten)", 10),
+                ("anti_nuke_timeout_minutes", "Anti-Nuke · Timeout-Dauer (Minuten)", 5),
+            ]
+            for key, label, default_minutes in timeout_settings:
+                try:
+                    value = max(1, min(1440, int(cfg.get(key, default_minutes) or default_minutes)))
+                except (TypeError, ValueError):
+                    value = default_minutes
+                settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="1" max="1440" value="{value}" required>'
             for key, meta in NUMBER_SETTINGS.items():
                 value = int(cfg.get(key, meta["default"]) or meta["default"])
                 value = max(meta["min"], min(meta["max"], value))
