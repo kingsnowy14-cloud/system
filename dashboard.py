@@ -2432,6 +2432,19 @@ def admin_system_modules():
     if str(session.get("user_id", "")) != "1493110334280564807":
         abort(403)
     modules = _system_modules_read()
+    if "voice-support" not in modules:
+        modules["voice-support"] = {
+            "id": "voice-support",
+            "name": "Voice Support",
+            "command": "voice-support",
+            "title": "🎧 Voice Support",
+            "description": "Noch in Entwicklung. Voice-Support-Konfiguration, Auswahlmenüs und Nachrichten werden intern vorbereitet und erst nach ausdrücklicher Freigabe veröffentlicht.",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "draft",
+            "publish_blocked": True,
+            "code": "",
+        }
+        _system_modules_write(modules)
     guilds = list(getattr(_bot, "guilds", []) or [])
     channel_options = []
     for server in guilds:
@@ -2469,8 +2482,8 @@ def admin_system_modules():
             + '<label for="module-channel-' + html.escape(module_id, quote=True) + '">Veröffentlichungskanal</label>'
             + '<select id="module-channel-' + html.escape(module_id, quote=True) + '" name="target_channel" required>' + options + '</select>'
             + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">'
-            + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else '<button class="button" type="submit">📣 Im Discord veröffentlichen</button>')
-            + '<a class="button secondary" href="/admin/system-modules/' + html.escape(module_id, quote=True) + '/download">Privaten Modulcode ansehen</a></div></form>'
+            + ('<button class="button" type="submit" disabled>Bereits veröffentlicht</button>' if status == "published" else ('<button class="button" type="submit" disabled>Noch in Entwicklung</button>' if module.get("publish_blocked") else '<button class="button" type="submit">📣 Im Discord veröffentlichen</button>'))
+            + ('<a class="button secondary" href="/admin/system-modules/' + html.escape(module_id, quote=True) + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>') + '</div></form>'
             + published + '</article>'
         )
     body = (
@@ -2497,6 +2510,8 @@ def admin_publish_system_module(module_id):
         abort(404)
     if module.get("status") == "published":
         abort(409, "Dieses Modul wurde bereits veröffentlicht.")
+    if module.get("publish_blocked"):
+        abort(409, "Dieses Modul ist noch in Entwicklung und kann noch nicht veröffentlicht werden.")
     title = request.form.get("title", "").strip()[:180]
     description = request.form.get("description", "").strip()[:1000]
     target = request.form.get("target_channel", "").strip()
