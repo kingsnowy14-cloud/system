@@ -151,6 +151,10 @@ def register():
         preview_title = html.escape((title_de if preview_language == "de" else title_en) if configured_title in {"", title_en, title_de, "🎧 Voice-Support benötigt"} else configured_title)
         preview_message = html.escape((message_de if preview_language == "de" else message_en) if configured_message in {"", message_en, message_de, "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."} else configured_message)
         preview_button = html.escape((button_de if preview_language == "de" else button_en) if configured_button in {"", button_en, button_de} else configured_button)
+        # Show localized defaults in editable fields while preserving custom admin text.
+        title_value = preview_title
+        message_value = preview_message
+        claim_value = preview_button
         # Live configuration and permission checks: these are read-only and help admins
         # identify exactly why a Voice Support workflow may fail before enabling it.
         import shutil
