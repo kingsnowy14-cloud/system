@@ -6694,6 +6694,20 @@ async def voice_support_waiting_room(member, before, after):
     if after.channel.id not in waiting_ids:
         return
     waiting_id = after.channel.id
+    if cfg.get("voice_support_mute_waiting_room", False):
+        try:
+            channel = after.channel
+            everyone_overwrite = channel.overwrites_for(member.guild.default_role)
+            everyone_overwrite.speak = False
+            bot_overwrite = channel.overwrites_for(member.guild.me)
+            bot_overwrite.speak = True
+            await channel.set_permissions(member.guild.default_role, overwrite=everyone_overwrite,
+                                          reason="Voice Support: mute members in waiting room")
+            await channel.set_permissions(member.guild.me, overwrite=bot_overwrite,
+                                          reason="Voice Support: allow IronWolf audio playback")
+            print(f"[VOICE SUPPORT] Waiting-room mute enabled in guild {member.guild.id}, channel {channel.id}; @everyone speak denied and bot speak allowed.", flush=True)
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[VOICE SUPPORT] Could not apply waiting-room mute in guild {member.guild.id}, channel {after.channel.id}: {type(exc).__name__}: {exc}", flush=True)
     if key in _support_pending:
         return
     notification_id = cfg.get("voice_support_notification_channel")
