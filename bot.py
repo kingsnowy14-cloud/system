@@ -6229,6 +6229,7 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         elif voice_client.channel != channel:
             await voice_client.move_to(channel)
         await asyncio.sleep(1)
+        print(f"[VOICE SUPPORT] Voice connection ready in guild {guild.id}, channel {channel.id}; source={'configured' if source else 'none'}.", flush=True)
         soundboard_ref = _voice_support_soundboard_reference(source) if source else None
         if not source:
             while True:
@@ -6264,9 +6265,12 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                 if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
                     break
                 await channel.send_sound(sound)
+                print(f"[VOICE SUPPORT] Discord soundboard sound {sound_id} sent in guild {guild.id}.", flush=True)
                 await asyncio.sleep(6.0)
         else:
             stream_url, headers = await asyncio.to_thread(_voice_support_resolve_stream, source)
+            parsed_stream = urlparse(stream_url)
+            print(f"[VOICE SUPPORT] Audio stream resolved for guild {guild.id}: {parsed_stream.hostname or 'local file'}{parsed_stream.path[:120]}", flush=True)
             header_text = "".join(f"{key}: {value}\r\n" for key, value in headers.items())
             before_options = "-nostdin -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
             if header_text:
@@ -6287,7 +6291,9 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                     options="-vn -loglevel warning",
                 )
                 voice_client.play(audio, after=_after_play)
+                print(f"[VOICE SUPPORT] Audio playback started in guild {guild.id}, channel {channel.id}.", flush=True)
                 await finished.wait()
+                print(f"[VOICE SUPPORT] Audio playback finished in guild {guild.id}, channel {channel.id}.", flush=True)
                 if playback_error["value"]:
                     raise RuntimeError(f"FFmpeg voice playback failed: {playback_error['value']}")
     except asyncio.CancelledError:
@@ -6310,6 +6316,7 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
 
 def _start_voice_support_audio(guild, channel, requester_id, cfg):
     source = _voice_support_audio_source(cfg)
+    print(f"[VOICE SUPPORT] Claim accepted in guild {guild.id} by requester {requester_id}; bot_language={cfg.get('bot_language', 'auto')!r}, resolved_language={server_language(guild.id)!r}.", flush=True)
     if source:
         parsed_source = urlparse(source)
         print(f"[VOICE SUPPORT] Audio source configured for guild {guild.id}: {parsed_source.hostname or 'local file'}{parsed_source.path[:120]}", flush=True)
@@ -6591,6 +6598,7 @@ async def voice_support_waiting_room(member, before, after):
     key = (member.guild.id, member.id)
     if before.channel and before.channel.id in waiting_ids and (after.channel is None or after.channel.id != before.channel.id):
         _support_pending.discard(key)
+        await _voice_support_close_pending_request(member.guild, member.id, before.channel.id, cfg)
     if before.channel and before.channel.id in waiting_ids and (after.channel is None or after.channel.id != before.channel.id):
         voice_client = member.guild.voice_client
         active_case = _voice_support_active_requesters.get(member.guild.id)
@@ -6679,6 +6687,7 @@ async def voice_support_waiting_room(member, before, after):
             view=ClaimVoiceSupportView(claim_label),
             allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
         )
+        print(f"[VOICE SUPPORT] Request created in guild {member.guild.id}: bot_language={cfg.get('bot_language', 'auto')!r}, resolved_language={server_language(member.guild.id)!r}.", flush=True)
         voice_client = member.guild.voice_client
         if voice_client is None or not voice_client.is_connected():
             await after.channel.connect()
