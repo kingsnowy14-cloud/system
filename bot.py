@@ -10,6 +10,7 @@ import asyncio
 import random
 import shutil
 import re
+import shlex
 import contextvars
 from functools import lru_cache
 import xml.etree.ElementTree as ET
@@ -38,7 +39,7 @@ from server_localization import install_discord_localization
 
 
 # Install:
-# discord.py>=2.4.0,<3.0.0
+# discord.py>=2.5.0,<3.0.0
 # Set your bot token as the DISCORD_TOKEN environment variable.
 
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -6129,11 +6130,16 @@ _voice_support_playback_tasks = {}
 _voice_support_active_requesters = {}
 
 
+def _voice_support_text(guild_id, english, german):
+    """Return one deterministic language variant; never mix both in a server message."""
+    return german if server_language(guild_id) == "de" else english
+
+
 def _voice_support_audio_source(cfg):
     from pathlib import Path
     from storage import DATA_DIR
     audio_url = str(cfg.get("voice_support_audio_url") or "").strip()
-    if audio_url.startswith("https://"):
+    if audio_url.startswith(("https://", "soundboard://")):
         return audio_url
     filename = str(cfg.get("voice_support_audio_file") or "")
     if filename and Path(filename).name == filename:
@@ -6143,6 +6149,65 @@ def _voice_support_audio_source(cfg):
     return None
 
 
+def _voice_support_soundboard_reference(source):
+    """Recognize native Discord soundboard IDs and CDN sound links."""
+    parsed = urlparse(str(source or ""))
+    query = parse_qs(parsed.query)
+    sound_id = None
+    source_guild_id = None
+    if parsed.scheme == "soundboard":
+        sound_id = parsed.netloc or parsed.path.strip("/").split("/")[0]
+    elif parsed.hostname in {"cdn.discordapp.com", "media.discordapp.net"}:
+        match = re.match(r"/soundboard-sounds/(\d+)(?:/|$)", parsed.path)
+        if match:
+            sound_id = match.group(1)
+    if not sound_id:
+        for key in ("soundboardSoundId", "soundboard_sound_id", "sound_id"):
+            if query.get(key):
+                sound_id = query[key][0]
+                break
+    for key in ("source_guild_id", "sourceGuildId", "guild_id"):
+        if query.get(key):
+            source_guild_id = query[key][0]
+            break
+    if sound_id and str(sound_id).isdigit():
+        return int(sound_id), int(source_guild_id) if source_guild_id and str(source_guild_id).isdigit() else None
+    return None
+
+
+def _voice_support_resolve_stream(source):
+    """Resolve supported media pages to a real audio stream and its HTTP headers."""
+    try:
+        from yt_dlp import YoutubeDL
+        options = {
+            "format": "bestaudio/best",
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "socket_timeout": 20,
+            "extractor_retries": 2,
+            "fragment_retries": 2,
+        }
+        with YoutubeDL(options) as ydl:
+            info = ydl.extract_info(source, download=False)
+        if info and isinstance(info.get("entries"), list):
+            info = next((entry for entry in info["entries"] if entry), None)
+        if not info:
+            raise RuntimeError("The media link did not return an audio stream.")
+        formats = [item for item in info.get("formats", []) if item.get("url") and item.get("acodec") != "none"]
+        selected = formats[-1] if formats else info
+        stream_url = selected.get("url") or info.get("url")
+        if not stream_url:
+            raise RuntimeError("No playable audio stream was found at this link.")
+        headers = selected.get("http_headers") or info.get("http_headers") or {}
+        return stream_url, headers
+    except Exception as exc:
+        path = urlparse(source).path.lower()
+        if path.endswith((".mp3", ".wav", ".ogg", ".oga", ".m4a", ".flac", ".aac", ".opus", ".webm", ".mp4")):
+            return source, {}
+        raise RuntimeError(f"Could not resolve audio link ({type(exc).__name__}: {exc})") from exc
+
+
 async def _run_voice_support_audio(guild, channel, requester_id, source):
     voice_client = None
     try:
@@ -6150,25 +6215,47 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         if voice_client is None or not voice_client.is_connected():
             voice_client = await channel.connect()
         elif voice_client.channel != channel:
-            # IronWolf first joins the waiting room, then follows the claimed case.
             await voice_client.move_to(channel)
         await asyncio.sleep(1)
-        while True:
-            requester = guild.get_member(requester_id)
-            if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
-                break
-            if source and not voice_client.is_playing():
+        soundboard_ref = _voice_support_soundboard_reference(source)
+        if soundboard_ref:
+            sound_id, source_guild_id = soundboard_ref
+            sound = bot.get_soundboard_sound(sound_id)
+            if sound is None:
+                sound = await bot.fetch_soundboard_sound(sound_id)
+            if source_guild_id and getattr(getattr(sound, "guild", None), "id", None) not in (None, source_guild_id):
+                raise RuntimeError("The soundboard link does not match the selected source server.")
+            while True:
+                requester = guild.get_member(requester_id)
+                if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
+                    break
+                await channel.send_soundboard_sound(sound)
+                await asyncio.sleep(6.0)
+        else:
+            stream_url, headers = await asyncio.to_thread(_voice_support_resolve_stream, source)
+            header_text = "".join(f"{key}: {value}\r\n" for key, value in headers.items())
+            before_options = "-nostdin -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+            if header_text:
+                before_options += " -headers " + shlex.quote(header_text)
+            while True:
+                requester = guild.get_member(requester_id)
+                if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
+                    break
                 finished = asyncio.Event()
+                playback_error = {"value": None}
                 def _after_play(error):
                     if error:
-                        print(f"[VOICE SUPPORT] Audio error in guild {guild.id}: {error}", flush=True)
+                        playback_error["value"] = error
                     bot.loop.call_soon_threadsafe(finished.set)
-                audio = discord.FFmpegPCMAudio(source, before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5" if source.startswith("https://") else None, options="-vn")
-                voice_client.play(discord.PCMVolumeTransformer(audio), after=_after_play)
+                audio = discord.FFmpegOpusAudio(
+                    stream_url,
+                    before_options=before_options if stream_url.startswith("https://") else "-nostdin",
+                    options="-vn -loglevel warning",
+                )
+                voice_client.play(audio, after=_after_play)
                 await finished.wait()
-            else:
-                # Keep the bot in the support call even when no looped audio was configured.
-                await asyncio.sleep(1)
+                if playback_error["value"]:
+                    raise RuntimeError(f"FFmpeg voice playback failed: {playback_error['value']}")
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -6182,7 +6269,6 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
             except Exception:
                 pass
         current_task = asyncio.current_task()
-        # A cancelled/older task must never erase the state of a newer session.
         if _voice_support_playback_tasks.get(guild.id) is current_task:
             _voice_support_playback_tasks.pop(guild.id, None)
             _voice_support_active_requesters.pop(guild.id, None)
