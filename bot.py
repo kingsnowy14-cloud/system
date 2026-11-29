@@ -369,57 +369,8 @@ def record_module_changes():
 
 
 async def announce_private_release(changes):
-    """Publish a release summary only after an explicit website-admin command."""
-    target_guild_id = 1558583861519056979
-    target_channel_id = 1566181537655816303
-    if not changes:
-        return False
-
-    guild = bot.get_guild(target_guild_id)
-    if guild is None or guild.id != target_guild_id:
-        print(f"[RELEASE ANNOUNCEMENT] Target guild {target_guild_id} is unavailable.", flush=True)
-        return False
-    channel = guild.get_channel(target_channel_id)
-    if not isinstance(channel, discord.TextChannel) or channel.guild.id != target_guild_id:
-        print(f"[RELEASE ANNOUNCEMENT] Target channel {target_channel_id} is unavailable or invalid.", flush=True)
-        return False
-
-    release_id = os.getenv("RAILWAY_GIT_COMMIT_SHA") or hashlib.sha256(
-        json.dumps(changes, sort_keys=True).encode("utf-8")
-    ).hexdigest()
-    announced = data.setdefault("private_release_announcements", {})
-    if announced.get(str(target_guild_id)) == release_id:
-        return False
-
-    unique_names = []
-    for entry in changes:
-        name = Path(str(entry.get("module", "IronWolf"))).name
-        if name not in unique_names:
-            unique_names.append(name)
-    summary_lines = [f"• **{discord.utils.escape_markdown(name)}**" for name in unique_names[:10]]
-    if len(unique_names) > 10:
-        summary_lines.append(f"• And {len(unique_names) - 10} more improvements")
-    description = (
-        "A new IronWolf update has been deployed.\n\n"
-        "**Included improvements**\n" + "\n".join(summary_lines) +
-        "\n\n**Website:** https://ironwolf-bot.up.railway.app"
-    )
-    embed = discord.Embed(
-        title="🐺 IronWolf · Deployment Summary",
-        description=description[:4000],
-        color=discord.Color.from_rgb(79, 156, 255),
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_footer(text="Published manually by a website administrator")
-    try:
-        await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-    except (discord.Forbidden, discord.HTTPException) as exc:
-        print(f"[RELEASE ANNOUNCEMENT] Could not post to configured channel: {type(exc).__name__}: {exc}", flush=True)
-        return False
-    announced[str(target_guild_id)] = release_id
-    save_json(DATA_FILE, data)
-    save_json(PENDING_RELEASE_FILE, [])
-    return True
+    """Automatic and manual deployment announcements are disabled."""
+    return False
 
 @bot.group(name="IronWolf", invoke_without_command=True)
 @commands.guild_only()
@@ -459,24 +410,8 @@ async def ironwolf_logs(ctx):
 @ironwolf_group.command(name="publish")
 @commands.guild_only()
 async def ironwolf_publish_release(ctx):
-    """Publish pending deployment notes only when the website admin explicitly asks."""
-    if ctx.author.id != 1493110334280564807:
-        await ctx.reply("⛔ This action is reserved for the website administrator.", mention_author=False)
-        return
-    try:
-        pending = json.loads(PENDING_RELEASE_FILE.read_text(encoding="utf-8"))
-        if not isinstance(pending, list):
-            pending = []
-    except (OSError, json.JSONDecodeError):
-        pending = []
-    if not pending:
-        await ctx.reply("There are no unpublished deployment changes to announce.", mention_author=False)
-        return
-    published = await announce_private_release(pending)
-    if published:
-        await ctx.reply("✅ The deployment summary has been published in the configured update channel.", mention_author=False)
-    else:
-        await ctx.reply("⚠️ The summary could not be published. Check the bot logs and channel permissions.", mention_author=False)
+    """Deployment announcements are permanently disabled."""
+    await ctx.reply("Deployment announcements are disabled.", mention_author=False)
 
 
 def set_ironwolf_footer(embed, guild=None, detail=None):
@@ -11649,9 +11584,7 @@ async def on_ready():
     global _birthday_worker_task
     global _server_statistics_task
     global _ironwolf_global_stats_task
-    release_changes = record_module_changes()
-    if release_changes:
-        print(f"[RELEASE ANNOUNCEMENT] Recorded {len(release_changes)} change(s) for manual publication only; no message was sent.", flush=True)
+    # Do not generate or queue release notes on deployment.
     if _automation_worker_task is None or _automation_worker_task.done():
         _automation_worker_task = asyncio.create_task(premium_automation_worker(), name="premium-automation-worker")
     if _team_ban_expiry_task is None or _team_ban_expiry_task.done():
