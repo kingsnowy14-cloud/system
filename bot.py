@@ -424,7 +424,7 @@ async def announce_private_release(changes):
 @commands.guild_only()
 @commands.has_guild_permissions(manage_guild=True)
 async def ironwolf_group(ctx):
-    await ctx.reply("Verwendung: `!IronWolf logs`", mention_author=False)
+    await ctx.reply("Use `!IronWolf logs` to view changes or `!IronWolf publish` to manually publish the pending deployment summary.", mention_author=False)
 
 
 @ironwolf_group.command(name="logs")
@@ -453,6 +453,29 @@ async def ironwolf_logs(ctx):
     )
     embed.set_footer(text="Latest 15 entries · Changes are detected when the bot starts")
     await ctx.reply(embed=embed, mention_author=False)
+
+
+@ironwolf_group.command(name="publish")
+@commands.guild_only()
+async def ironwolf_publish_release(ctx):
+    """Publish pending deployment notes only when the website admin explicitly asks."""
+    if ctx.author.id != 1493110334280564807:
+        await ctx.reply("⛔ This action is reserved for the website administrator.", mention_author=False)
+        return
+    try:
+        pending = json.loads(PENDING_RELEASE_FILE.read_text(encoding="utf-8"))
+        if not isinstance(pending, list):
+            pending = []
+    except (OSError, json.JSONDecodeError):
+        pending = []
+    if not pending:
+        await ctx.reply("There are no unpublished deployment changes to announce.", mention_author=False)
+        return
+    published = await announce_private_release(pending)
+    if published:
+        await ctx.reply("✅ The deployment summary has been published in the configured update channel.", mention_author=False)
+    else:
+        await ctx.reply("⚠️ The summary could not be published. Check the bot logs and channel permissions.", mention_author=False)
 
 
 def set_ironwolf_footer(embed, guild=None, detail=None):
@@ -11419,7 +11442,8 @@ async def on_ready():
     global _server_statistics_task
     global _ironwolf_global_stats_task
     release_changes = record_module_changes()
-    await announce_private_release(release_changes)
+    if release_changes:
+        print(f"[RELEASE ANNOUNCEMENT] Recorded {len(release_changes)} change(s) for manual publication only; no message was sent.", flush=True)
     if _automation_worker_task is None or _automation_worker_task.done():
         _automation_worker_task = asyncio.create_task(premium_automation_worker(), name="premium-automation-worker")
     if _team_ban_expiry_task is None or _team_ban_expiry_task.done():
