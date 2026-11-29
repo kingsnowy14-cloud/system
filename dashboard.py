@@ -865,11 +865,11 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
     nav = (
         '<a class="skip-link" href="#main-content">Skip to content</a><nav class="top-nav" aria-label="Main navigation"><a href="/" class="brand-mark">🐺 IRONWOLF <span class="muted">/ TEAM MANAGEMENT</span></a>'
-        + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Server wechseln</a>' if logged_in else ''))
-        + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Einstellungen</a>' if logged_in and match and not team_only_page else '')
+        + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Switch Server</a>' if logged_in else ''))
+        + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
-        + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" aria-label="Cursor-Stil"><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Größe <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
+        + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" aria-label="Cursor style"><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
         + ('<form class="nav-logout" method="post" action="/logout">' + _csrf_field() + '<button type="submit" class="nav-logout-button">Logout</button></form>' if logged_in and not team_only_page else ('<a href="/login">Login</a>' if not logged_in else ''))
         + '</nav>'
     )
@@ -1810,7 +1810,7 @@ def _module_navigation():
     return (
         '<aside class="module-nav" aria-label="Server modules">'
         '<div class="module-nav-title">SERVER MODULES</div>' +
-        '<label class="module-search-label" for="module-nav-search">🔎 Module suchen</label>' +
+        '<label class="module-search-label" for="module-nav-search">🔎 Search modules</label>' +
         '<input id="module-nav-search" class="module-nav-search" type="search" placeholder="Search modules …" autocomplete="off" aria-label="Search modules">' +
         '<div class="module-nav-list">' + ''.join(links) + '</div>' +
         '<script>(function(){var input=document.getElementById("module-nav-search");if(!input)return;var items=Array.prototype.slice.call(document.querySelectorAll(".module-nav-list .module-nav-link"));input.addEventListener("input",function(){var q=input.value.trim().toLocaleLowerCase();items.forEach(function(item){item.hidden=q!==""&&item.textContent.toLocaleLowerCase().indexOf(q)===-1;});});})();</script></aside>'
@@ -6252,8 +6252,8 @@ def guild_page(guild_id):
     module_form = '<section class="card" id="module-template"><h2>🛠️ Create module template</h2><p class="muted">Creates a downloadable, safe discord.py cog template. The file is not loaded automatically.</p><form method="post" action="/create-module">' + _csrf_field() + f'<input type="hidden" name="guild_id" value="{gid}"><label for="module_name">Module name</label><input id="module_name" name="module_name" type="text" required maxlength="40" pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="mein_modul"><label for="description">Description</label><input id="description" name="description" type="text" maxlength="120" placeholder="What does this module do?"><label for="command_name">Example command</label><input id="command_name" name="command_name" type="text" maxlength="32" pattern="[a-z][a-z0-9-]*" value="mein-modul" required><button type="submit">Create template</button></form></section>'
     section_links = [
         ("general", "⚙️ Welcome & General", "General server settings"),
-        ("channels", "📡 Channels & Logs", "Log-, Ticket-, Vorschlags- und Verifizierungskanäle"),
-        ("roles", "🎭 Roles", "Support- und Sicherheitsrollen konfigurieren"),
+        ("channels", "📡 Channels & Logs", "Configure logging, tickets, suggestions, and verification channels"),
+        ("roles", "🎭 Roles", "Configure support and security roles"),
         ("voice", "🔊 Temporary Voice Channels", "Trigger und Zielkategorie für temporäre Räume"),
     ]
     settings_cards = ''.join('<a class="card dashboard-card" href="/guild/' + gid + '?section=' + key + '"><h2>' + title + '</h2><p>' + desc + '</p><span class="card-link">Open settings →</span></a>' for key, title, desc in section_links)
@@ -6370,7 +6370,7 @@ def guild_page(guild_id):
     command_records = _command_records(guild.id)
     metrics = (("Modules", len(module_records)), ("Active modules", sum(1 for item in module_records if item["enabled"])), ("Active commands", sum(1 for item in command_records if item["enabled"])), ("Disabled commands", sum(1 for item in command_records if not item["enabled"])))
     if section == "timezone":
-        body = '<section class="card"><h1>🌐 Bot-Einstellungen</h1><p class="muted">Hier kannst du ausschließlich die Zeitzone und die Sprache des Bots für diesen Discord-Server festlegen.</p></section>'
+        body = '<section class="card"><h1>🌐 Bot Settings</h1><p class="muted">Configure the time zone and bot language for this Discord server.</p></section>'
     else:
         body = '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · CONTROL PANEL</span><h1>🐺 ' + html.escape(guild.name) + '</h1><p>Your server, organized. Manage community, security and automation from one place.</p><small>SERVER ID · ' + gid + '</small></section>'
         body += '<div class="iw-metrics">' + "".join('<div><small>' + label + '</small><strong>' + str(value) + '</strong></div>' for label, value in metrics) + '</div>'
@@ -6386,7 +6386,7 @@ def guild_page(guild_id):
                 changed_at = datetime.fromisoformat(str(entry.get("timestamp", "")).replace("Z", "+00:00"))
                 changed_label = changed_at.astimezone().strftime("%d.%m.%Y · %H:%M")
             except (TypeError, ValueError):
-                changed_label = "Zeitpunkt unbekannt"
+                changed_label = "Unknown time"
             change_rows.append(
                 '<div class="row"><div><strong>' + html.escape(str(entry.get("action", "Änderung"))[:100]) +
                 '</strong><br><small>' + html.escape(str(entry.get("details", ""))[:300]) +
