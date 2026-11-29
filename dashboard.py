@@ -1909,9 +1909,16 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Der Bot kann dort einen Statistikbericht als Bild posten.": "The bot can post a statistics report there as an image.",
 })
 
-# Pre-sort the local English catalogue once; page rendering must never call remote translators.
+# Build a complete local German-to-English catalogue from both legacy maps.
+# Dashboard rendering stays deterministic and never depends on external translation APIs.
+_DASHBOARD_ENGLISH_MAP = dict(DASHBOARD_TRANSLATIONS.get("en", {}))
+_DASHBOARD_ENGLISH_MAP.update({
+    translated: source
+    for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
+    if translated and translated != source
+})
 _DASHBOARD_ENGLISH_TRANSLATIONS = tuple(
-    sorted(DASHBOARD_TRANSLATIONS.get("en", {}).items(), key=lambda item: len(item[0]), reverse=True)
+    sorted(_DASHBOARD_ENGLISH_MAP.items(), key=lambda item: len(item[0]), reverse=True)
 )
 
 @lru_cache(maxsize=8192)
