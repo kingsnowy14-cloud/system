@@ -6232,9 +6232,25 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         if soundboard_ref:
             sound_id, source_guild_id = soundboard_ref
             sound = bot.get_soundboard_sound(sound_id)
+            if sound is None and source_guild_id:
+                source_guild = bot.get_guild(source_guild_id)
+                if source_guild is None:
+                    raise RuntimeError("IronWolf is not connected to the source server for this external soundboard sound.")
+                sound = source_guild.get_soundboard_sound(sound_id)
+                if sound is None:
+                    sound = await source_guild.fetch_soundboard_sound(sound_id)
             if sound is None:
-                sound = await bot.fetch_soundboard_sound(sound_id)
-            if source_guild_id and getattr(getattr(sound, "guild", None), "id", None) not in (None, source_guild_id):
+                sound = guild.get_soundboard_sound(sound_id)
+                if sound is None:
+                    try:
+                        sound = await guild.fetch_soundboard_sound(sound_id)
+                    except discord.HTTPException:
+                        defaults = await bot.fetch_soundboard_default_sounds()
+                        sound = next((item for item in defaults if item.id == sound_id), None)
+            if sound is None:
+                raise RuntimeError("Discord could not find this soundboard sound. Check the sound ID and source server.")
+            actual_source_guild = getattr(getattr(sound, "guild", None), "id", None)
+            if source_guild_id and actual_source_guild not in (None, source_guild_id):
                 raise RuntimeError("The soundboard link does not match the selected source server.")
             while True:
                 requester = guild.get_member(requester_id)
