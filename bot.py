@@ -6218,21 +6218,24 @@ class ClaimVoiceSupportView(discord.ui.View):
         if isinstance(selected_channel, discord.VoiceChannel) and selected_channel.members:
             await interaction.response.send_message("The selected support channel is already occupied. Please clear it or choose another channel in the dashboard.", ephemeral=True)
             return
+        if isinstance(selected_channel, discord.VoiceChannel):
+            requester_perms = selected_channel.permissions_for(requester)
+            supporter_perms = selected_channel.permissions_for(interaction.user)
+            bot_perms = selected_channel.permissions_for(guild.me) if guild.me else None
+            if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak):
+                await interaction.response.send_message(
+                    "Der vorhandene Support-Kanal erlaubt nicht allen Beteiligten den Zugriff. "
+                    "Gib Hilfesuchendem, Support-Team und IronWolf Anzeigen-/Verbinden-/Sprechen-Rechte oder nutze automatische Support-Räume.",
+                    ephemeral=True,
+                )
+                return
+        # Acknowledge the component interaction before Discord channel operations
+        # and member moves, which can take longer than the 3-second response window.
+        await interaction.response.defer(ephemeral=True, thinking=False)
         try:
             if isinstance(selected_channel, discord.VoiceChannel):
                 # Reuse an existing room without replacing its permission overwrites.
-                # This avoids silently making a shared channel private or changing its ACL.
                 support_channel = selected_channel
-                requester_perms = support_channel.permissions_for(requester)
-                supporter_perms = support_channel.permissions_for(interaction.user)
-                bot_perms = support_channel.permissions_for(guild.me) if guild.me else None
-                if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak):
-                    await interaction.response.send_message(
-                        "Der vorhandene Support-Kanal erlaubt nicht allen Beteiligten den Zugriff. "
-                        "Gib Hilfesuchendem, Support-Team und IronWolf Anzeigen-/Verbinden-/Sprechen-Rechte oder nutze automatische Support-Räume.",
-                        ephemeral=True,
-                    )
-                    return
             else:
                 support_channel = await guild.create_voice_channel(
                     name=f"{prefix}-{safe_name}"[:100],
@@ -6251,7 +6254,7 @@ class ClaimVoiceSupportView(discord.ui.View):
                     await support_channel.delete(reason="Support konnte nicht gestartet werden")
                 except discord.HTTPException:
                     pass
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Support-Raum konnte nicht erstellt/bezogen werden ({type(exc).__name__}). Prüfe Kanal- und Verschiebe-Rechte.",
                 ephemeral=True,
             )
@@ -6263,7 +6266,8 @@ class ClaimVoiceSupportView(discord.ui.View):
         updated.add_field(name="supporter_id", value=str(interaction.user.id), inline=False)
         updated.add_field(name="supporter_previous_voice_id", value=str(previous_voice_id), inline=False)
         updated.add_field(name="Support-Raum", value=support_channel.mention, inline=False)
-        await interaction.response.edit_message(embed=updated, view=ActiveVoiceSupportView())
+        await interaction.message.edit(embed=updated, view=ActiveVoiceSupportView())
+        await interaction.followup.send("✅ Voice-Support wurde gestartet.", ephemeral=True)
         _support_pending.discard((guild.id, requester.id))
 
 
