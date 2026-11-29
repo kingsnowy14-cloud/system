@@ -9469,7 +9469,7 @@ def guild_wolfpulse(guild_id):
         (str(missing) + ' der vier geprüften Kanäle fehlen oder zeigen auf einen nicht verfügbaren Kanal. '
          'Richte sie im Control Center ein und prüfe anschließend erneut.' if missing else
          'Alle vier geprüften Kanäle sind eingerichtet. Prüfe zusätzlich die Rechte im jeweiligen Kanal.') +
-        '</p><p><a href="/guild/' + str(guild.id) + '">Zur Server-Konfiguration ↗</a></p></section>'
+        '</p><p><a href="/guild/' + str(guild.id) + '">All server settings ↗</a></p></section>'
     )
     return _page("WolfPulse", body)
 
@@ -9646,10 +9646,10 @@ def guild_wolfshield(guild_id):
         '<label class="setting-row"><span><strong>Enable Anti-Raid</strong><small>Detects an unusual number of new members within a time window.</small></span>'
         '<input type="checkbox" name="anti_raid_enabled" value="on"' + checked + '></label>'
         '<div class="grid">'
-        '<label class="card">Join threshold <small>3–30 Mitglieder</small><input type="number" name="raid_threshold" min="3" max="30" required value="' + str(int(cfg.get("raid_threshold", 8) or 8)) + '"></label>'
-        '<label class="card">Detection window (seconds) <small>5–60 Sekunden</small><input type="number" name="raid_window_seconds" min="5" max="60" required value="' + str(int(cfg.get("raid_window_seconds", 10) or 10)) + '"></label>'
-        '<label class="card">Protection period (seconds) <small>15–600 Sekunden</small><input type="number" name="raid_lockdown_seconds" min="15" max="600" required value="' + str(int(cfg.get("raid_lockdown_seconds", 60) or 60)) + '"></label>'
-        '<label class="card">Timeout duration (minutes) <small>1–1440 Minuten</small><input type="number" name="raid_timeout_minutes" min="1" max="1440" required value="' + str(int(cfg.get("raid_timeout_minutes", 10) or 10)) + '"></label>'
+        '<label class="card">Join threshold <small>3–30 members</small><input type="number" name="raid_threshold" min="3" max="30" required value="' + str(int(cfg.get("raid_threshold", 8) or 8)) + '"></label>'
+        '<label class="card">Detection window (seconds) <small>5–60 seconds</small><input type="number" name="raid_window_seconds" min="5" max="60" required value="' + str(int(cfg.get("raid_window_seconds", 10) or 10)) + '"></label>'
+        '<label class="card">Protection period (seconds) <small>15–600 seconds</small><input type="number" name="raid_lockdown_seconds" min="15" max="600" required value="' + str(int(cfg.get("raid_lockdown_seconds", 60) or 60)) + '"></label>'
+        '<label class="card">Timeout duration (minutes) <small>1–1440 minutes</small><input type="number" name="raid_timeout_minutes" min="1" max="1440" required value="' + str(int(cfg.get("raid_timeout_minutes", 10) or 10)) + '"></label>'
         '<label class="card">Account age signal (days) <small>0 = log only, no age threshold</small><input type="number" name="raid_min_account_age_days" min="0" max="365" required value="' + str(int(cfg.get("raid_min_account_age_days", 0) or 0)) + '"></label>'
         '<label class="card">Action during protection period <small>Can be changed at any time</small><select name="raid_action">' + action_options + '</select></label>'
         '</div><p class="muted">Safety note: Account age is context only and does not trigger a punishment by itself. In Timeout mode, non-bot members who join during an active protection period are timed out for the configured duration. Requires Moderate Members and a suitable bot role position.</p>'
@@ -9658,7 +9658,7 @@ def guild_wolfshield(guild_id):
         '<ol><li>IronWolf counts non-bot joins during the configured detection window.</li>'
         '<li>When the threshold is reached, a protection period starts and a security log is sent.</li>'
         '<li>During the protection period, the bot logs joins and applies the selected action to new members.</li>'
-        '</ol><p><a href="/guild/' + gid + '/wolfpulse">WolfPulse · Berechtigungen prüfen ↗</a> · <a href="/guild/' + gid + '">Zur Server-Konfiguration ↗</a></p></section>'
+        '</ol><p><a href="/guild/' + gid + '/wolfpulse">WolfPulse · Check permissions ↗</a> · <a href="/guild/' + gid + '">All server settings ↗</a></p></section>'
     )
     return _page("WolfShield · Link & Raid Protection", body)
 
