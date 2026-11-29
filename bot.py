@@ -822,41 +822,70 @@ def server_now(guild_id):
     """Current time in the time zone configured for this server."""
     return datetime.now(server_timezone(guild_id))
 
+_BOT_TRANSLATION_COOLDOWN_UNTIL = {}
+_MYMEMORY_FALLBACK_LANGUAGES = {
+    "en", "de", "cs", "fr", "es", "it", "pt", "ru", "ja", "ko",
+    "nl", "pl", "tr", "uk", "sv", "da", "fi", "hu", "ro", "bg",
+    "el", "hr", "th", "vi", "id",
+}
+
+
 @lru_cache(maxsize=8192)
 def _cached_bot_translation(text, language):
-    """Translate uncatalogued bot text with bounded retries, fallback, and caching."""
+    """Translate text with caching, provider backoff, and a language-safe fallback."""
     if not text:
         return text
-    if language == "en":
-        # Preserve ordinary English content without an external translation call.
-        # German phrases with common vocabulary or umlauts are normalized to English.
-        if not re.search(r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|verlassen|einstellungen|server|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich|du|dein|deine|für|mit|auf|einen|eine|einem)\b", text, re.IGNORECASE):
-            return text
+    if language == "en" and not re.search(
+        r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
+        r"verlassen|einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich|"
+        r"du|dein|deine|für|mit|auf|einen|eine|einem)\\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return text
+
     import time
+
+    now = time.monotonic()
     last_error = None
-    for attempt in range(3):
+    cooldown_until = _BOT_TRANSLATION_COOLDOWN_UNTIL.get(language, 0)
+    if now >= cooldown_until:
         try:
             from deep_translator import GoogleTranslator
             result = GoogleTranslator(source="auto", target=language).translate(text)
             if isinstance(result, str) and result.strip():
                 return result
-            last_error = ValueError("Empty translation response")
+            last_error = ValueError("Empty Google translation response")
         except Exception as exc:
             last_error = exc
-        if attempt < 2:
-            time.sleep((1, 3)[attempt])
+            # Avoid hammering a rate-limited provider for every message.
+            if "TooManyRequests" in type(exc).__name__ or "429" in str(exc):
+                _BOT_TRANSLATION_COOLDOWN_UNTIL[language] = now + 60
+    else:
+        last_error = RuntimeError("Google Translate temporarily rate-limited for this language")
 
-    print(f"[I18N] Primary bot translation failed ({type(last_error).__name__ if last_error else 'UnknownError'}); trying fallback provider.", flush=True)
+    if language not in _MYMEMORY_FALLBACK_LANGUAGES:
+        print(
+            f"[I18N] No compatible fallback for language {language}; preserving original text "
+            f"(primary: {type(last_error).__name__}).",
+            flush=True,
+        )
+        return text
+
     try:
         from deep_translator import MyMemoryTranslator
         result = MyMemoryTranslator(source="auto", target=language).translate(text)
         if isinstance(result, str) and result.strip():
             return result
-        raise ValueError("Empty fallback translation response")
+        raise ValueError("Empty MyMemory translation response")
     except Exception as exc:
-        print(f"[I18N] Bot translation fallback failed ({type(exc).__name__}); using original text.", flush=True)
+        print(
+            f"[I18N] Both translation providers unavailable for {language} "
+            f"(primary: {type(last_error).__name__}; fallback: {type(exc).__name__}); "
+            "using original text.",
+            flush=True,
+        )
         return text
-
 
 def bot_text(guild_id, text):
     """Translate catalogued or uncatalogued text using the server-wide language."""
@@ -6931,15 +6960,15 @@ async def on_message(message: discord.Message):
         is_prefix_command = content_to_translate.startswith(("!", "."))
         if translation_target in {"de", "en"} and content_to_translate and not is_prefix_command:
             try:
-                from deep_translator import MyMemoryTranslator
                 translated_text = await asyncio.to_thread(
-                    MyMemoryTranslator(source="auto", target=translation_target).translate,
+                    _cached_bot_translation,
                     content_to_translate[:4000],
+                    translation_target,
                 )
                 if translated_text and translated_text.strip() and translated_text.strip() != content_to_translate:
                     language_name = "🇩🇪 Deutsch" if translation_target == "de" else "🇬🇧 English"
                     await message.reply(
-                        f"🌐 **{language_name}:**\n{translated_text[:1900]}",
+                        f"🌐 **{language_name}:**\\n{translated_text[:1900]}",
                         mention_author=False,
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
@@ -7587,9 +7616,26 @@ async def ensure_ironwolf_private_role(guild: discord.Guild):
         if bot_member is None:
             bot_member = await guild.fetch_member(bot.user.id)
 
+        if not bot_member.guild_permissions.manage_roles:
+            print(
+                f"[ROLE] Cannot manage IronWolf role in guild {guild.id}: "
+                "the bot is missing Manage Roles permission.",
+                flush=True,
+            )
+            return False
+
         cfg = guild_config(guild.id)
         saved_role_id = cfg.get("ironwolf_private_role_id")
         ironwolf_role = guild.get_role(int(saved_role_id)) if str(saved_role_id or "").isdigit() else None
+
+        # Discord role hierarchy can block editing even when Manage Roles is enabled.
+        if ironwolf_role is not None and ironwolf_role >= bot_member.top_role:
+            print(
+                f"[ROLE] Cannot manage IronWolf role {ironwolf_role.id} in guild {guild.id}: "
+                "move the bot's highest role above the IronWolf role.",
+                flush=True,
+            )
+            return False
 
         # Never adopt an unrelated same-named role; create and remember our own role.
         if ironwolf_role is None:
