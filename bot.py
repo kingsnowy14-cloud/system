@@ -494,58 +494,57 @@ def build_ironwolf_feature_overview_embeds(language="en"):
 
 
 def build_public_command_embeds():
-    """Return only commands without command-specific permission/check decorators."""
+    """List all registered non-owner-only commands, including permission-gated commands."""
     entries = []
-
-    def collect_slash(command_list, parent="", inherited_checks=False):
+    owner_only = {"serverbau", "serverRPbau", "server_rp_bau", "developerbuild", "serverbuild", "server-rp-bau", "deleteserver", "filmserver", "flimserver", "theislebau"}
+    def collect_slash(command_list, parent=""):
         for command in command_list:
             full_name = f"{parent} {command.name}".strip()
-            has_checks = inherited_checks or bool(getattr(command, "checks", []))
             if isinstance(command, app_commands.Group):
-                collect_slash(command.commands, full_name, has_checks)
-            elif not has_checks:
+                collect_slash(command.commands, full_name)
+            elif command.name.casefold() != "developerbuild":
                 description = (getattr(command, "description", None) or "No description available.").strip()
                 entries.append((f"/{full_name}", description))
-
     collect_slash(bot.tree.get_commands())
-
-    for command in bot.commands:
-        if command.hidden or command.name == "help" or getattr(command, "checks", []):
+    for command in bot.walk_commands():
+        if command.hidden or command.name == "help" or command.qualified_name.casefold() in {x.casefold() for x in owner_only}:
             continue
         description = (command.help or command.brief or "No description available.").strip()
-        names = [command.name, *command.aliases]
-        for name in names:
-            if name.casefold() in {"serverbau", "serverrpbau", "developerbuild", "filmserver", "theislebau"}:
-                continue
-            entries.append((f"!{name}", description))
-
-    entries.sort(key=lambda item: item[0].casefold())
+        for name in [command.name, *command.aliases]:
+            if name.casefold() not in {x.casefold() for x in owner_only}:
+                entries.append((f"!{name}", description))
+    unique = {name.casefold(): (name, description) for name, description in entries}
+    entries = sorted(unique.values(), key=lambda item: item[0].casefold())
     if not entries:
-        embed = discord.Embed(
-            title="📚 Public commands",
-            description="No unrestricted public commands are currently registered.",
-            color=discord.Color.from_rgb(74, 145, 255),
-        )
-        return [embed]
-
+        return [discord.Embed(title="📚 IronWolf · Public commands", description="No public commands are currently registered.", color=discord.Color.from_rgb(74, 145, 255))]
     pages = []
-    page_size = 18
-    for page_index in range(0, len(entries), page_size):
-        chunk = entries[page_index:page_index + page_size]
-        embed = discord.Embed(
-            title="📚 IronWolf · Public commands",
-            description=(
-                "Commands without additional command-specific permission requirements. "
-                "Discord may still enforce its own server permissions."
-            ),
-            color=discord.Color.from_rgb(74, 145, 255),
-        )
-        for name, description in chunk:
+    for offset in range(0, len(entries), 25):
+        embed = discord.Embed(title="📚 IronWolf · All available commands", description="Complete command list. Some commands require moderator or server permissions. Owner-only server builder commands are excluded.", color=discord.Color.from_rgb(74, 145, 255))
+        for name, description in entries[offset:offset + 25]:
             embed.add_field(name=name[:256], value=description[:900], inline=False)
-        embed.set_footer(text=f"Page {len(pages) + 1} · Public commands only")
         pages.append(embed)
-    return pages[:10]
+    return pages
 
+
+class IronWolfCommandPagesView(discord.ui.View):
+    def __init__(self, pages):
+        super().__init__(timeout=900)
+        self.pages = pages
+        self.page = 0
+        self._refresh_buttons()
+    def _refresh_buttons(self):
+        self.previous_page.disabled = self.page <= 0
+        self.next_page.disabled = self.page >= len(self.pages) - 1
+    @discord.ui.button(label="Previous", emoji="◀️", style=discord.ButtonStyle.secondary)
+    async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = max(0, self.page - 1)
+        self._refresh_buttons()
+        await interaction.response.edit_message(embeds=[self.pages[self.page]], view=self)
+    @discord.ui.button(label="Next", emoji="▶️", style=discord.ButtonStyle.secondary)
+    async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = min(len(self.pages) - 1, self.page + 1)
+        self._refresh_buttons()
+        await interaction.response.edit_message(embeds=[self.pages[self.page]], view=self)
 
 class IronWolfFeatureOverviewView(discord.ui.View):
     """Persistent buttons for private German translation and public command list."""
@@ -572,8 +571,10 @@ class IronWolfFeatureOverviewView(discord.ui.View):
         custom_id="ironwolf:feature-overview:commands",
     )
     async def public_commands(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pages = build_public_command_embeds()
         await interaction.response.send_message(
-            embeds=build_public_command_embeds(),
+            embeds=[pages[0]],
+            view=IronWolfCommandPagesView(pages),
             ephemeral=True,
         )
 
