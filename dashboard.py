@@ -9183,9 +9183,6 @@ def guild_ai_knowledge(guild_id):
             cfg["ai_enabled_global"] = ai_enabled
             cfg["ai_mode"] = "channel"
             cfg["ai_channel_id"] = int(ai_channel_raw) if ai_channel_raw else None
-            for ticket_panel in cfg.get("ticket_panels", {}).values():
-                if isinstance(ticket_panel, dict):
-                    ticket_panel["ai_support_enabled"] = False
             cfg["ai_custom_instructions"] = request.form.get("custom_instructions", "").strip()[:2000]
         entries = cfg.setdefault("ai_knowledge", [])
         if not isinstance(entries, list):
@@ -9295,10 +9292,6 @@ def guild_tickets(guild_id):
     gid = str(guild.id)
     cfg = _guild_config(guild.id)
     panels = cfg.setdefault("ticket_panels", {})
-    # Remove legacy ticket-AI flags so old panels cannot keep enabling ticket replies.
-    for legacy_panel in panels.values():
-        if isinstance(legacy_panel, dict):
-            legacy_panel["ai_support_enabled"] = False
     result_html = ""
     if request.method == "POST":
         if not _csrf_ok():
