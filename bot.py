@@ -2702,34 +2702,6 @@ class TicketControlView(discord.ui.View):
             return
 
         previous_claimer = meta.get("claimed_by")
-        # Capture the resolved conversation before releasing the ticket so the AI
-        # can reuse the support team's explanation in future replies.
-        try:
-            cfg = guild_config(interaction.guild_id)
-            if cfg.get("ai_learning_enabled", False):
-                transcript = []
-                async for item in interaction.channel.history(limit=60, oldest_first=True):
-                    if item.author.bot and item.author.id != bot.user.id:
-                        continue
-                    text = (item.content or "").strip()
-                    if text:
-                        label = "Staff" if is_support(item.author, meta, interaction.guild) else "Member"
-                        transcript.append(f"{label}: {text[:500]}")
-                if transcript:
-                    entries = cfg.setdefault("ai_ticket_knowledge", [])
-                    if not isinstance(entries, list):
-                        entries = cfg["ai_ticket_knowledge"] = []
-                    knowledge = "Resolved ticket conversation (category: " + str(meta.get("label") or "Support")[:80] + "):\n" + "\n".join(transcript)
-                    entries.append({
-                        "text": knowledge[:7000],
-                        "source": f"Resolved ticket #{meta.get('ticket_number') or interaction.channel.name}",
-                        "author_id": str(interaction.user.id),
-                        "created_at": datetime.now(timezone.utc).isoformat(),
-                    })
-                    del entries[:-80]
-                    save_json(CONFIG_FILE, config)
-        except (discord.Forbidden, discord.HTTPException, AttributeError) as exc:
-            print(f"[TICKET AI] Could not learn from released ticket {interaction.channel_id}: {type(exc).__name__}: {exc}", flush=True)
         meta["claimed_by"] = None
         save_json(DATA_FILE, data)
         try:
@@ -7707,11 +7679,8 @@ async def honeypot_publish(interaction: discord.Interaction):
         await interaction.response.send_message("The message could not be sent. Please check channel permissions.", ephemeral=True)
 
 
-async def _generate_ticket_ai_reply(channel, message, meta, initial_reason=None, requester=None):
-    """Generate public-channel AI replies only; ticket replies are always staff-only."""
-    if meta is not None:
-        print(f"[TICKET AI] Reply blocked: ticket {getattr(channel, 'id', 'unknown')} is staff-only.", flush=True)
-        return None
+async def _generate_ai_reply(channel, message, initial_reason=None, requester=None):
+    """Generate replies for the configured public AI channel; never for tickets."""
     api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
         print("[TICKET AI] Missing GEMINI_API_KEY/GOOGLE_API_KEY environment variable.", flush=True)
@@ -7793,26 +7762,10 @@ async def _generate_ticket_ai_reply(channel, message, meta, initial_reason=None,
             item for item in all_knowledge
             if isinstance(item, dict) and item.get("source") == "Dashboard"
         ] if isinstance(all_knowledge, list) else []
-        # Older versions stored ticket-learned entries in ai_knowledge. Keep those
-        # private to ticket replies; never expose or use them as dashboard knowledge.
-        legacy_ticket_knowledge = [
-            item for item in all_knowledge
-            if isinstance(item, dict) and item.get("source") != "Dashboard"
-        ] if isinstance(all_knowledge, list) and meta is not None else []
-        ticket_knowledge = cfg.get("ai_ticket_knowledge", []) if meta is not None else []
-        if not isinstance(ticket_knowledge, list):
-            ticket_knowledge = []
-        ticket_knowledge = ticket_knowledge + legacy_ticket_knowledge
         knowledge_text = "\n".join(
             str(item.get("text", ""))[:1800]
             for item in saved_knowledge[-12:]
         )
-        if isinstance(ticket_knowledge, list) and ticket_knowledge:
-            ticket_context_text = "\n".join(
-                str(item.get("text", ""))[:1800] if isinstance(item, dict) else str(item)[:1800]
-                for item in ticket_knowledge[-6:]
-            )
-            knowledge_text += ("\n\nPRIVATE TICKET CONTEXT:\n" if knowledge_text else "PRIVATE TICKET CONTEXT:\n") + ticket_context_text
         custom_instructions = str(cfg.get("ai_custom_instructions", "")).strip()[:2000]
         conversation_mode = (
             "PRIVATE TICKET SUPPORT: This is a private support case. Focus on the ticket's stated problem, "
@@ -7883,7 +7836,7 @@ async def _generate_ticket_ai_reply(channel, message, meta, initial_reason=None,
         # Fail silently for members; keep the technical cause in Railway logs for admins.
         return None
 
-_ticket_ai_last_reply = {}
+_channel_ai_last_reply = {}
 _ticket_quick_support_last_ping = {}
 
 
@@ -8152,24 +8105,7 @@ async def on_message(message: discord.Message):
             staff_role_id = ticket_meta.get("support_role_id") or cfg.get("support_role")
             staff_role = guild.get_role(int(staff_role_id)) if str(staff_role_id or "").isdigit() else None
             is_staff = is_support(message.author, ticket_meta, guild)
-            if is_staff and cfg.get("ai_learning_enabled", False):
-                learned_text = (message.content or "").strip()
-                if learned_text and len(learned_text) >= 12 and not message.attachments:
-                    entries = cfg.setdefault("ai_ticket_knowledge", [])
-                    if not isinstance(entries, list):
-                        entries = cfg["ai_ticket_knowledge"] = []
-                    # Private ticket context is kept separately from dashboard-managed server knowledge.
-                    if not any(isinstance(item, dict) and item.get("message_id") == str(message.id) for item in entries):
-                        entries.append({
-                            "text": learned_text[:700],
-                            "source": f"#{getattr(message.channel, 'name', 'ticket')}",
-                            "author_id": str(message.author.id),
-                            "message_id": str(message.id),
-                            "created_at": datetime.now(timezone.utc).isoformat(),
-                        })
-                        del entries[:-80]
-                        save_json(CONFIG_FILE, config)
-            # Ticket support is handled by staff only; no AI replies in ticket channels.
+            # Tickets are handled exclusively by the configured human support team.
 
         # Public AI mode: answer in the exact channel selected in the dashboard.
         # This is separate from ticket AI and never runs in the Quick Support channel.
@@ -8187,11 +8123,11 @@ async def on_message(message: discord.Message):
             and guild_has_feature(cfg, "ticket")
         ):
             now = time.monotonic()
-            if now - _ticket_ai_last_reply.get(message.channel.id, 0) >= 5:
-                _ticket_ai_last_reply[message.channel.id] = now
+            if now - _channel_ai_last_reply.get(message.channel.id, 0) >= 5:
+                _channel_ai_last_reply[message.channel.id] = now
                 try:
                     async with message.channel.typing():
-                        answer = await _generate_ticket_ai_reply(message.channel, message, None)
+                        answer = await _generate_ai_reply(message.channel, message)
                     if answer:
                         await message.reply(
                             f"🤖 **IronWolf AI**\n{answer}",
