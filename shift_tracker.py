@@ -8,7 +8,6 @@ import secrets
 from discord import app_commands
 from discord.ext import commands, tasks
 from storage import data_path
-from premium import guild_has_feature
 
 STATE_FILE = data_path("shift_tracker.json")
 
@@ -394,14 +393,12 @@ class ShiftTracker(commands.Cog):
                            logkanal: discord.TextChannel, pausenminuten: app_commands.Range[int, 1, 480] = 15,
                            warnungen: bool = True):
         guild = interaction.guild
-        from bot import guild_config
-        premium = guild_has_feature(guild_config(guild.id), "shift_tracker")
         async with LOCK:
             data = _guild_data(guild.id)
-            limit = 5 if premium else 2
+            limit = 5
             if len(data["panels"]) >= limit:
                 await interaction.response.send_message(
-                    f"Du hast das Limit von **{limit} Shift panels** erreicht ({'Premium' if premium else 'Free'}).",
+                    f"Du hast das Free-Limit von **{limit} Schicht-Panels** erreicht.",
                     ephemeral=True,
                 )
                 return
