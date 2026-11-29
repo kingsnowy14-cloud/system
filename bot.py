@@ -297,6 +297,7 @@ async def command_log_slash_completion(interaction, command):
 
 MODULE_STATE_FILE = data_path("module_change_state.json")
 MODULE_LOG_FILE = data_path("module_changes.json")
+PENDING_RELEASE_FILE = data_path("pending_release_changes.json")
 REPO_DIR = Path(__file__).resolve().parent
 
 
@@ -352,63 +353,72 @@ def record_module_changes():
     logs = logs[-500:]
     MODULE_STATE_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     MODULE_LOG_FILE.write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
-    return [entry for entry in logs if entry.get("detected_at") == now_stamp]
+    new_changes = [entry for entry in logs if entry.get("detected_at") == now_stamp]
+    publishable = [entry for entry in new_changes if entry.get("change") != "Initial setup"]
+    if publishable:
+        try:
+            pending = json.loads(PENDING_RELEASE_FILE.read_text(encoding="utf-8"))
+            if not isinstance(pending, list):
+                pending = []
+        except (OSError, json.JSONDecodeError):
+            pending = []
+        pending.extend(publishable)
+        save_json(PENDING_RELEASE_FILE, pending[-100:])
+    return new_changes
 
 
 async def announce_private_release(changes):
-    """Announce release notes only in the explicitly configured private server channel."""
+    """Publish a release summary only after an explicit website-admin command."""
     target_guild_id = 1558583861519056979
     target_channel_id = 1566181537655816303
-    if not changes or all(entry.get("change") == "Initial setup" for entry in changes):
-        return
+    if not changes:
+        return False
 
     guild = bot.get_guild(target_guild_id)
     if guild is None or guild.id != target_guild_id:
         print(f"[RELEASE ANNOUNCEMENT] Target guild {target_guild_id} is unavailable.", flush=True)
-        return
+        return False
     channel = guild.get_channel(target_channel_id)
     if not isinstance(channel, discord.TextChannel) or channel.guild.id != target_guild_id:
         print(f"[RELEASE ANNOUNCEMENT] Target channel {target_channel_id} is unavailable or invalid.", flush=True)
-        return
+        return False
 
     release_id = os.getenv("RAILWAY_GIT_COMMIT_SHA") or hashlib.sha256(
         json.dumps(changes, sort_keys=True).encode("utf-8")
     ).hexdigest()
     announced = data.setdefault("private_release_announcements", {})
     if announced.get(str(target_guild_id)) == release_id:
-        return
+        return False
 
-    raw_summary = os.getenv("RAILWAY_GIT_COMMIT_MESSAGE", "").strip()
-    summary_lines = [line.strip() for line in raw_summary.splitlines() if line.strip()]
-    summary_lines = [
-        line for line in summary_lines
-        if not line.lower().startswith(("merge pull request", "merge branch", "co-authored-by:"))
-        and not line.startswith((chr(96), "#"))
-    ]
-    summary = summary_lines[0] if summary_lines else "New improvements and technical updates have been released."
-    # Publish descriptive notes only: no source, snippets, file paths, hashes, or URLs.
-    summary = re.sub(r"\x60+[^\x60]*\x60+", "[interne technische Details]", summary)
-    summary = re.sub(r"https?://\S+|\b[a-f0-9]{7,40}\b", "", summary, flags=re.IGNORECASE)
-    summary = re.sub(r"\s+", " ", summary).strip()[:350]
-    if not summary:
-        summary = "New improvements and technical updates have been released."
-
+    unique_names = []
+    for entry in changes:
+        name = Path(str(entry.get("module", "IronWolf"))).name
+        if name not in unique_names:
+            unique_names.append(name)
+    summary_lines = [f"• **{discord.utils.escape_markdown(name)}**" for name in unique_names[:10]]
+    if len(unique_names) > 10:
+        summary_lines.append(f"• And {len(unique_names) - 10} more improvements")
+    description = (
+        "A new IronWolf update has been deployed.\n\n"
+        "**Included improvements**\n" + "\n".join(summary_lines) +
+        "\n\n**Website:** https://ironwolf-bot.up.railway.app"
+    )
     embed = discord.Embed(
-        title="🐺 IronWolf · Update available",
-        description=f"**Change / Improvement**\n{discord.utils.escape_markdown(summary)}\n\n"
-                    "This update is for this server. Only readable release notes are published here — **no source code or code snippets**.",
-        color=discord.Color.blurple(),
+        title="🐺 IronWolf · Deployment Summary",
+        description=description[:4000],
+        color=discord.Color.from_rgb(79, 156, 255),
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_footer(text="Private server update channel")
+    embed.set_footer(text="Published manually by a website administrator")
     try:
         await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
     except (discord.Forbidden, discord.HTTPException) as exc:
         print(f"[RELEASE ANNOUNCEMENT] Could not post to configured channel: {type(exc).__name__}: {exc}", flush=True)
-        return
+        return False
     announced[str(target_guild_id)] = release_id
     save_json(DATA_FILE, data)
-
+    save_json(PENDING_RELEASE_FILE, [])
+    return True
 
 @bot.group(name="IronWolf", invoke_without_command=True)
 @commands.guild_only()
