@@ -1284,7 +1284,6 @@ DEFAULT_GUILD_CONFIG = {
     "ticket_log_channel": None,
     "support_role": None,
     "ticket_panels": {},
-    "ai_learning_enabled": False,
     "ai_auto_reply_all_channels": True,
     "ai_knowledge": [],
     "ai_custom_instructions": "",
@@ -3678,18 +3677,16 @@ async def _change_ticket_member(interaction: discord.Interaction, member: discor
 
 
 
-@bot.tree.command(name="ticket-settings", description="Configure AI support and pre-ticket questions for a ticket panel")
+@bot.tree.command(name="ticket-settings", description="Configure pre-ticket questions for a ticket panel")
 @app_commands.checks.has_permissions(manage_guild=True)
 @app_commands.describe(
     panel_id="Panel ID shown when the ticket panel was created",
-    ki_aktiv="Enable automatic AI replies in tickets for this panel",
     fragen_vorher="Ask the member to fill in a form before opening the ticket",
     antwort_pflicht="Require the member to fill in the form (only applies if questions are enabled)",
 )
 async def ticket_settings(
     interaction: discord.Interaction,
     panel_id: str,
-    ki_aktiv: bool,
     fragen_vorher: bool,
     antwort_pflicht: bool,
 ):
@@ -3698,14 +3695,12 @@ async def ticket_settings(
     if not panel:
         await interaction.response.send_message("Panel ID not found. Use the ID returned by /ticket-create.", ephemeral=True)
         return
-    # Ticket replies are handled by human staff only. Keep the legacy option disabled.
-    panel["ai_support_enabled"] = False
+    panel.pop("ai_support_enabled", None)
     panel["ask_before_open"] = bool(fragen_vorher)
     panel["reason_required"] = bool(antwort_pflicht)
     save_json(CONFIG_FILE, config)
     await interaction.response.send_message(
-        f"Ticket panel `{panel_id}` updated. AI: **{'ON' if ki_aktiv else 'OFF'}** · "
-        f"Pre-ticket form: **{'ON' if fragen_vorher else 'OFF'}** · "
+        f"Ticket panel `{panel_id}` updated. Pre-ticket form: **{'ON' if fragen_vorher else 'OFF'}** · "
         f"Answer required: **{'YES' if antwort_pflicht else 'NO'}**.",
         ephemeral=True,
     )
@@ -3722,33 +3717,10 @@ async def ticket_panels_list(interaction: discord.Interaction):
     lines = []
     for panel_id, panel in list(panels.items())[:20]:
         title = str(panel.get("title", "Ticket panel"))[:70]
-        ai = "ON" if panel.get("ai_support_enabled", True) else "OFF"
         form = "ON" if panel.get("ask_before_open", False) else "OFF"
         required = "YES" if panel.get("reason_required", True) else "NO"
-        lines.append(f"**{title}** — ID: `{panel_id}` · AI: {ai} · Form: {form} · Required: {required}")
-    await interaction.response.send_message("\n".join(lines)[:1900], ephemeral=True)
-
-@bot.tree.command(name="ticket-ai-status", description="Check whether AI replies can run in a ticket panel")
-@app_commands.checks.has_permissions(manage_guild=True)
-@app_commands.describe(panel_id="Panel ID shown when the ticket panel was created")
-async def ticket_ai_status(interaction: discord.Interaction, panel_id: str):
-    cfg = guild_config(interaction.guild_id)
-    panel = cfg.get("ticket_panels", {}).get(panel_id)
-    if not panel:
-        await interaction.response.send_message("Panel ID not found.", ephemeral=True)
-        return
-    checks = [
-        ("Ticket AI replies", False),
-        ("Global AI setting", bool(cfg.get("ai_enabled_global", True))),
-        ("Ticket Premium entitlement", bool(guild_has_feature(cfg, "ticket"))),
-        ("Gemini API key configured", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))),
-    ]
-    lines = [f"{'✅' if ok else '❌'} **{name}:** {'OK' if ok else 'Not enabled / missing'}" for name, ok in checks]
-    await interaction.response.send_message(
-        "**Ticket AI diagnostics**\n" + "\n".join(lines) +
-        "\n\nIf all checks pass, send a new message in an open ticket and inspect Railway logs for `[TICKET AI]` errors.",
-        ephemeral=True,
-    )
+        lines.append(f"**{title}** — ID: `{panel_id}` · Form: {form} · Required: {required}")
+    await interaction.response.send_message("\\n".join(lines)[:1900], ephemeral=True)
 
 @bot.tree.command(name="ticket-edit", description="Edit the title, description and button labels of a ticket panel")
 @app_commands.checks.has_permissions(manage_guild=True)
@@ -7683,7 +7655,7 @@ async def _generate_ai_reply(channel, message, initial_reason=None, requester=No
     """Generate replies for the configured public AI channel; never for tickets."""
     api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
-        print("[TICKET AI] Missing GEMINI_API_KEY/GOOGLE_API_KEY environment variable.", flush=True)
+        print("[CHANNEL AI] Missing GEMINI_API_KEY/GOOGLE_API_KEY environment variable.", flush=True)
         return None
     try:
         # Public AI channel: use the current message directly to avoid an extra Discord
@@ -7809,7 +7781,7 @@ async def _generate_ai_reply(channel, message, initial_reason=None, requester=No
             async with session.post(url, params={"key": api_key}, json=payload, headers={"Content-Type": "application/json"}) as response:
                 response_text = await response.text()
                 if response.status >= 400:
-                    print(f"[TICKET AI] Gemini model {configured_model} failed: HTTP {response.status}: {response_text[:700]}", flush=True)
+                    print(f"[CHANNEL AI] Gemini model {configured_model} failed: HTTP {response.status}: {response_text[:700]}", flush=True)
                     return None
                 result = json.loads(response_text)
         candidates = result.get("candidates", [])
@@ -7817,7 +7789,7 @@ async def _generate_ai_reply(channel, message, initial_reason=None, requester=No
         answer = "\n".join(str(part.get("text", "")) for part in parts).strip()
         if not answer:
             feedback = result.get("promptFeedback", {})
-            print(f"[TICKET AI] Gemini returned no text. Prompt feedback: {feedback}", flush=True)
+            print(f"[CHANNEL AI] Gemini returned no text. Prompt feedback: {feedback}", flush=True)
             return "I couldn't generate a reliable answer for that message. Please add a little more detail or wait for a support team member."
 
         # Convert channel references written as #channel-name into real Discord
@@ -7832,7 +7804,7 @@ async def _generate_ai_reply(channel, message, initial_reason=None, requester=No
                 answer = channel_token.sub(f"<#{server_channel.id}>", answer)
         return answer[:1800]
     except Exception as exc:
-        print(f"[TICKET AI] Gemini request failed: {type(exc).__name__}: {exc}", flush=True)
+        print(f"[CHANNEL AI] Gemini request failed: {type(exc).__name__}: {exc}", flush=True)
         # Fail silently for members; keep the technical cause in Railway logs for admins.
         return None
 
@@ -8108,7 +8080,7 @@ async def on_message(message: discord.Message):
             # Tickets are handled exclusively by the configured human support team.
 
         # Public AI mode: answer in the exact channel selected in the dashboard.
-        # This is separate from ticket AI and never runs in the Quick Support channel.
+        # It never runs in ticket or Quick Support channels.
         # AI is restricted to the one channel selected in the dashboard.
         ai_channel_id = cfg.get("ai_channel_id")
         is_selected_ai_channel = (
