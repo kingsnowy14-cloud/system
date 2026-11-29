@@ -4040,7 +4040,10 @@ def _giveaway_embed(record, entrants=None):
         participant_text = "\n".join(names) if names else "Noch keine Teilnehmer."
         lines.extend(["", f"**Teilnehmer ({len(entrants)}):**", participant_text])
     lines.extend(["", "Reagiere mit 🎉, um teilzunehmen!"])
-    return create_embed(title="🎉 GIVEAWAY", description="\n".join(lines)[:4000], color=discord.Color.gold())
+    return create_embed(
+        title="🎉 GIVEAWAY", description="\n".join(lines)[:4000],
+        color=discord.Color.gold(), guild=bot.get_guild(int(record.get("guild_id", 0)))
+    )
 
 
 async def _refresh_giveaway_participants(payload):
@@ -4087,6 +4090,7 @@ async def _refresh_poll(payload: discord.RawReactionActionEvent):
             title=f"📊 {record.get('question', 'Abstimmung')}",
             description="\n\n".join(bars) + f"\n\n**Stimmen insgesamt:** {total}",
             color=discord.Color.blurple(),
+            guild=bot.get_guild(payload.guild_id),
         )
         await message.edit(embed=embed)
     except (discord.Forbidden, discord.NotFound, discord.HTTPException, IndexError):
@@ -5465,6 +5469,7 @@ async def social_alert_loop():
                                             title="📺 Neues YouTube-Video",
                                             description=f"**{item['title'][:250]}**\n[▶ Video ansehen]({item['url']})",
                                             color=discord.Color.red(),
+                                             guild=guild,
                                         )
                                         video_id = item.get("id")
                                         if video_id:
@@ -5524,6 +5529,7 @@ async def social_alert_loop():
                                         title=f"🔴 {current.get('user_name', source)} ist jetzt live!",
                                         description=f"**{current.get('title') or 'Livestream gestartet'}**\n[▶ Zum Stream](https://twitch.tv/{source})",
                                         color=discord.Color.purple(),
+                                         guild=guild,
                                     )
                                     game_name = current.get("game_name")
                                     if game_name:
@@ -6190,6 +6196,7 @@ async def voice_support_waiting_room(member, before, after):
         description=f"**Member:** {member.mention}\n**Warteraum:** {after.channel.mention}\nA support agent can claim this case using the button.",
         color=discord.Color.blurple(),
         timestamp=datetime.now(timezone.utc),
+        guild=member.guild,
     )
     embed.add_field(name="requester_id", value=str(member.id), inline=False)
     embed.add_field(name="waiting_channel_id", value=str(after.channel.id), inline=False)
