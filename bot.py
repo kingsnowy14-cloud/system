@@ -13014,12 +13014,13 @@ async def on_ready():
 
     try:
         await send_ironwolf_feature_overview()
-        try:
-            await send_december_premium_announcement()
-        except Exception as exc:
-            print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
     except Exception as exc:
         print(f"[FEATURE OVERVIEW] Could not send overview: {type(exc).__name__}: {exc}", flush=True)
+
+    try:
+        await send_december_premium_announcement()
+    except Exception as exc:
+        print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
 
     try:
         # Discord allows at most 100 global slash commands. Keep economy commands
