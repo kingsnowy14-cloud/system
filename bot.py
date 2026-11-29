@@ -1869,7 +1869,7 @@ async def send_december_premium_announcement():
     embed = discord.Embed(
         title="🎉 IronWolf – Gratis Premium im Dezember!",
         description=(
-            "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\\n\\n"
+            "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\n\n"
             "**Vom 1. Dezember bis einschließlich 31. Dezember erhält jeder Server, "
             "der IronWolf nutzt, kostenlos Premium!** 🎁"
         ),
@@ -1878,10 +1878,10 @@ async def send_december_premium_announcement():
     embed.add_field(
         name="💎 Was bedeutet das?",
         value=(
-            "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\\n"
-            "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\\n"
+            "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\n"
+            "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\n"
             "• **Wichtig:** Server, die während der Aktion bis zum 31. Dezember freigeschaltet wurden, "
-            "behalten ihren Premium-Status auch nach Ende der Aktion dauerhaft.\\n"
+            "behalten ihren Premium-Status auch nach Ende der Aktion dauerhaft.\n"
             "• Server, die erst nach dem 31. Dezember neu dazukommen oder freigeschaltet werden, "
             "erhalten dieses kostenlose Premium-Angebot nicht mehr."
         ),
@@ -1889,8 +1889,8 @@ async def send_december_premium_announcement():
     )
     embed.add_field(
         name="🐺 Danke!",
-        value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\\n\\n"
-              "Viel Spaß mit den Premium-Funktionen! ❤️\\n\\n**Euer IronWolf-Team 🐺**",
+        value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\n\n"
+              "Viel Spaß mit den Premium-Funktionen! ❤️\n\n**Euer IronWolf-Team 🐺**",
         inline=False,
     )
     message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
