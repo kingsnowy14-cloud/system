@@ -1442,6 +1442,24 @@ main:has(.module-nav){{max-width:1500px!important;padding-top:26px!important;}}
 @media(max-width:899px){{main:has(.hero){{padding-top:18px!important;}}.hero.card{{min-height:0!important;padding:25px 20px!important;border-radius:18px!important;}}.hero.card h1{{font-size:clamp(32px,8vw,46px)!important;letter-spacing:-1.2px!important;}}.server-card{{min-height:195px!important;}}}}
 @media(prefers-reduced-motion:reduce){{.server-card,.hero .button{{transition:none!important;}}}}
 
+
+/* IRONWOLF // GLOBAL HEADER + PAGE OFFSET FIX */
+body{{padding-top:76px!important;}}
+body:not(:has(.module-nav)){{padding-left:0!important;}}
+.top-nav{{position:fixed!important;top:0!important;left:0!important;right:0!important;inset:0 0 auto 0!important;width:100%!important;max-width:none!important;height:76px!important;min-height:76px!important;margin:0!important;padding:0 clamp(16px,2.4vw,38px)!important;box-sizing:border-box!important;display:flex!important;align-items:center!important;flex-wrap:nowrap!important;gap:10px!important;z-index:1000!important;border:0!important;border-bottom:1px solid rgba(89,207,239,.22)!important;border-radius:0!important;background:rgba(4,11,21,.94)!important;backdrop-filter:blur(24px) saturate(150%)!important;box-shadow:0 12px 38px rgba(0,0,0,.32)!important;overflow-x:auto!important;overflow-y:hidden!important;}}
+.top-nav .brand-mark{{flex:0 0 auto!important;margin:0 auto 0 0!important;}}
+.top-nav .nav-logout{{flex:0 0 auto!important;margin:0!important;}}
+.top-nav .cursor-controls{{flex:0 0 auto!important;}}
+main{{position:relative!important;z-index:1!important;}}
+@media(max-width:899px){{
+ body{{padding:70px 0 0!important;}}
+ .top-nav{{height:70px!important;min-height:70px!important;padding:0 13px!important;gap:7px!important;}}
+}}
+@media(max-width:560px){{
+ body{{padding:62px 0 0!important;}}
+ .top-nav{{height:62px!important;min-height:62px!important;padding:0 8px!important;gap:5px!important;}}
+}}
+
 </style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
