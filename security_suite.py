@@ -419,6 +419,14 @@ class SecuritySuite(commands.Cog):
         cfg = guild_state(message.guild.id)
         if not cfg.get("scam_enabled"):
             return
+        get_main_config = getattr(self.bot, "_guild_config", None)
+        if callable(get_main_config):
+            main_cfg = get_main_config(message.guild.id)
+            # Avoid applying the same link punishment twice when the main link filter is active.
+            if main_cfg.get("link_protection_enabled"):
+                return
+        else:
+            main_cfg = {}
         if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_messages:
             return
         urls = URL_RE.findall(message.content)
@@ -442,10 +450,8 @@ class SecuritySuite(commands.Cog):
         try:
             # The main bot exposes the shared action handler on its live instance.
             apply_action = getattr(self.bot, "_apply_protection_action", None)
-            get_main_config = getattr(self.bot, "_guild_config", None)
-            if not callable(apply_action) or not callable(get_main_config):
+            if not callable(apply_action):
                 raise RuntimeError("Shared protection action handler is unavailable.")
-            main_cfg = get_main_config(message.guild.id)
             action_key = "anti_invite_action" if invite_match else "anti_scam_action"
             timeout_key = "anti_invite_timeout_minutes" if invite_match else "anti_scam_timeout_minutes"
             action = str(main_cfg.get(action_key, "")).lower()
