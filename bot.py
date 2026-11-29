@@ -10,6 +10,7 @@ import asyncio
 import random
 import shutil
 import re
+import contextvars
 from functools import lru_cache
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -20,7 +21,7 @@ import urllib.error
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from storage import data_path
 from guild_announcement import cleanup_mainserver_announcements
-from premium import guild_has_feature, account_plan, expired_grants, mark_expiry_dm_sent, grant_server_boost_premium
+from premium import guild_has_feature, guild_plan, account_plan, expired_grants, mark_expiry_dm_sent, grant_server_boost_premium
 from collections import defaultdict, deque
 import discord
 from discord import app_commands
@@ -67,6 +68,7 @@ class GuildGateBot(commands.Bot):
 
 
 bot = GuildGateBot(command_prefix=("!", "."), intents=intents, case_insensitive=True, context_class=LocalizedContext)
+_current_command_guild_id = contextvars.ContextVar("ironwolf_current_command_guild_id", default=None)
 
 # Persistent community mini-games; launched exclusively through the web dashboard.
 from community_minigames import setup_minigames
@@ -101,6 +103,7 @@ async def dashboard_module_enabled(guild_id, module_name):
 @bot.check
 async def dashboard_prefix_command_check(ctx):
     guild_id = ctx.guild.id if ctx.guild else None
+    _current_command_guild_id.set(guild_id)
     command_name = getattr(ctx.command, "qualified_name", None) or ctx.command.name
 
     # These high-impact builder/cleanup commands are reserved for the website owner.
@@ -135,6 +138,7 @@ async def dashboard_prefix_command_check(ctx):
     return True
 
 async def dashboard_slash_command_check(interaction):
+    _current_command_guild_id.set(interaction.guild_id)
     command = interaction.command
     if command is None:
         return True
@@ -442,9 +446,12 @@ async def ironwolf_logs(ctx):
 
 
 def create_embed(*args, **kwargs):
-    """Create an embed with the standard bot attribution footer."""
+    """Create an embed and show attribution only on Free servers."""
+    explicit_guild = kwargs.pop("guild", None)
+    guild_id = getattr(explicit_guild, "id", explicit_guild) if explicit_guild is not None else _current_command_guild_id.get()
     embed = discord.Embed(*args, **kwargs)
-    embed.set_footer(text="IronWolf · Created by KingSnowy")
+    if guild_id and guild_plan(guild_config(guild_id)) == "free":
+        embed.set_footer(text="Powered by IronWolf")
     return embed
 
 
@@ -5550,6 +5557,32 @@ _MASS_MENTION_THRESHOLD = 5
 _DUPLICATE_MESSAGE_THRESHOLD = 4
 
 
+async def _apply_protection_action(member: discord.Member, action: str, reason: str, timeout_minutes: int = 2):
+    """Apply one configured moderation action and persist warnings for auditability."""
+    action = str(action or "warn").strip().lower()
+    if action not in {"warn", "timeout", "kick", "ban"}:
+        action = "warn"
+    reason = str(reason or "IronWolf protection rule")[:450]
+    try:
+        if action == "warn":
+            records = data.setdefault("protection_warnings", {}).setdefault(str(member.guild.id), {}).setdefault(str(member.id), [])
+            records.append({"reason": reason, "timestamp": datetime.now(timezone.utc).isoformat()})
+            del records[:-50]
+            save_json(DATA_FILE, data)
+            return True, "Verwarnung gespeichert."
+        if action == "timeout":
+            minutes = max(1, min(1440, int(timeout_minutes or 2)))
+            await member.timeout(datetime.now(timezone.utc) + timedelta(minutes=minutes), reason=reason)
+            return True, f"Timeout für {minutes} Minute(n)."
+        if action == "kick":
+            await member.kick(reason=reason)
+            return True, "Mitglied gekickt."
+        await member.guild.ban(member, reason=reason, delete_message_seconds=0)
+        return True, "Mitglied gebannt."
+    except (discord.Forbidden, discord.HTTPException, TypeError, ValueError) as exc:
+        return False, f"Aktion {action.upper()} fehlgeschlagen ({type(exc).__name__})."
+
+
 async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     """Apply high-confidence anti-spam checks; return True when a message was handled."""
     if not message.guild or not isinstance(message.author, discord.Member):
@@ -5593,15 +5626,12 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     except (discord.NotFound, discord.Forbidden, discord.HTTPException):
         pass
 
-    action = "Nachricht gelöscht."
-    try:
-        await member.timeout(
-            datetime.now(timezone.utc) + timedelta(minutes=timeout_minutes),
-            reason=f"IronWolf message security: {reason}",
-        )
-        action += f" Timeout: {timeout_minutes} Minuten."
-    except (discord.Forbidden, discord.HTTPException):
-        action += " Timeout fehlgeschlagen; Moderatoren müssen prüfen."
+    selected_action = str(cfg.get("anti_spam_action", "timeout")).lower()
+    selected_minutes = max(1, min(1440, int(cfg.get("anti_spam_timeout_minutes", timeout_minutes) or timeout_minutes)))
+    _, action = await _apply_protection_action(
+        member, selected_action, f"IronWolf Anti-Spam: {reason}", selected_minutes
+    )
+    action = "Nachricht gelöscht. " + action
 
     await security_log(
         message.guild,
@@ -5742,6 +5772,7 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
 
     warning_count = None
     banned = False
+    configured_action = None
     punishment_note = "Webhook-/Bot-Absender: keine Member-Verwarnung möglich."
     if isinstance(author, discord.Member) and not author.bot:
         if author.id == 1575159397909274775:
@@ -5749,33 +5780,49 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
         elif is_security_trusted(author, cfg):
             punishment_note = "Vertrauenswürdiges Mitglied: keine automatische Verwarnung."
         else:
-            warning_store = data.setdefault("link_protection_warnings", {})
-            guild_warnings = warning_store.setdefault(str(message.guild.id), {})
-            member_key = str(author.id)
-            lock = _link_protection_warning_locks.setdefault(
-                (message.guild.id, author.id), asyncio.Lock()
-            )
-            async with lock:
-                warning_count = int(guild_warnings.get(member_key, 0)) + 1
-                guild_warnings[member_key] = warning_count
-                save_json(DATA_FILE, data)
-                if warning_count >= 3:
-                    try:
-                        await message.guild.ban(
-                            author,
-                            reason="Link-Schutz: 3 Verwarnungen wegen unerlaubter Links/Webhook-Links",
-                            delete_message_days=0,
-                        )
-                        banned = True
-                        punishment_note = "**3/3 Verwarnungen erreicht – Mitglied wurde gebannt.**"
-                    except (discord.Forbidden, discord.HTTPException) as exc:
-                        punishment_note = (
-                            "**3/3 Verwarnungen erreicht – Ban fehlgeschlagen.** "
-                            "Bitte Bot-Berechtigung und Rollenposition prüfen "
-                            f"({type(exc).__name__})."
-                        )
-                else:
-                    punishment_note = f"**Verwarnung: {warning_count}/3** – bei der dritten Verwarnung erfolgt ein Ban."
+            if any("Scam" in finding for finding in findings):
+                action_key, timeout_key, fallback_minutes = "anti_scam_action", "anti_scam_timeout_minutes", 5
+            elif any("Invite" in finding for finding in findings):
+                action_key, timeout_key, fallback_minutes = "anti_invite_action", "anti_invite_timeout_minutes", 5
+            else:
+                action_key, timeout_key, fallback_minutes = "anti_link_action", "anti_link_timeout_minutes", 5
+            configured_action = str(cfg.get(action_key, "")).lower()
+            if configured_action in {"warn", "timeout", "kick", "ban"}:
+                minutes = max(1, min(1440, int(cfg.get(timeout_key, fallback_minutes) or fallback_minutes)))
+                success, punishment_note = await _apply_protection_action(
+                    author, configured_action, "IronWolf Link-Schutz: " + ", ".join(findings), minutes
+                )
+                banned = configured_action == "ban" and success
+            else:
+                # Legacy servers keep the existing three-strikes warning/ban behavior
+                # until an administrator explicitly selects a new action in the dashboard.
+                warning_store = data.setdefault("link_protection_warnings", {})
+                guild_warnings = warning_store.setdefault(str(message.guild.id), {})
+                member_key = str(author.id)
+                lock = _link_protection_warning_locks.setdefault(
+                    (message.guild.id, author.id), asyncio.Lock()
+                )
+                async with lock:
+                    warning_count = int(guild_warnings.get(member_key, 0)) + 1
+                    guild_warnings[member_key] = warning_count
+                    save_json(DATA_FILE, data)
+                    if warning_count >= 3:
+                        try:
+                            await message.guild.ban(
+                                author,
+                                reason="Link-Schutz: 3 Verwarnungen wegen unerlaubter Links/Webhook-Links",
+                                delete_message_seconds=0,
+                            )
+                            banned = True
+                            punishment_note = "**3/3 Verwarnungen erreicht – Mitglied wurde gebannt.**"
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            punishment_note = (
+                                "**3/3 Verwarnungen erreicht – Ban fehlgeschlagen.** "
+                                "Bitte Bot-Berechtigung und Rollenposition prüfen "
+                                f"({type(exc).__name__})."
+                            )
+                    else:
+                        punishment_note = f"**Verwarnung: {warning_count}/3** – bei der dritten Verwarnung erfolgt ein Ban."
 
     user_log_line = (
         f"**User:** {author.mention} · {discord.utils.escape_markdown(author_label)}\n"
@@ -5797,22 +5844,20 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
     )
     if isinstance(author, discord.Member):
         try:
-            if warning_count is not None:
-                if banned:
-                    dm_text = (
-                        f"Du wurdest von **{message.guild.name}** gebannt, weil du den Link-Schutz "
-                        "dreimal ausgelöst hast. Die dritte Nachricht wurde entfernt."
-                    )
-                elif warning_count >= 3:
-                    dm_text = (
-                        f"Du hast auf **{message.guild.name}** bereits 3/3 Verwarnungen erreicht. "
-                        "Der automatische Ban ist fehlgeschlagen; bitte kontaktiere das Serverteam."
-                    )
-                else:
-                    dm_text = (
-                        f"Deine Nachricht auf **{message.guild.name}** wurde wegen des Link-Schutzes "
-                        f"entfernt. Grund: {', '.join(findings)}. Verwarnung: {warning_count}/3."
-                    )
+            if banned:
+                dm_text = f"Du wurdest von **{message.guild.name}** durch den Link-Schutz gebannt. Grund: {', '.join(findings)}."
+            elif configured_action in {"warn", "timeout", "kick", "ban"}:
+                dm_text = f"Deine Nachricht auf **{message.guild.name}** wurde durch den Link-Schutz entfernt. Grund: {', '.join(findings)}. Aktion: {punishment_note}"
+            elif warning_count is not None and warning_count >= 3:
+                dm_text = (
+                    f"Du hast auf **{message.guild.name}** bereits 3/3 Verwarnungen erreicht. "
+                    "Der automatische Ban ist fehlgeschlagen; bitte kontaktiere das Serverteam."
+                )
+            elif warning_count is not None:
+                dm_text = (
+                    f"Deine Nachricht auf **{message.guild.name}** wurde wegen des Link-Schutzes "
+                    f"entfernt. Grund: {', '.join(findings)}. Verwarnung: {warning_count}/3."
+                )
             else:
                 dm_text = (
                     f"Deine Nachricht auf **{message.guild.name}** wurde wegen des Link-Schutzes "
@@ -5910,22 +5955,20 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
     )
 
     if len(events) >= threshold:
-        try:
-            await member.kick(reason=f"Anti-Nuke: {len(events)} destructive actions in 60 seconds")
-            await security_log(
-                guild, "🚨 Anti-Nuke: Mitglied entfernt",
-                f"{actor.mention} wurde nach **{len(events)} verdächtigen Aktionen innerhalb von 60 Sekunden** gekickt.",
-                discord.Color.red(),
-            )
+        action = str(cfg.get("anti_nuke_action", "kick")).lower()
+        minutes = max(1, min(1440, int(cfg.get("anti_nuke_timeout_minutes", 5) or 5)))
+        success, action_note = await _apply_protection_action(
+            member, action, f"Anti-Nuke: {len(events)} destruktive Aktionen innerhalb von 60 Sekunden", minutes
+        )
+        await security_log(
+            guild,
+            "🚨 Anti-Nuke: Mitglied sanktioniert" if success else "⚠️ Anti-Nuke konnte nicht eingreifen",
+            f"Verdächtiger Akteur: {actor.mention}\nAktion: {action_note}\n"
+            f"Schwelle: {len(events)}/{threshold} destruktive Aktionen in 60 Sekunden.",
+            discord.Color.red(),
+        )
+        if success:
             events.clear()
-        except (discord.Forbidden, discord.HTTPException) as exc:
-            await security_log(
-                guild, "⚠️ Anti-Nuke konnte nicht eingreifen",
-                f"Verdächtiger Akteur: {actor.mention}\n"
-                f"Der Bot konnte ihn nicht kicken. Prüfe die Bot-Rollenposition und die Berechtigung **Mitglieder entfernen**.\n"
-                f"Fehler: `{type(exc).__name__}`",
-                discord.Color.red(),
-            )
 
 
 
@@ -6739,12 +6782,20 @@ async def on_message(message: discord.Message):
             if len(recent) >= threshold and not message.author.guild_permissions.manage_messages:
                 try:
                     await message.delete()
-                    await message.author.timeout(timedelta(minutes=timeout_minutes), reason="AutoMod: Nachrichten-Spam")
-                    recent.clear()
-                    await security_log(guild, "🛡️ AutoMod: Spam erkannt", f"Mitglied: {message.author.mention} (`{message.author.id}`)\nKanal: {message.channel.mention}\nAktion: Nachrichten gelöscht und 2 Minuten Timeout.", discord.Color.orange())
-                    return
                 except (discord.Forbidden, discord.HTTPException):
                     pass
+                action = str(cfg.get("anti_flood_action", "timeout")).lower()
+                minutes = max(1, min(1440, int(cfg.get("anti_flood_timeout_minutes", timeout_minutes) or timeout_minutes)))
+                _, action_note = await _apply_protection_action(
+                    message.author, action, "IronWolf Anti-Flood: zu viele Nachrichten in kurzer Zeit", minutes
+                )
+                recent.clear()
+                await security_log(
+                    guild, "🛡️ AutoMod: Anti-Flood ausgelöst",
+                    f"Mitglied: {message.author.mention} (`{message.author.id}`)\nKanal: {message.channel.mention}\nAktion: Nachricht gelöscht; {action_note}",
+                    discord.Color.orange(),
+                )
+                return
 
         # Count messages and update member activity only; leveling has been removed.
         stats = get_user_stats(guild.id, message.author.id)
@@ -7947,28 +7998,19 @@ async def on_member_join(member: discord.Member):
     raid_active = time.monotonic() < _raid_lockdown_until.get(guild_id, 0)
     if raid_active:
         action = str(cfg.get("raid_action", "timeout")).lower()
-        if action == "timeout":
-            try:
-                await member.timeout(
-                    datetime.now(timezone.utc) + timedelta(minutes=timeout_minutes),
-                    reason="IronWolf Anti-Raid: join during active raid protection",
-                )
-                age_note = f"Accountalter: {account_age_days} Tage."
-                if min_account_age_days and account_age_days < min_account_age_days:
-                    age_note += f" Unter der konfigurierten Altersgrenze von {min_account_age_days} Tagen."
-                await security_log(
-                    member.guild, "🧯 Anti-Raid: Beitritt eingeschränkt",
-                    f"{member.mention} (`{member.id}`) wurde während der aktiven Schutzphase für "
-                    f"{timeout_minutes} Minute(n) timeoutet. {age_note}",
-                    discord.Color.orange(),
-                )
-            except (discord.Forbidden, discord.HTTPException) as exc:
-                await security_log(
-                    member.guild, "⚠️ Anti-Raid: Timeout fehlgeschlagen",
-                    f"{member.mention} konnte nicht timeoutet werden. Prüfe Moderationsrechte und Rollenposition. "
-                    f"Fehler: {type(exc).__name__}.",
-                    discord.Color.red(),
-                )
+        if action in {"warn", "timeout", "kick", "ban"}:
+            success, action_note = await _apply_protection_action(
+                member, action, "IronWolf Anti-Raid: Beitritt während aktiver Raid-Schutzphase", timeout_minutes
+            )
+            age_note = f"Accountalter: {account_age_days} Tage."
+            if min_account_age_days and account_age_days < min_account_age_days:
+                age_note += f" Unter der konfigurierten Altersgrenze von {min_account_age_days} Tagen."
+            await security_log(
+                member.guild,
+                "🧯 Anti-Raid: Beitritt eingeschränkt" if success else "⚠️ Anti-Raid: Aktion fehlgeschlagen",
+                f"{member.mention} (`{member.id}`): {action_note} {age_note}",
+                discord.Color.orange() if success else discord.Color.red(),
+            )
         elif action == "alert":
             # Avoid flooding the configured log channel during a large raid.
             last_alert = _raid_last_alert_at.get(guild_id, 0)
