@@ -514,9 +514,15 @@ class IronWolfFeatureOverviewView(discord.ui.View):
         )
 
 
+_ironwolf_feature_view_registered = False
+
+
 async def send_ironwolf_feature_overview():
     """Publish or refresh the English feature overview and its private German button."""
-    bot.add_view(IronWolfFeatureOverviewView())
+    global _ironwolf_feature_view_registered
+    if not _ironwolf_feature_view_registered:
+        bot.add_view(IronWolfFeatureOverviewView())
+        _ironwolf_feature_view_registered = True
     marker = data_path("ironwolf_feature_overview_1576681146903830528.json")
     channel_id = 1576681146903830528
     channel = bot.get_channel(channel_id)
