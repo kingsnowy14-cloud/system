@@ -1719,6 +1719,7 @@ def _module_navigation():
         ("applications", "📝 Applications", "/applications"),
         ("tickets", "🎟️ Support Tickets", "/tickets"),
         ("quick-support", "🆘 Quick Support", "/quick-support"),
+        ("voice-support", "🎧 Voice Support", "/voice-support"),
         ("messages", "✉️ Message Editor", "/messages"),
 
         ("__ai_category__", "🧑‍🤝‍🧑 TEAM & MANAGEMENT", ""),
@@ -6275,6 +6276,7 @@ def guild_page(guild_id):
             ("📝", "Applications", "Manage member and staff applications", "/applications"),
             ("🎟️", "Support Tickets", "Ticket panels and support teams", "/tickets"),
             ("🆘", "Quick Support", "Automatic support-team pings in tickets", "/quick-support"),
+            ("🎧", "Voice Support", "Voice waiting rooms, claim buttons and looping audio support", "/voice-support"),
             ("📨", "Invite Tracker (Free)", "Track member invitations and rewards", "?section=general#settings-panel"),
         ]),
         ("🎭 Roles & Member Access", [
