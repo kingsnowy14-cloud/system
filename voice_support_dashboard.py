@@ -150,12 +150,12 @@ def register():
         add_check("Support team role", support_role is not None, "The role must still exist on the server")
         if bot_member:
             base_perms = bot_member.guild_permissions
-            add_check("Move members", base_perms.move_members, "Serverrecht „Move members“")
+            add_check("Move members", base_perms.move_members, "Server permission: Move Members")
             if not isinstance(existing_support, discord.VoiceChannel):
                 add_check("Create voice channels", base_perms.manage_channels, "Required when support rooms are created automatically")
             if isinstance(notification_channel, discord.TextChannel):
                 notify_perms = notification_channel.permissions_for(bot_member)
-                add_check("Send messages and embeds", notify_perms.send_messages and notify_perms.embed_links, "Im ausgewählten Notification channel")
+                add_check("Send messages and embeds", notify_perms.send_messages and notify_perms.embed_links, "In the selected notification channel")
             if live_waiting:
                 waiting_perms = [channel.permissions_for(bot_member) for channel in live_waiting]
                 add_check("Join and speak in waiting rooms", all(perms.view_channel and perms.connect and perms.speak for perms in waiting_perms), "IronWolf must be able to view, join, and speak in the waiting room")
