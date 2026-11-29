@@ -6144,19 +6144,25 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                 await voice_client.disconnect(force=True)
             except Exception:
                 pass
-        _voice_support_playback_tasks.pop(guild.id, None)
-        _voice_support_active_requesters.pop(guild.id, None)
+        current_task = asyncio.current_task()
+        # A cancelled/older task must never erase the state of a newer session.
+        if _voice_support_playback_tasks.get(guild.id) is current_task:
+            _voice_support_playback_tasks.pop(guild.id, None)
+            _voice_support_active_requesters.pop(guild.id, None)
 
 
 def _start_voice_support_audio(guild, channel, requester_id, cfg):
     source = _voice_support_audio_source(cfg)
     if not source:
-        return
+        print(f"[VOICE SUPPORT] No audio source configured for guild {guild.id}; voice audio was not started.", flush=True)
+        return False
     old_task = _voice_support_playback_tasks.get(guild.id)
     if old_task and not old_task.done():
-        old_task.cancel()
+        print(f"[VOICE SUPPORT] Audio session already active in guild {guild.id}; refusing a second connection.", flush=True)
+        return False
     _voice_support_active_requesters[guild.id] = (requester_id, channel.id)
     _voice_support_playback_tasks[guild.id] = bot.loop.create_task(_run_voice_support_audio(guild, channel, requester_id, source))
+    return True
 
 
 class ClaimVoiceSupportView(discord.ui.View):
@@ -6172,6 +6178,13 @@ class ClaimVoiceSupportView(discord.ui.View):
             await interaction.response.send_message("This command is only available in a server.", ephemeral=True)
             return
         cfg = guild_config(guild.id)
+        active_audio_task = _voice_support_playback_tasks.get(guild.id)
+        if active_audio_task and not active_audio_task.done():
+            await interaction.response.send_message(
+                "In diesem Server läuft bereits eine Voice-Support-Audiositzung. Bitte beende zuerst den aktiven Fall.",
+                ephemeral=True,
+            )
+            return
         role_id = cfg.get("voice_support_role")
         role = guild.get_role(int(role_id)) if role_id else None
         if not (interaction.user.guild_permissions.manage_channels or (role and role in interaction.user.roles)):
