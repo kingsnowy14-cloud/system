@@ -642,6 +642,32 @@ class IronWolfCommandPagesView(discord.ui.View):
         self._refresh_buttons()
         await interaction.response.edit_message(embeds=[self.pages[self.page]], view=self)
 
+class IronWolfGermanOverviewPagesView(discord.ui.View):
+    """Private, paginated German feature catalogue to stay within Discord embed limits."""
+
+    def __init__(self, pages):
+        super().__init__(timeout=900)
+        self.pages = pages
+        self.page = 0
+        self._refresh_buttons()
+
+    def _refresh_buttons(self):
+        self.previous_page.disabled = self.page <= 0
+        self.next_page.disabled = self.page >= len(self.pages) - 1
+
+    @discord.ui.button(label="Zurück", emoji="◀️", style=discord.ButtonStyle.secondary)
+    async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = max(0, self.page - 1)
+        self._refresh_buttons()
+        await interaction.response.edit_message(embeds=[self.pages[self.page]], view=self)
+
+    @discord.ui.button(label="Weiter", emoji="▶️", style=discord.ButtonStyle.secondary)
+    async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = min(len(self.pages) - 1, self.page + 1)
+        self._refresh_buttons()
+        await interaction.response.edit_message(embeds=[self.pages[self.page]], view=self)
+
+
 class IronWolfFeatureOverviewView(discord.ui.View):
     """Persistent buttons for private German translation and public command list."""
 
@@ -655,8 +681,10 @@ class IronWolfFeatureOverviewView(discord.ui.View):
         custom_id="ironwolf:feature-overview:german",
     )
     async def german_overview(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pages = build_ironwolf_feature_overview_embeds("de")
         await interaction.response.send_message(
-            embeds=build_ironwolf_feature_overview_embeds("de"),
+            embeds=[pages[0]],
+            view=IronWolfGermanOverviewPagesView(pages),
             ephemeral=True,
         )
 
