@@ -6228,8 +6228,14 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         elif voice_client.channel != channel:
             await voice_client.move_to(channel)
         await asyncio.sleep(1)
-        soundboard_ref = _voice_support_soundboard_reference(source)
-        if soundboard_ref:
+        soundboard_ref = _voice_support_soundboard_reference(source) if source else None
+        if not source:
+            while True:
+                requester = guild.get_member(requester_id)
+                if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
+                    break
+                await asyncio.sleep(1)
+        elif soundboard_ref:
             sound_id, source_guild_id = soundboard_ref
             sound = bot.get_soundboard_sound(sound_id)
             if sound is None and source_guild_id:
