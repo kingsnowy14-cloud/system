@@ -424,6 +424,23 @@ class SecuritySuite(commands.Cog):
             main_cfg = get_main_config(message.guild.id)
         else:
             main_cfg = {}
+
+        # Share the main protection system's allow-list with this secondary
+        # filter. Whitelisted channels and roles are exempt from every link
+        # category here, including scam domains and webhook links.
+        member = message.author if isinstance(message.author, discord.Member) else None
+        role_ids = {role.id for role in getattr(member, "roles", [])}
+        allowed_roles = {
+            int(value) for value in main_cfg.get("allowed_invite_role_ids", [])
+            if str(value).isdigit()
+        }
+        allowed_channels = {
+            int(value) for value in main_cfg.get("allowed_invite_channel_ids", [])
+            if str(value).isdigit()
+        }
+        if message.channel.id in allowed_channels or role_ids.intersection(allowed_roles):
+            return
+
         if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_messages:
             return
         urls = URL_RE.findall(message.content)
