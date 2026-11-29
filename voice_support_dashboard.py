@@ -101,7 +101,11 @@ def register():
                 "voice_support_audio_file": current_audio_file,
             })
             d._save_json(d.data_path("config.json"), d._config)
-            d._audit_dashboard_change(guild.id, "Voice Support", session.get("user_id"), "Settings saved")
+            is_autosave = request.headers.get("X-IronWolf-Autosave") == "1"
+            if not is_autosave:
+                d._audit_dashboard_change(guild.id, "Voice Support", session.get("user_id"), "Settings saved")
+            if is_autosave:
+                return {"ok": True}
             return redirect(url_for("guild_voice_support", guild_id=gid, saved="1"))
         def options(items, selected, placeholder):
             out = f'<option value="0">{html.escape(placeholder)}</option>'
@@ -302,7 +306,7 @@ def register():
             '.vs-diagnostics{border-radius:18px;padding:20px 22px}'
             '.vs-diagnostics .row{padding:11px 0;border-bottom:1px solid rgba(255,255,255,.055)}.vs-diagnostics .row:last-child{border-bottom:0}'
             '.vs-diagnostics .row strong{font-size:12px}.vs-diagnostics .row span{color:#9eafc6}'
-            '@media(max-width:760px){.vs-intro{padding:22px}.vs-panel{padding:18px}.vs-preview{padding:17px}.vs-preview-layout{grid-template-columns:1fr}.vs-savebar{bottom:8px}.vs-savebar button,.vs-savebar input[type=submit]{width:100%}}'
+            '@media(max-width:760px){.vs-intro{padding:22px}.vs-panel{padding:18px}.vs-preview{padding:17px}.vs-preview-layout{grid-template-columns:1fr}.vs-savebar{position:static;bottom:auto}.vs-savebar button,.vs-savebar input[type=submit]{width:100%}}'
             '</style>'
             '<section class="card vs-intro"><div><span class="pill">PRIVATE WEBSITE ADMIN TOOL</span><h1>🎧 Voice Support</h1>'
             '<p class="muted">Configure the waiting room, support workflow, notification design, and voice playback from one place.</p></div>'
@@ -339,8 +343,9 @@ def register():
             + '<label for="audio_url">Audio, media, or Discord soundboard link</label><input id="audio_url" name="audio_url" type="text" placeholder="https://cdn.discordapp.com/soundboard-sounds/SOUND_ID" value="' + audio_url_value + '">'
             + '<p class="vs-subtitle">Supports direct audio URLs, supported media pages (resolved with yt-dlp), Discord soundboard CDN links, and soundboard://SOUND_ID. Uploading a file replaces the link; entering a link replaces the uploaded file.</p>'
             + '</section>'
-            + '<div class="vs-savebar"><button type="submit">Save Voice Support settings</button></div>'
+            + '<div class="vs-savebar" style="position:static"><button type="submit">Save Voice Support settings</button><span id="vs-autosave-status">Auto-save every 5 seconds</span></div>'
             + '</form>'
+            + '<script>(function(){const f=document.querySelector("form.vs-layout"),s=document.getElementById("vs-autosave-status");if(!f)return;let dirty=false,busy=false;f.addEventListener("input",()=>dirty=true);f.addEventListener("change",()=>dirty=true);setInterval(async()=>{if(!dirty||busy)return;busy=true;s.textContent="Saving…";try{const r=await fetch(location.href,{method:"POST",body:new FormData(f),headers:{"X-IronWolf-Autosave":"1"}});if(!r.ok)throw Error(r.status);const j=await r.json();if(!j.ok)throw Error("save failed");dirty=false;const file=f.querySelector("#audio_file");if(file&&file.files.length)file.value="";s.textContent="✓ Automatically saved";}catch(e){s.textContent="Auto-save failed — use Save Settings";}finally{busy=false;}},5000);})();</script>'
             + '<p class="muted">IronWolf joins the waiting room when a request is posted, moves into the support room when a request is claimed, and leaves when the requester disconnects.</p>'
             + '<p><a class="button secondary" href="/guild/' + gid + '">← Back to server dashboard</a></p>'
         )
