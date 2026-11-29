@@ -2620,28 +2620,77 @@ def security_headers(response):
 
 
 def _public_status_panel():
-    """Render live bot state and basic public statistics from the running process."""
+    """Render a futuristic live status panel with animated, real process counters."""
     ready = bool(_bot and getattr(_bot, "is_ready", lambda: False)())
     guilds = list(getattr(_bot, "guilds", []) or []) if _bot else []
     guild_count = len(guilds) if ready else 0
     member_count = sum(int(getattr(guild, "member_count", 0) or 0) for guild in guilds) if ready else 0
     prefix_count = sum(1 for command in getattr(_bot, "commands", []) if not getattr(command, "hidden", False)) if ready else 0
     slash_count = sum(1 for command in _bot.tree.walk_commands() if not isinstance(command, app_commands.Group)) if ready else 0
+    command_count = prefix_count + slash_count
     status_label = "ONLINE" if ready else "OFFLINE"
-    status_color = "#62e6b4" if ready else "#ff8190"
+    status_class = "is-online" if ready else "is-offline"
     invite_url = "https://discord.com/oauth2/authorize?client_id=1558547445187743804&scope=bot%20applications.commands&permissions=0"
     return (
+        '<style>'
+        '#ironwolf-status{padding:clamp(22px,3vw,38px);border:1px solid rgba(89,190,255,.3);'
+        'background:radial-gradient(ellipse at 12% 0%,rgba(0,195,255,.13),transparent 42%),'
+        'radial-gradient(ellipse at 100% 100%,rgba(109,86,255,.13),transparent 42%),'
+        'linear-gradient(145deg,rgba(10,25,43,.98),rgba(8,14,29,.98));'
+        'box-shadow:0 0 0 1px rgba(57,171,255,.06),0 24px 80px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.05)}'
+        '#ironwolf-status:before{height:2px;background:linear-gradient(90deg,transparent,#28d7ff 18%,#8d75ff 62%,transparent);'
+        'box-shadow:0 0 18px rgba(40,215,255,.75)}'
+        '#ironwolf-status .iw-status-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}'
+        '#ironwolf-status .iw-kicker{display:inline-flex;align-items:center;gap:9px;padding:7px 12px;border:1px solid rgba(73,199,255,.32);'
+        'border-radius:999px;background:rgba(20,139,205,.12);color:#9ee8ff;font-size:11px;font-weight:950;letter-spacing:1.6px}'
+        '#ironwolf-status .iw-kicker:before{content:"";width:7px;height:7px;border-radius:50%;background:#38d9ff;box-shadow:0 0 12px #38d9ff}'
+        '#ironwolf-status .iw-live{display:inline-flex;align-items:center;gap:10px;font-size:clamp(23px,3vw,30px);font-weight:1000;letter-spacing:1px;margin:18px 0 4px}'
+        '#ironwolf-status .iw-dot{width:11px;height:11px;border-radius:50%;background:#ff718b;box-shadow:0 0 15px currentColor}'
+        '#ironwolf-status .is-online .iw-dot{background:#45f0b0;color:#45f0b0;animation:iw-pulse 1.8s infinite}'
+        '#ironwolf-status .is-offline .iw-dot{background:#ff718b;color:#ff718b}'
+        '#ironwolf-status .is-online .iw-live{color:#62f2c0}#ironwolf-status .is-offline .iw-live{color:#ff879b}'
+        '#ironwolf-status .iw-subtitle{margin:0;color:#9eb4ca;font-size:13px}'
+        '#ironwolf-status .iw-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:28px 0 26px}'
+        '#ironwolf-status .iw-metric{position:relative;overflow:hidden;min-height:126px;padding:20px;border-radius:16px;'
+        'border:1px solid rgba(92,185,235,.25);background:linear-gradient(145deg,rgba(21,48,70,.76),rgba(12,25,43,.82));'
+        'box-shadow:inset 0 1px rgba(255,255,255,.04);transition:transform .22s,border-color .22s,box-shadow .22s}'
+        '#ironwolf-status .iw-metric:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(180deg,#34dcff,#8c75ff);'
+        'box-shadow:0 0 14px rgba(52,220,255,.55)}'
+        '#ironwolf-status .iw-metric:after{content:"";position:absolute;right:-34px;bottom:-58px;width:120px;height:120px;border-radius:50%;'
+        'background:rgba(44,190,255,.09);filter:blur(15px)}'
+        '#ironwolf-status .iw-metric:hover{transform:translateY(-4px);border-color:rgba(76,214,255,.58);box-shadow:0 12px 30px rgba(0,0,0,.22),0 0 22px rgba(42,185,255,.09)}'
+        '#ironwolf-status .iw-metric-label{display:block;color:#a8bed2;font-size:12px;font-weight:750;letter-spacing:.35px}'
+        '#ironwolf-status .iw-number{display:block;margin:8px 0 2px;color:#f1faff;font-size:clamp(29px,3.3vw,38px);'
+        'font-weight:1000;line-height:1.1;letter-spacing:-1.3px;font-variant-numeric:tabular-nums;text-shadow:0 0 22px rgba(69,199,255,.2)}'
+        '#ironwolf-status .iw-detail{display:block;color:#87a5bd;font-size:11px;margin-top:8px}'
+        '#ironwolf-status .iw-actions{display:flex;gap:10px;flex-wrap:wrap}'
+        '#ironwolf-status .iw-actions .button{margin-top:0}'
+        '#ironwolf-status .iw-actions .button:first-child{background:linear-gradient(110deg,#16c8f4,#438cff);color:#031421;border:1px solid rgba(131,231,255,.65);'
+        'box-shadow:0 7px 26px rgba(25,168,255,.2)}'
+        '#ironwolf-status .iw-note{font-size:11px;margin:17px 0 0;color:#819ab1}'
+        '@keyframes iw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(69,240,176,.45),0 0 14px #45f0b0}50%{box-shadow:0 0 0 7px rgba(69,240,176,0),0 0 20px #45f0b0}}'
+        '@media(max-width:720px){#ironwolf-status .iw-metrics{grid-template-columns:1fr;gap:10px}#ironwolf-status .iw-metric{min-height:108px;padding:17px}}'
+        '@media(prefers-reduced-motion:reduce){#ironwolf-status *,#ironwolf-status *:before{animation:none!important;transition:none!important}}'
+        '</style>'
         '<section class="card" id="ironwolf-status">'
-        '<span class="pill">IRONWOLF LIVE STATUS</span>'
-        '<h2 style="margin-top:14px"><span style="color:' + status_color + '">● ' + status_label + '</span></h2>'
-        '<p class="muted">Status wird direkt aus dem laufenden Bot-Prozess ermittelt.</p>'        '<div class="grid">'
-        '<div class="notice"><small>Discord Servers</small><h2>' + str(guild_count) + '</h2></div>'
-        '<div class="notice"><small>Erfasste Mitglieder</small><h2>' + str(member_count) + '</h2></div>'
-        '<div class="notice"><small>Befehle</small><h2>' + str(prefix_count + slash_count) + '</h2><small>' + str(prefix_count) + ' Prefix · ' + str(slash_count) + ' Slash</small></div>'
+        '<div class="iw-status-head"><span class="iw-kicker">IRONWOLF // LIVE SYSTEM STATUS</span></div>'
+        '<div class="' + status_class + '"><h2 class="iw-live"><span class="iw-dot"></span>' + status_label + '</h2></div>'
+        '<p class="iw-subtitle">Live system telemetry · Status direkt aus dem laufenden Bot-Prozess</p>'
+        '<div class="iw-metrics">'
+        '<div class="iw-metric"><span class="iw-metric-label">DISCORD SERVERS</span><strong class="iw-number" data-count="' + str(guild_count) + '">' + f'{guild_count:,}' + '</strong><span class="iw-detail">Aktive Serververbindungen</span></div>'
+        '<div class="iw-metric"><span class="iw-metric-label">TRACKED MEMBERS</span><strong class="iw-number" data-count="' + str(member_count) + '">' + f'{member_count:,}' + '</strong><span class="iw-detail">Mitglieder über alle Server</span></div>'
+        '<div class="iw-metric"><span class="iw-metric-label">AVAILABLE COMMANDS</span><strong class="iw-number" data-count="' + str(command_count) + '">' + f'{command_count:,}' + '</strong><span class="iw-detail">' + str(prefix_count) + ' Prefix <span aria-hidden="true">/</span> ' + str(slash_count) + ' Slash</span></div>'
         '</div>'
-        '<p><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a> '
-        '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></p>'
-        '<p class="muted"><small>Hinweis: Die Werte aktualisieren sich beim Neuladen der Seite.</small></p>'
+        '<div class="iw-actions"><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a>'
+        '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></div>'
+        '<p class="iw-note">SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.</p>'
+        '<script>(function(){var root=document.getElementById("ironwolf-status");if(!root||root.dataset.counted)return;root.dataset.counted="1";'
+        'var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;'
+        'root.querySelectorAll("[data-count]").forEach(function(el){var target=Number(el.getAttribute("data-count"))||0;'
+        'if(reduce||target===0){el.textContent=target.toLocaleString("de-DE");return;}'
+        'var start=performance.now(),duration=1050;function tick(now){var p=Math.min(1,(now-start)/duration);'
+        'var eased=1-Math.pow(1-p,3);el.textContent=Math.round(target*eased).toLocaleString("de-DE");'
+        'if(p<1)requestAnimationFrame(tick);}requestAnimationFrame(tick);});})();</script>'
         '</section>'
     )
 
