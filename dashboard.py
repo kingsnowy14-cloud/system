@@ -2504,8 +2504,9 @@ def _command_records(guild_id):
     disabled_modules = set(cfg.get("disabled_modules", []))
     records = []
     seen = set()
+    hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
-        if command.hidden or command.name == "help":
+        if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
             continue
         qualified_name = command.qualified_name
         key = f"prefix:!{qualified_name}"
@@ -9205,8 +9206,9 @@ def guild_commands(guild_id):
     disabled = set(cfg.get("disabled_commands", []))
     records = []
     seen = set()
+    hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
-        if command.hidden or command.name == "help":
+        if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
             continue
         name = command.qualified_name
         for prefix in ("!", "."):
