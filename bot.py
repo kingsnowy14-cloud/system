@@ -490,94 +490,214 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             ), inline=False,
         )
         embeds[3].set_footer(text="IRONWOLF · FUNKTIONSÜBERSICHT · PRIVATE DEUTSCHE VERSION")
-    # Full catalogue: each dashboard module is listed with its individual purpose.
+    # Complete catalogue aligned with the live dashboard directory, plus core bot system functions.
     module_pages = (
-        ("👥 COMMUNITY & COMMUNICATION", [
+        ("👥 COMMUNITY & TEAM", [
             ("Welcome & Goodbye", "Publishes welcome and goodbye messages, including optional private welcome messages."),
-            ("Birthday Calendar", "Stores member birthdays and posts automatic birthday greetings."),
-            ("Anonymous Feedback", "Collects private or anonymous suggestions and feedback from members."),
+            ("Birthdays", "Stores member birthdays and posts automatic birthday greetings."),
+            ("Team Management", "Organizes staff members, team roles and staff workflows."),
+            ("Absence Management", "Records staff absences and availability."),
+            ("Team List", "Publishes a structured overview of the server team."),
+            ("Anonymous Feedback", "Collects suggestions and feedback from members."),
             ("Applications", "Creates and manages member or staff application forms and reviews."),
             ("Support Tickets", "Provides ticket panels, support categories, staff roles and transcripts."),
             ("Quick Support", "Lets members request staff attention and notifies the support team in tickets."),
             ("Voice Support", "Provides voice waiting rooms, claim controls and private support rooms; Free: 2, Premium: 5."),
-            ("Message Editor", "Builds and publishes custom embeds, messages and interactive buttons.")
+            ("Invite Tracker", "Tracks invite usage and helps identify which invitations bring new members.")
         ]),
-        ("🧑‍🤝‍🧑 TEAM, ROLES & VERIFICATION", [
-            ("Team Management", "Organizes staff members, team roles and staff workflows."),
-            ("Team List", "Publishes a structured overview of the server team."),
-            ("Absence Management", "Records staff absences and availability."),
-            ("Command Manager", "Enables or disables individual bot commands per server."),
-            ("Auto Roles", "Assigns configured roles automatically when members join."),
-            ("Auto Nickname", "Applies configured nickname formats automatically."),
+        ("🎭 ROLES & MEMBER ACCESS", [
+            ("AutoRole", "Assigns configured roles automatically when members join."),
+            ("AutoNickname", "Applies configured nickname formats automatically."),
             ("Reaction Roles", "Allows members to select roles through reaction or button panels."),
-            ("Roles & Rewards", "Configures server roles, rewards and role-based benefits.")
+            ("Roles & Rewards", "Configures server roles, rewards and role-based benefits."),
+            ("Verification", "Provides verification panels, channels and verified-member role assignment."),
+            ("Gaming Verification", "Connects and verifies supported gaming accounts.")
         ]),
-        ("🎭 SERVER & ROLEPLAY", [
-            ("Member Verification", "Provides verification panels and assigns verified-member roles."),
-            ("Gaming Account Verification", "Connects and verifies supported gaming accounts such as Steam or Roblox."),
-            ("Invite Tracker", "Tracks invite usage and helps identify which invitations bring new members."),
-            ("Channels & Logs", "Configures server log destinations and channel-related settings."),
+        ("🛡️ SECURITY & MODERATION", [
+            ("Security Center", "Central place to review and configure server protection."),
+            ("Security Lab", "Safely simulates raid, nuke and malicious-link scenarios without changing the real server."),
+            ("Action Center", "Collects moderation and server actions in one management area."),
+            ("AutoMod & Anti-Spam", "Helps detect and control spam and rule-breaking messages."),
+            ("Anti-Raid & Anti-Nuke", "Monitors suspicious join waves and dangerous server-administration actions."),
+            ("WolfShield & WolfGuard", "Provides additional server protection and security controls."),
+            ("WolfMirror & Security Backups", "Supports security monitoring and backup-related protection workflows."),
+            ("Honeypot", "Uses trap channels or messages to detect suspicious activity."),
+            ("Ping & Link Protection", "Helps prevent abusive mass mentions and unsafe links.")
+        ]),
+        ("⚙️ SERVER SETUP & CUSTOMIZATION", [
+            ("Bot Time Zone", "Sets the time zone used for scheduled messages and time-based automations."),
+            ("Channels & Logs", "Configures log destinations and channel-related settings."),
+            ("Message Builder", "Creates custom messages, embeds and interactive buttons."),
             ("RP Start / Stop", "Controls roleplay session status and related server workflows."),
-            ("RP ID Card", "Creates and displays roleplay identity cards."),
-            ("Property Sales", "Manages property listings and sales for roleplay servers."),
-            ("Temporary Voice Channels", "Creates temporary voice rooms when members join a configured trigger channel.")
+            ("Temporary Voice", "Creates temporary voice rooms from configured trigger channels."),
+            ("RP ID Card", "Customizes and displays roleplay identity cards."),
+            ("Server Branding", "Customizes server-facing dashboard branding and appearance."),
+            ("Custom Bot Profile", "Configures a server-specific custom bot identity; Premium feature.")
         ]),
-        ("🎨 BRANDING & SECURITY", [
-            ("Server Branding", "Customizes server-facing IronWolf branding and appearance where supported."),
-            ("Custom Bot Profile", "Configures a server-specific custom bot identity; Premium feature."),
-            ("Security Center", "Provides a central place to review and configure server protection."),
-            ("WolfShield / Protection Settings", "Configures protection against raids, abuse and suspicious server activity."),
-            ("Honeypot", "Uses trap channels or messages to detect suspicious or malicious activity."),
-            ("Ping Protection", "Helps prevent unwanted mass-pings and abusive mention behavior."),
-            ("Action Center", "Collects security and moderation actions in one management area.")
-        ]),
-        ("⚙️ AUTOMATION, AI & ECONOMY", [
-            ("Automations", "Runs configured automated announcements and server workflows."),
+        ("📈 AUTOMATION & PROGRESS", [
+            ("Automation", "Runs configured automated announcements and server workflows."),
             ("Economy", "Provides member balances, transactions, shops and related economy features."),
             ("Server Boosts", "Tracks server boosts and can trigger configured boost responses."),
-            ("Shift Management", "Tracks staff shifts, work time and breaks."),
-            ("AI Assistant & Knowledge", "Provides an AI assistant connected to configured server knowledge and settings."),
-            ("Image Generation", "Creates images from prompts through the dashboard image generator."),
-            ("IronWolf Games", "Provides interactive community mini-games.")
+            ("Shift Management", "Tracks staff shifts, work time and breaks.")
         ]),
-        ("📊 STATISTICS & SYSTEM", [
-            ("Server Statistics", "Displays server-level member and activity statistics."),
-            ("Live Statistics", "Maintains live counters and status information."),
+        ("🤖 AI & CREATIVITY", [
+            ("AI Assistant", "Answers in the single public text channel selected in the dashboard and can use configured server knowledge. It does not answer in tickets."),
+            ("Image Generation", "Creates images from prompts through the dashboard image generator.")
+        ]),
+        ("🎮 GAMING & COMMUNITY FUN", [
+            ("IronWolf Games", "Provides interactive community games."),
+            ("Mini-Games", "Offers activities such as counting, quizzes and hangman."),
+            ("Gaming Verification", "Connects supported gaming accounts for member verification.")
+        ]),
+        ("📊 ANALYTICS & SYSTEM", [
+            ("Server Statistics", "Displays server-level member and activity statistics through live counters."),
+            ("Live Statistics", "Shows activity and command-usage information."),
+            ("Commands", "Enables or disables individual Discord bot commands for this server."),
+            ("Command Log", "Configures logging of command activity."),
             ("Audit Log", "Shows recorded server and dashboard changes where permissions allow."),
-            ("System Status", "Displays bot and system health information."),
-            ("Backup & Restore", "Creates and restores supported server or bot configuration backups."),
+            ("System Health", "Displays bot connection and permission health information."),
+            ("Backup & Restore", "Exports and restores supported server or bot configuration backups."),
             ("Module Manager", "Enables or disables registered modules for the selected server."),
-            ("Module Templates", "Creates downloadable starter templates for custom modules."),
-            ("Dashboard Overview", "Provides a server-specific overview and entry point for dashboard settings."),
-            ("Bot Time Zone", "Sets the time zone used for scheduled messages and time-based automations."),
-            ("Ticket System Pro", "Unlocks advanced ticket-system capabilities for Premium servers."),
-            ("Custom Branding Pro", "Unlocks expanded branding and customization options."),
+            ("Module Templates", "Creates downloadable starter templates for custom modules; templates are not loaded automatically."),
+            ("Member ID Cards", "Provides member identity cards."),
+            ("Dashboard Overview", "Provides a server-specific overview and entry point for dashboard settings.")
+        ]),
+        ("👑 PREMIUM MODULES & ADD-ONS", [
+            ("Premium Overview", "Shows the server's Premium status and available features."),
+            ("Ticket System Pro", "Unlocks advanced ticket-system capabilities for Premium servers; ticket AI is not included."),
             ("Security Pro", "Unlocks advanced security and protection capabilities."),
-            ("Automation Pro", "Unlocks advanced automation features for Premium servers."),
             ("WolfAnalytics", "Provides advanced server analytics and activity reports."),
-            ("Applications Pro", "Unlocks advanced application workflows for Premium servers."),
-            ("Premium Overview & Pro Features", "Shows Premium status and the Pro features available to the server.")
+            ("Custom Branding Pro", "Unlocks expanded branding and customization options."),
+            ("Automation Pro", "Unlocks advanced automation features for Premium servers."),
+            ("Applications Pro", "Unlocks advanced application workflows for Premium servers.")
+        ]),
+        ("🐺 WEITERE BOT-SYSTEMFUNKTIONEN", [
+            ("Moderation", "Warns, timeouts, kicks and bans; supports untimeouts, unbans, message cleanup, slowmode and channel locks."),
+            ("Moderation Cases", "Keeps track of moderation cases and their history."),
+            ("Polls & Suggestions", "Lets members participate in polls and submit community suggestions."),
+            ("Events & Giveaways", "Supports community events and giveaway workflows."),
+            ("Creator Alerts", "Supports YouTube and Twitch creator notifications."),
+            ("Social Links", "Provides management of server social links."),
+            ("Activity Reports", "Summarizes member messages, voice time and recent activity."),
+            ("Inactive Member Finder", "Helps staff identify members who have been inactive for a longer period."),
+            ("WolfChronicle & Incident Center", "Documents incidents and tracks their status."),
+            ("Multilingual Interface", "Provides supported bot interactions in English and German.")
         ])
     )
     if not english:
-        german_titles = ["👥 COMMUNITY & KOMMUNIKATION", "🧑‍🤝‍🧑 TEAM, ROLLEN & VERIFIZIERUNG", "🎭 SERVER & ROLEPLAY", "🎨 DESIGN & SICHERHEIT", "⚙️ AUTOMATISIERUNG, KI & ECONOMY", "📊 STATISTIKEN & SYSTEM"]
+        german_titles = [
+            "👥 COMMUNITY & TEAM", "🎭 ROLLEN & MITGLIEDERZUGANG", "🛡️ SICHERHEIT & MODERATION",
+            "⚙️ SERVER-EINRICHTUNG & ANPASSUNG", "📈 AUTOMATISIERUNG & FORTSCHRITT",
+            "🤖 KI & KREATIVITÄT", "🎮 GAMING & COMMUNITY-SPASS", "📊 ANALYSEN & SYSTEM",
+            "👑 PREMIUM-MODULE & ERWEITERUNGEN", "🐺 WEITERE BOT-SYSTEMFUNKTIONEN"
+        ]
         german_names = {
-            "Welcome & Goodbye": "Willkommens- & Abschiedssystem", "Birthday Calendar": "Geburtstagskalender", "Anonymous Feedback": "Anonymes Feedback", "Applications": "Bewerbungen", "Support Tickets": "Support-Tickets", "Quick Support": "Quick Support", "Voice Support": "Voice Support", "Message Editor": "Nachrichten-Editor",
-            "Team Management": "Teamverwaltung", "Team List": "Teamliste", "Absence Management": "Abwesenheitsverwaltung", "Command Manager": "Befehlsverwaltung", "Auto Roles": "Auto-Rollen", "Auto Nickname": "Auto-Nickname", "Reaction Roles": "Reaction Roles", "Roles & Rewards": "Rollen & Belohnungen",
-            "Member Verification": "Mitglieder-Verifizierung", "Gaming Account Verification": "Gaming-Account-Verifizierung", "Invite Tracker": "Invite Tracker", "Channels & Logs": "Kanäle & Logs", "RP Start / Stop": "RP Start / Stop", "RP ID Card": "RP-Ausweis", "Property Sales": "Immobilienverkauf", "Temporary Voice Channels": "Temporäre Voice-Kanäle",
-            "Server Branding": "Server-Branding", "Custom Bot Profile": "Eigenes Bot-Profil", "Security Center": "Security Center", "WolfShield / Protection Settings": "WolfShield / Schutz-Einstellungen", "Honeypot": "Honeypot", "Ping Protection": "Ping-Schutz", "Action Center": "Action Center",
-            "Automations": "Automatisierungen", "Economy": "Economy", "Server Boosts": "Server-Boosts", "Shift Management": "Schichtverwaltung", "AI Assistant & Knowledge": "KI-Assistent & Wissen", "Image Generation": "Bildgenerierung", "IronWolf Games": "IronWolf Games",
-            "Server Statistics": "Serverstatistiken", "Live Statistics": "Live-Statistiken", "Audit Log": "Audit-Log", "System Status": "Systemstatus", "Backup & Restore": "Backup & Wiederherstellung", "Module Manager": "Modul-Manager", "Module Templates": "Modul-Vorlagen", "Dashboard Overview": "Dashboard-Übersicht", "Bot Time Zone": "Bot-Zeitzone", "Ticket System Pro": "Ticket-System Pro", "Custom Branding Pro": "Eigenes Branding Pro", "Security Pro": "Sicherheit Pro", "Automation Pro": "Automatisierung Pro", "WolfAnalytics": "WolfAnalytics", "Applications Pro": "Bewerbungen Pro", "Premium Overview & Pro Features": "Premium-Übersicht & Pro-Funktionen"
+            "Welcome & Goodbye": "Willkommens- & Abschiedssystem", "Birthdays": "Geburtstage",
+            "Team Management": "Teamverwaltung", "Absence Management": "Abwesenheitsverwaltung",
+            "Team List": "Teamliste", "Anonymous Feedback": "Anonymes Feedback", "Applications": "Bewerbungen",
+            "Support Tickets": "Support-Tickets", "Quick Support": "Quick Support", "Voice Support": "Voice Support",
+            "Invite Tracker": "Einladungs-Tracker", "AutoRole": "Auto-Rollen", "AutoNickname": "Auto-Nickname",
+            "Reaction Roles": "Reaction Roles", "Roles & Rewards": "Rollen & Belohnungen",
+            "Verification": "Mitglieder-Verifizierung", "Gaming Verification": "Gaming-Account-Verifizierung",
+            "Security Center": "Security Center", "Security Lab": "Sicherheits-Labor", "Action Center": "Action Center",
+            "AutoMod & Anti-Spam": "AutoMod & Anti-Spam", "Anti-Raid & Anti-Nuke": "Anti-Raid & Anti-Nuke",
+            "WolfShield & WolfGuard": "WolfShield & WolfGuard", "WolfMirror & Security Backups": "WolfMirror & Sicherheits-Backups",
+            "Honeypot": "Honeypot", "Ping & Link Protection": "Ping- & Link-Schutz",
+            "Bot Time Zone": "Bot-Zeitzone", "Channels & Logs": "Kanäle & Logs", "Message Builder": "Nachrichten-Editor",
+            "RP Start / Stop": "RP Start / Stop", "Temporary Voice": "Temporäre Voice-Kanäle",
+            "RP ID Card": "RP-Ausweis", "Server Branding": "Server-Branding", "Custom Bot Profile": "Eigenes Bot-Profil",
+            "Automation": "Automatisierung", "Economy": "Economy", "Server Boosts": "Server-Boosts",
+            "Shift Management": "Schichtverwaltung", "AI Assistant": "KI-Assistent", "Image Generation": "Bildgenerierung",
+            "IronWolf Games": "IronWolf Games", "Mini-Games": "Mini-Spiele", "Server Statistics": "Serverstatistiken",
+            "Live Statistics": "Live-Statistiken", "Commands": "Befehlsverwaltung", "Command Log": "Befehls-Log",
+            "Audit Log": "Audit-Log", "System Health": "Systemgesundheit", "Backup & Restore": "Backup & Wiederherstellung",
+            "Module Manager": "Modul-Manager", "Module Templates": "Modul-Vorlagen", "Member ID Cards": "Mitglieder-Ausweise",
+            "Dashboard Overview": "Dashboard-Übersicht", "Premium Overview": "Premium-Übersicht",
+            "Ticket System Pro": "Ticket-System Pro", "Security Pro": "Sicherheit Pro", "WolfAnalytics": "WolfAnalytics",
+            "Custom Branding Pro": "Eigenes Branding Pro", "Automation Pro": "Automatisierung Pro",
+            "Applications Pro": "Bewerbungen Pro", "Moderation": "Moderation", "Moderation Cases": "Moderationsfälle",
+            "Polls & Suggestions": "Umfragen & Vorschläge", "Events & Giveaways": "Events & Giveaways",
+            "Creator Alerts": "Creator-Benachrichtigungen", "Social Links": "Social-Links",
+            "Activity Reports": "Aktivitätsberichte", "Inactive Member Finder": "Inaktive Mitglieder finden",
+            "WolfChronicle & Incident Center": "WolfChronicle & Incident Center",
+            "Multilingual Interface": "Mehrsprachige Oberfläche"
         }
         german_descriptions = {
-            "Welcome & Goodbye": "Sendet Begrüßungen und Abschiedsnachrichten, optional auch privat.", "Birthday Calendar": "Speichert Geburtstage und veröffentlicht automatische Glückwünsche.", "Anonymous Feedback": "Sammelt private oder anonyme Vorschläge und Rückmeldungen.", "Applications": "Erstellt Bewerbungsformulare und verwaltet eingehende Bewerbungen.", "Support Tickets": "Bietet Ticket-Panels, Kategorien, Teamrollen und Transkripte.", "Quick Support": "Ermöglicht Support-Anfragen und benachrichtigt das zuständige Team.", "Voice Support": "Bietet Sprach-Warteräume, Übernahme-Buttons und private Support-Räume; Free: 2, Premium: 5.", "Message Editor": "Erstellt und veröffentlicht eigene Embeds, Nachrichten und interaktive Buttons.",
-            "Team Management": "Organisiert Teammitglieder, Teamrollen und interne Abläufe.", "Team List": "Veröffentlicht eine übersichtliche Liste des Serverteams.", "Absence Management": "Erfasst Abwesenheiten und Verfügbarkeiten des Teams.", "Command Manager": "Aktiviert oder deaktiviert einzelne Bot-Befehle pro Server.", "Auto Roles": "Weist Mitgliedern beim Beitritt automatisch festgelegte Rollen zu.", "Auto Nickname": "Vergibt automatisch Nicknames nach konfigurierten Regeln.", "Reaction Roles": "Ermöglicht die Rollenauswahl über Reaktionen oder Buttons.", "Roles & Rewards": "Verwaltet Serverrollen, Belohnungen und rollenbasierte Vorteile.",
-            "Member Verification": "Stellt Verifizierungs-Panels bereit und vergibt verifizierte Rollen.", "Gaming Account Verification": "Verknüpft und verifiziert unterstützte Gaming-Konten wie Steam oder Roblox.", "Invite Tracker": "Erfasst Einladungsnutzungen und hilft, neue Mitglieder zuzuordnen.", "Channels & Logs": "Konfiguriert Log-Kanäle und serverbezogene Kanaleinstellungen.", "RP Start / Stop": "Steuert den Roleplay-Status und zugehörige Serverabläufe.", "RP ID Card": "Erstellt und zeigt Roleplay-Ausweiskarten an.", "Property Sales": "Verwaltet Immobilienangebote und Verkäufe für Roleplay-Server.", "Temporary Voice Channels": "Erstellt temporäre Sprachräume beim Betreten eines Trigger-Kanals.",
-            "Server Branding": "Passt das IronWolf-Branding und unterstützte Darstellungsoptionen an.", "Custom Bot Profile": "Konfiguriert eine serverspezifische Bot-Identität; Premium-Funktion.", "Security Center": "Bietet eine zentrale Übersicht und Konfiguration des Servers-Schutzes.", "WolfShield / Protection Settings": "Konfiguriert Schutz vor Raids, Missbrauch und verdächtigen Aktionen.", "Honeypot": "Nutzt Köder-Kanäle oder Nachrichten, um verdächtige Aktivitäten zu erkennen.", "Ping Protection": "Hilft unerwünschte Massen-Erwähnungen zu verhindern.", "Action Center": "Bündelt Sicherheits- und Moderationsaktionen an einem Ort.",
-            "Automations": "Führt konfigurierte automatische Ankündigungen und Serverabläufe aus.", "Economy": "Bietet Mitgliederguthaben, Transaktionen, Shops und Economy-Funktionen.", "Server Boosts": "Erfasst Server-Boosts und kann konfigurierte Reaktionen auslösen.", "Shift Management": "Erfasst Teamschichten, Arbeitszeiten und Pausen.", "AI Assistant & Knowledge": "Stellt einen KI-Assistenten mit konfiguriertem Serverwissen bereit.", "Image Generation": "Erstellt Bilder aus Texteingaben über den Dashboard-Generator.", "IronWolf Games": "Bietet interaktive Community-Minispiele.",
-            "Server Statistics": "Zeigt serverweite Mitglieder- und Aktivitätsstatistiken.", "Live Statistics": "Aktualisiert Live-Zähler und Statusinformationen.", "Audit Log": "Zeigt erfasste Server- und Dashboard-Änderungen, soweit Berechtigungen bestehen.", "System Status": "Zeigt Informationen zum Zustand des Bots und seiner Systeme.", "Backup & Restore": "Erstellt und stellt unterstützte Konfigurations-Backups wieder her.", "Module Manager": "Aktiviert oder deaktiviert registrierte Module für den Server.", "Module Templates": "Erstellt herunterladbare Startvorlagen für eigene Module.", "Dashboard Overview": "Bietet eine serverbezogene Übersicht und den Einstieg in die Dashboard-Einstellungen.", "Bot Time Zone": "Legt die Zeitzone für geplante Nachrichten und zeitgesteuerte Automatisierungen fest.", "Ticket System Pro": "Schaltet erweiterte Ticket-Funktionen für Premium-Server frei.", "Custom Branding Pro": "Schaltet zusätzliche Branding- und Anpassungsoptionen frei.", "Security Pro": "Schaltet erweiterte Sicherheits- und Schutzfunktionen frei.", "Automation Pro": "Schaltet erweiterte Automatisierungen für Premium-Server frei.", "WolfAnalytics": "Bietet erweiterte Serveranalysen und Aktivitätsberichte.", "Applications Pro": "Schaltet erweiterte Bewerbungsabläufe für Premium-Server frei.", "Premium Overview & Pro Features": "Zeigt den Premium-Status und die für den Server verfügbaren Pro-Funktionen."
+            "Welcome & Goodbye": "Versendet Willkommens- und Abschiedsnachrichten sowie optional private Begrüßungs-DMs.",
+            "Birthdays": "Speichert Geburtstage und versendet automatische Glückwünsche.",
+            "Team Management": "Organisiert Teammitglieder, Teamrollen und interne Abläufe.",
+            "Absence Management": "Erfasst Abwesenheiten und Verfügbarkeiten des Teams.",
+            "Team List": "Veröffentlicht eine übersichtliche Liste des Serverteams.",
+            "Anonymous Feedback": "Sammelt Feedback und Vorschläge von Mitgliedern.",
+            "Applications": "Erstellt und verwaltet Bewerbungsformulare für Mitglieder oder Teammitglieder.",
+            "Support Tickets": "Bietet Ticket-Panels, Support-Kategorien, Teamrollen und Transkripte.",
+            "Quick Support": "Ermöglicht Mitgliedern, das Team anzufordern, und benachrichtigt den Support in Tickets.",
+            "Voice Support": "Bietet Voice-Warteräume, Übernahme-Schaltflächen und private Support-Räume; Free: 2, Premium: 5.",
+            "Invite Tracker": "Erfasst Einladungen und hilft dabei, neue Mitglieder ihren Einladungslinks zuzuordnen.",
+            "AutoRole": "Weist Mitgliedern beim Beitritt automatisch festgelegte Rollen zu.",
+            "AutoNickname": "Vergibt automatisch Nicknames nach festgelegten Formaten.",
+            "Reaction Roles": "Mitglieder können Rollen über Reaktions- oder Button-Panels auswählen.",
+            "Roles & Rewards": "Verwaltet Serverrollen, Belohnungen und rollenbasierte Vorteile.",
+            "Verification": "Bietet Verifizierungs-Panels, Kanäle und die Vergabe verifizierter Rollen.",
+            "Gaming Verification": "Verbindet und verifiziert unterstützte Gaming-Konten.",
+            "Security Center": "Zentrale Übersicht zum Prüfen und Konfigurieren des Serverschutzes.",
+            "Security Lab": "Simuliert Raid-, Nuke- und schädliche Link-Szenarien sicher, ohne den echten Server zu verändern.",
+            "Action Center": "Bündelt Moderations- und Serveraktionen in einem Verwaltungsbereich.",
+            "AutoMod & Anti-Spam": "Hilft dabei, Spam und Regelverstöße in Nachrichten zu erkennen und einzudämmen.",
+            "Anti-Raid & Anti-Nuke": "Überwacht verdächtige Beitrittswellen und gefährliche administrative Aktionen.",
+            "WolfShield & WolfGuard": "Bieten zusätzliche Schutz- und Sicherheitskontrollen für den Server.",
+            "WolfMirror & Security Backups": "Unterstützen Sicherheitsüberwachung und sicherheitsbezogene Backups.",
+            "Honeypot": "Nutzt Köder-Kanäle oder Nachrichten, um verdächtige Aktivitäten zu erkennen.",
+            "Ping & Link Protection": "Hilft gegen missbräuchliche Massen-Erwähnungen und unsichere Links.",
+            "Bot Time Zone": "Legt die Zeitzone für geplante Nachrichten und zeitgesteuerte Automatisierungen fest.",
+            "Channels & Logs": "Konfiguriert Log-Ziele und kanalspezifische Einstellungen.",
+            "Message Builder": "Erstellt eigene Nachrichten, Embeds und interaktive Buttons.",
+            "RP Start / Stop": "Steuert den Status von Roleplay-Sitzungen und zugehörige Abläufe.",
+            "Temporary Voice": "Erstellt temporäre Sprachräume über festgelegte Trigger-Kanäle.",
+            "RP ID Card": "Passt Roleplay-Ausweise an und zeigt sie an.",
+            "Server Branding": "Passt das Branding und Erscheinungsbild des Server-Dashboards an.",
+            "Custom Bot Profile": "Konfiguriert eine eigene Bot-Identität pro Server; Premium-Funktion.",
+            "Automation": "Führt konfigurierte automatische Ankündigungen und Server-Abläufe aus.",
+            "Economy": "Bietet Mitglieder-Guthaben, Transaktionen, Shops und weitere Economy-Funktionen.",
+            "Server Boosts": "Erfasst Server-Boosts und kann konfigurierte Reaktionen auslösen.",
+            "Shift Management": "Erfasst Team-Schichten, Arbeitszeiten und Pausen.",
+            "AI Assistant": "Antwortet in genau einem im Dashboard ausgewählten öffentlichen Textkanal und kann Serverwissen nutzen. Keine KI-Antworten in Tickets.",
+            "Image Generation": "Erstellt Bilder anhand von Prompts über den Bildgenerator im Dashboard.",
+            "IronWolf Games": "Bietet interaktive Community-Spiele.",
+            "Mini-Games": "Bietet Aktivitäten wie Zählen, Quiz und Galgenmännchen.",
+            "Server Statistics": "Zeigt Server-, Mitglieder- und Aktivitätsstatistiken über Live-Zähler an.",
+            "Live Statistics": "Zeigt Aktivitäts- und Befehlsnutzungsdaten.",
+            "Commands": "Aktiviert oder deaktiviert einzelne Discord-Bot-Befehle für diesen Server.",
+            "Command Log": "Konfiguriert die Protokollierung von Befehlsaktivitäten.",
+            "Audit Log": "Zeigt gespeicherte Server- und Dashboard-Änderungen, soweit Berechtigungen dies erlauben.",
+            "System Health": "Zeigt den Verbindungsstatus des Bots und wichtige Berechtigungen.",
+            "Backup & Restore": "Exportiert und stellt unterstützte Server- oder Bot-Konfigurations-Backups wieder her.",
+            "Module Manager": "Aktiviert oder deaktiviert registrierte Module für den ausgewählten Server.",
+            "Module Templates": "Erstellt herunterladbare Startvorlagen für eigene Module; Vorlagen werden nicht automatisch geladen.",
+            "Member ID Cards": "Stellt Mitglieder-Ausweise bereit.",
+            "Dashboard Overview": "Bietet eine serverbezogene Übersicht und den Einstieg in die Dashboard-Einstellungen.",
+            "Premium Overview": "Zeigt den Premium-Status und die verfügbaren Funktionen.",
+            "Ticket System Pro": "Schaltet erweiterte Ticket-Funktionen für Premium-Server frei; Ticket-KI ist nicht enthalten.",
+            "Security Pro": "Schaltet erweiterte Sicherheits- und Schutzfunktionen frei.",
+            "WolfAnalytics": "Bietet erweiterte Serveranalysen und Aktivitätsberichte.",
+            "Custom Branding Pro": "Schaltet zusätzliche Branding- und Anpassungsoptionen frei.",
+            "Automation Pro": "Schaltet erweiterte Automatisierungen für Premium-Server frei.",
+            "Applications Pro": "Schaltet erweiterte Bewerbungsabläufe für Premium-Server frei.",
+            "Moderation": "Verwarnt, timeoutet, kickt und bannt Mitglieder; unterstützt das Aufheben von Timeouts und Banns, Nachrichtenbereinigung, Slowmode und Kanalsperren.",
+            "Moderation Cases": "Verwaltet Moderationsfälle und deren Verlauf.",
+            "Polls & Suggestions": "Ermöglicht Umfragen und das Einreichen von Community-Vorschlägen.",
+            "Events & Giveaways": "Unterstützt Community-Events und Giveaways.",
+            "Creator Alerts": "Unterstützt Benachrichtigungen für YouTube- und Twitch-Creator.",
+            "Social Links": "Bietet die Verwaltung sozialer Links des Servers.",
+            "Activity Reports": "Fasst Nachrichten, Voice-Zeit und aktuelle Mitgliederaktivität zusammen.",
+            "Inactive Member Finder": "Hilft dem Team, länger inaktive Mitglieder zu finden.",
+            "WolfChronicle & Incident Center": "Dokumentiert Vorfälle und verfolgt deren Bearbeitungsstatus.",
+            "Multilingual Interface": "Bietet unterstützte Bot-Interaktionen auf Deutsch und Englisch."
         }
-        module_pages = [(german_titles[i], [(german_names.get(n, n), german_descriptions.get(n, d)) for n, d in items]) for i, (_, items) in enumerate(module_pages)]
+        module_pages = [
+            (german_titles[i], [(german_names.get(n, n), german_descriptions.get(n, d)) for n, d in items])
+            for i, (_, items) in enumerate(module_pages)
+        ]
     for page_title, module_items in module_pages:
         module_embed = discord.Embed(title=f"🧩 IRONWOLF MODULES · {page_title}", description="Each dashboard module and its purpose." if english else "Jedes Dashboard-Modul und seine Aufgabe.", color=discord.Color.from_rgb(74, 145, 255))
         for module_name, module_description in module_items:
