@@ -1835,30 +1835,77 @@ DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID = 1576681146903830528
 
 
 def grant_december_premium_if_eligible(guild_id):
-    """Permanently mark servers that use IronWolf during the December 2026 promotion."""
+    """Grant temporary campaign Premium to servers active during December 2026."""
     now = datetime.now(ZoneInfo("Europe/Vienna"))
     if not (DECEMBER_PREMIUM_START <= now < DECEMBER_PREMIUM_END):
         return False
     cfg = guild_config(guild_id)
-    if cfg.get("ironwolf_december_2026_premium"):
+    expiry = DECEMBER_PREMIUM_END.astimezone(timezone.utc).isoformat()
+    if cfg.get("ironwolf_december_2026_premium_expires_at") == expiry:
         return False
     cfg["ironwolf_december_2026_premium"] = True
+    cfg["ironwolf_december_2026_premium_expires_at"] = expiry
     cfg["ironwolf_december_2026_granted_at"] = now.isoformat()
     save_json(CONFIG_FILE, config)
-    print(f"[PREMIUM] December 2026 campaign Premium permanently granted to guild {guild_id}.", flush=True)
+    print(f"[PREMIUM] December 2026 campaign Premium granted until {expiry} for guild {guild_id}.", flush=True)
     return True
 
 
+class DecemberPremiumGermanButtonView(discord.ui.View):
+    """Persistent button that shows the German promotion text privately."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Deutsch",
+        emoji="🇩🇪",
+        style=discord.ButtonStyle.secondary,
+        custom_id="ironwolf:december-premium:german",
+    )
+    async def german(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = discord.Embed(
+            title="🎉 IronWolf – Gratis Premium im Dezember!",
+            description=(
+                "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\\n\\n"
+                "**Vom 1. Dezember bis einschließlich 31. Dezember 2026 erhält jeder Server, "
+                "der IronWolf nutzt, kostenlos Premium!** 🎁"
+            ),
+            color=discord.Color.from_rgb(74, 145, 255),
+        )
+        embed.add_field(
+            name="💎 Was bedeutet das?",
+            value=(
+                "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\\n"
+                "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\\n"
+                "• **Wichtig:** Das Aktions-Premium endet nach dem 31. Dezember 2026 automatisch.\\n"
+                "• Server, die bereits vor der Aktion ein reguläres Premium-Abonnement oder einen bestehenden Premium-Status hatten, behalten diesen selbstverständlich.\\n"
+                "• Neu hinzukommende Server erhalten nach dem 31. Dezember kein kostenloses Aktions-Premium mehr."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="🐺 Danke!",
+            value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\\n\\n"
+                  "Viel Spaß mit den Premium-Funktionen! ❤️\\n\\n**Euer IronWolf-Team 🐺**",
+            inline=False,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
 async def send_december_premium_announcement():
-    """Publish the approved December Premium promotion announcement once."""
+    """Publish or update the English promotion post with a private German button."""
     marker = data_path("december_2026_premium_announcement.json")
     try:
         previous = json.loads(marker.read_text(encoding="utf-8"))
-        if isinstance(previous, dict) and previous.get("message_id"):
-            print("[PREMIUM] December campaign announcement already sent; skipping.", flush=True)
-            return
+        if not isinstance(previous, dict):
+            previous = {}
     except (OSError, json.JSONDecodeError):
-        pass
+        previous = {}
+
+    if not getattr(bot, "_december_premium_german_view_registered", False):
+        bot.add_view(DecemberPremiumGermanButtonView())
+        bot._december_premium_german_view_registered = True
 
     channel = bot.get_channel(DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID)
     if channel is None:
@@ -1867,43 +1914,55 @@ async def send_december_premium_announcement():
         raise RuntimeError("December Premium announcement target is not a text channel.")
 
     embed = discord.Embed(
-        title="🎉 IronWolf – Gratis Premium im Dezember!",
+        title="🎉 IronWolf – Free Premium throughout December!",
         description=(
-            "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\n\n"
-            "**Vom 1. Dezember bis einschließlich 31. Dezember erhält jeder Server, "
-            "der IronWolf nutzt, kostenlos Premium!** 🎁"
+            "We have a special holiday promotion for you! 🐺\\n\\n"
+            "**From December 1 through December 31, 2026, every server using IronWolf gets Premium for free!** 🎁"
         ),
         color=discord.Color.from_rgb(74, 145, 255),
     )
     embed.add_field(
-        name="💎 Was bedeutet das?",
+        name="💎 How does it work?",
         value=(
-            "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\n"
-            "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\n"
-            "• **Wichtig:** Server, die während der Aktion bis zum 31. Dezember freigeschaltet wurden, "
-            "behalten ihren Premium-Status auch nach Ende der Aktion dauerhaft.\n"
-            "• Server, die erst nach dem 31. Dezember neu dazukommen oder freigeschaltet werden, "
-            "erhalten dieses kostenlose Premium-Angebot nicht mehr."
+            "• Every participating server gets free access to Premium features throughout December.\\n"
+            "• Try out all included Premium features during the promotion.\\n"
+            "• **Important:** Promotional Premium automatically ends after December 31, 2026.\\n"
+            "• Servers that already had a regular Premium subscription or Premium status before the promotion will keep it.\\n"
+            "• Servers joining after December 31 will not receive the free promotional Premium."
         ),
         inline=False,
     )
     embed.add_field(
-        name="🐺 Danke!",
-        value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\n\n"
-              "Viel Spaß mit den Premium-Funktionen! ❤️\n\n**Euer IronWolf-Team 🐺**",
+        name="🐺 Thank you!",
+        value="Thank you for using IronWolf and being part of our community!\\n\\n"
+              "Enjoy the Premium features! ❤️\\n\\n**Your IronWolf Team 🐺**",
         inline=False,
     )
-    message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+
+    message = None
+    if previous.get("message_id"):
+        try:
+            message = await channel.fetch_message(int(previous["message_id"]))
+        except (ValueError, TypeError, discord.NotFound):
+            message = None
+    view = DecemberPremiumGermanButtonView()
+    if message is None:
+        message = await channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+        action = "sent"
+    else:
+        await message.edit(content=None, embeds=[embed], view=view, allowed_mentions=discord.AllowedMentions.none())
+        action = "updated"
     record = {
         "channel_id": channel.id,
         "message_id": message.id,
         "message_url": message.jump_url,
-        "sent_at": datetime.now(timezone.utc).isoformat(),
+        "sent_at": previous.get("sent_at") or datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     temporary = marker.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(marker)
-    print(f"[PREMIUM] December campaign announcement sent: {message.jump_url}", flush=True)
+    print(f"[PREMIUM] December campaign announcement {action}: {message.jump_url}", flush=True)
 
 
 
@@ -1919,8 +1978,6 @@ def cleanup_expired_trial_premium(guild_id):
     """Remove trial-only Premium configuration after its 15-day trial expires."""
     cfg = guild_config(guild_id)
     if not isinstance(cfg, dict) or not cfg.get("premium_trial_used"):
-        return False
-    if cfg.get("ironwolf_december_2026_premium"):
         return False
     raw_expiry = cfg.get("premium_trial_expires_at")
     try:
@@ -2074,6 +2131,20 @@ async def premium_automation_worker():
         now = datetime.now(timezone.utc)
         for guild in list(bot.guilds):
             grant_december_premium_if_eligible(guild.id)
+            cfg = guild_config(guild.id)
+            if cfg.get("ironwolf_december_2026_premium"):
+                try:
+                    promo_expiry = datetime.fromisoformat(str(cfg.get("ironwolf_december_2026_premium_expires_at", "")).replace("Z", "+00:00"))
+                    if promo_expiry.tzinfo is None:
+                        promo_expiry = promo_expiry.replace(tzinfo=timezone.utc)
+                    if promo_expiry <= datetime.now(timezone.utc):
+                        cfg.pop("ironwolf_december_2026_premium", None)
+                        cfg.pop("ironwolf_december_2026_premium_expires_at", None)
+                        cfg.pop("ironwolf_december_2026_granted_at", None)
+                        save_json(CONFIG_FILE, config)
+                        print(f"[PREMIUM] December campaign expired for guild {guild.id}; pre-existing Premium entitlements remain unchanged.", flush=True)
+                except (TypeError, ValueError):
+                    pass
             cfg = guild_config(guild.id)
             if cfg.get("bot_enabled", True) is False:
                 continue
