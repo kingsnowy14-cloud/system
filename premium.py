@@ -241,8 +241,16 @@ def guild_has_feature(guild_config, feature):
         return True
     if not isinstance(guild_config, dict) or feature not in PREMIUM_FEATURES:
         return False
-    if guild_config.get("ironwolf_december_2026_premium"):
-        return True
+    campaign_expiry = guild_config.get("ironwolf_december_2026_premium_expires_at")
+    if guild_config.get("ironwolf_december_2026_premium") and campaign_expiry:
+        try:
+            expiry = datetime.fromisoformat(str(campaign_expiry).replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            if expiry > _now():
+                return True
+        except (TypeError, ValueError):
+            pass
     override_plan = guild_config.get("premium_server_override")
     if override_plan in {"premium", "premium_plus"}:
         return feature in PLAN_FEATURES["premium"]
@@ -256,8 +264,16 @@ def guild_has_feature(guild_config, feature):
 def guild_plan(guild_config):
     if not isinstance(guild_config, dict):
         return "free"
-    if guild_config.get("ironwolf_december_2026_premium"):
-        return "premium"
+    campaign_expiry = guild_config.get("ironwolf_december_2026_premium_expires_at")
+    if guild_config.get("ironwolf_december_2026_premium") and campaign_expiry:
+        try:
+            expiry = datetime.fromisoformat(str(campaign_expiry).replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            if expiry > _now():
+                return "premium"
+        except (TypeError, ValueError):
+            pass
     override = guild_config.get("premium_server_override")
     if override in {"premium", "premium_plus"}:
         return "premium"
