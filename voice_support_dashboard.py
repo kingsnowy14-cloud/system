@@ -135,9 +135,22 @@ def register():
         audio_file = str(cfg.get("voice_support_audio_file") or "")
         audio_status = ("File saved: " + html.escape(audio_file)) if audio_file else ("Audio link saved." if audio_url_value else "No audio source configured.")
         saved = '<div class="notice">✓ Settings saved successfully.</div>' if request.args.get("saved") == "1" else ""
-        preview_title = html.escape(str(cfg.get("voice_support_message_title") or "🎧 Voice Support Request"))
-        preview_message = html.escape(str(cfg.get("voice_support_message") or "A member needs help. Click the button below to claim this support request."))
-        preview_button = html.escape(str(cfg.get("voice_support_claim_label") or "Claim Voice Support"))
+        configured_language = str(cfg.get("bot_language", "auto")).lower()
+        if configured_language == "auto":
+            preferred_locale = str(getattr(getattr(guild, "preferred_locale", None), "value", "en")).lower()
+            preview_language = "de" if preferred_locale.startswith("de") else "en"
+        else:
+            preview_language = configured_language
+        title_en, title_de = "🎧 Voice Support Request", "🎧 Voice-Support benötigt"
+        message_en = "A member needs help. Click the button below to claim this support request."
+        message_de = "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um diese Support-Anfrage zu übernehmen."
+        button_en, button_de = "Claim Voice Support", "Voice Support übernehmen"
+        configured_title = str(cfg.get("voice_support_message_title") or "")
+        configured_message = str(cfg.get("voice_support_message") or "")
+        configured_button = str(cfg.get("voice_support_claim_label") or "")
+        preview_title = html.escape((title_de if preview_language == "de" else title_en) if configured_title in {"", title_en, title_de, "🎧 Voice-Support benötigt"} else configured_title)
+        preview_message = html.escape((message_de if preview_language == "de" else message_en) if configured_message in {"", message_en, message_de, "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."} else configured_message)
+        preview_button = html.escape((button_de if preview_language == "de" else button_en) if configured_button in {"", button_en, button_de} else configured_button)
         # Live configuration and permission checks: these are read-only and help admins
         # identify exactly why a Voice Support workflow may fail before enabling it.
         import shutil
@@ -184,11 +197,18 @@ def register():
         ))
         add_check("FFmpeg", is_soundboard or bool(shutil.which("ffmpeg")), "Not required for native Discord soundboard playback" if is_soundboard else "Required for media and file playback")
         if is_soundboard and bot_member:
-            sound_channel = existing_support if isinstance(existing_support, discord.VoiceChannel) else (live_waiting[0] if live_waiting else None)
-            sound_perms = sound_channel.permissions_for(bot_member) if sound_channel else bot_member.guild_permissions
-            add_check("Use Discord Soundboard", bool(sound_perms.speak and sound_perms.use_soundboard), "IronWolf needs Speak and Use Soundboard in the support voice channel")
+            if isinstance(existing_support, discord.VoiceChannel):
+                sound_perms = existing_support.permissions_for(bot_member)
+                soundboard_ok = bool(sound_perms.speak and sound_perms.use_soundboard)
+                external_ok = bool(sound_perms.use_external_sounds)
+            else:
+                # Automatically created support rooms explicitly grant these
+                # soundboard permissions to the bot.
+                soundboard_ok = bool(bot_member.guild_permissions.manage_channels)
+                external_ok = soundboard_ok
+            add_check("Use Discord Soundboard", soundboard_ok, "IronWolf needs Speak and Use Soundboard in the support voice channel")
             if audio_query.get("source_guild_id") or audio_query.get("sourceGuildId"):
-                add_check("External soundboard sounds", bool(sound_perms.use_external_sounds), "Required when the sound comes from another server")
+                add_check("External soundboard sounds", external_ok, "Required when the sound comes from another server")
         check_rows = "".join(
             '<div class="row"><strong>' + ("✅ " if ok else "⚠️ ") + html.escape(label) +
             '</strong><span class="muted">' + html.escape(detail) + '</span></div>'
