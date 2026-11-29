@@ -6191,22 +6191,25 @@ def _support_embed_field(embed, name):
         except (TypeError, ValueError):
             pass
 
-    # The request embed already displays the requester and waiting-room mentions.
+    # Only read mentions from the matching semantic field. A waiting-room
+    # channel mention must never be mistaken for an already-created support room.
+    mention_fields = {
+        "requester_id": ("Requesting member", "Hilfesuchendes Mitglied"),
+        "waiting_channel_id": ("Waiting room", "Warteraum"),
+        "supporter_id": ("Support agent", "Support-Team"),
+        "support_channel_id": ("Support room", "Support-Raum"),
+    }
     mention_pattern = {
-        "requester_id": r"<@!?(\d+)>",
-        "waiting_channel_id": r"<#(\d+)>",
-        "supporter_id": r"<@!?(\d+)>",
-        "support_channel_id": r"<#(\d+)>",
+        "requester_id": r"<@!?(\\d+)>",
+        "waiting_channel_id": r"<#(\\d+)>",
+        "supporter_id": r"<@!?(\\d+)>",
+        "support_channel_id": r"<#(\\d+)>",
     }.get(name)
     if mention_pattern:
-        preferred_fields = {
-            "requester_id": ("Requesting member", "Hilfesuchendes Mitglied"),
-            "waiting_channel_id": ("Waiting room", "Warteraum"),
-            "supporter_id": ("Support agent", "Support-Team"),
-            "support_channel_id": ("Support room", "Support-Raum"),
-        }.get(name, ())
-        fields = sorted(embed.fields, key=lambda field: 0 if field.name in preferred_fields else 1)
-        for field in fields:
+        allowed_names = mention_fields.get(name, ())
+        for field in embed.fields:
+            if field.name not in allowed_names:
+                continue
             match = re.search(mention_pattern, str(field.value or ""))
             if match:
                 try:
