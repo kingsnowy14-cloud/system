@@ -6358,10 +6358,17 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
             await voice_client.move_to(channel)
         await asyncio.sleep(1)
         channel_permissions = channel.permissions_for(guild.me) if guild.me else None
+        voice_connection = getattr(voice_client, "_connection", None)
+        dave_session = getattr(voice_connection, "dave_session", None)
+        dave_ready = getattr(dave_session, "ready", None)
+        dave_protocol = getattr(voice_connection, "dave_protocol_version", None)
+        dave_max_protocol = getattr(voice_connection, "max_dave_protocol_version", None)
         print(
             f"[VOICE SUPPORT] Waiting-room audio ready in guild {guild.id}, channel {channel.id}; "
             f"source={'configured' if source else 'none'}, speak_permission={bool(channel_permissions and channel_permissions.speak)}, "
-            f"connected={voice_client.is_connected()}, opus_loaded={discord.opus.is_loaded()}.",
+            f"connected={voice_client.is_connected()}, opus_loaded={discord.opus.is_loaded()}, "
+            f"dave_session={type(dave_session).__name__ if dave_session is not None else 'none'}, "
+            f"dave_ready={dave_ready!r}, dave_protocol={dave_protocol!r}, dave_max_protocol={dave_max_protocol!r}.",
             flush=True,
         )
 
@@ -6468,9 +6475,31 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                     f"stream_host={urlparse(stream_url).hostname or 'local-file'}.",
                     flush=True,
                 )
+                diagnostic_clock = asyncio.get_running_loop().time()
                 while not finished.is_set() and humans_waiting():
                     await asyncio.sleep(0.5)
+                    now = asyncio.get_running_loop().time()
+                    if now - diagnostic_clock >= 5:
+                        voice_connection = getattr(voice_client, "_connection", None)
+                        dave_session = getattr(voice_connection, "dave_session", None)
+                        humans = [str(person.id) for person in channel.members if not person.bot]
+                        print(
+                            f"[VOICE SUPPORT] AUDIO_HEALTH guild={guild.id} connected={voice_client.is_connected()} "
+                            f"playing={voice_client.is_playing()} humans_in_waiting_room={','.join(humans) or 'none'} "
+                            f"dave_session={type(dave_session).__name__ if dave_session is not None else 'none'} "
+                            f"dave_ready={getattr(dave_session, 'ready', None)!r} "
+                            f"dave_protocol={getattr(voice_connection, 'dave_protocol_version', None)!r} "
+                            f"dave_max_protocol={getattr(voice_connection, 'max_dave_protocol_version', None)!r}.",
+                            flush=True,
+                        )
+                        diagnostic_clock = now
                 if not humans_waiting():
+                    humans = [str(person.id) for person in channel.members if not person.bot]
+                    print(
+                        f"[VOICE SUPPORT] WAITING_ROOM_EMPTY guild={guild.id} channel={channel.id}; "
+                        f"remaining_humans={','.join(humans) or 'none'}; stopping playback.",
+                        flush=True,
+                    )
                     if voice_client.is_playing():
                         voice_client.stop()
                     break
