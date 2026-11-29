@@ -5766,10 +5766,14 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
     member = message.author if isinstance(message.author, discord.Member) else None
     role_ids = {role.id for role in getattr(member, "roles", [])}
     def module_allowed(module, legacy_roles=(), legacy_channels=()):
-        roles = cfg.get("protection_" + module + "_allowed_role_ids", legacy_roles)
-        channels = cfg.get("protection_" + module + "_allowed_channel_ids", legacy_channels)
-        allowed_roles = {int(value) for value in roles if str(value).isdigit()}
-        allowed_channels = {int(value) for value in channels if str(value).isdigit()}
+        roles = cfg.get("protection_" + module + "_allowed_role_ids")
+        channels = cfg.get("protection_" + module + "_allowed_channel_ids")
+        if module == "invites" and not roles:
+            roles = legacy_roles
+        if module == "invites" and not channels:
+            channels = legacy_channels
+        allowed_roles = {int(value) for value in (roles or []) if str(value).isdigit()}
+        allowed_channels = {int(value) for value in (channels or []) if str(value).isdigit()}
         return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
 
     # General link exceptions bypass all link submodules. Otherwise every
