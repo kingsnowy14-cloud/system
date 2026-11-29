@@ -6498,7 +6498,9 @@ class ClaimVoiceSupportView(discord.ui.View):
         if existing_id and not isinstance(selected_channel, discord.VoiceChannel):
             await interaction.response.send_message(_voice_support_text(guild.id, "The selected support channel no longer exists. Check the dashboard settings.", "Der ausgewählte Support-Kanal existiert nicht mehr. Bitte prüfe die Dashboard-Einstellungen."), ephemeral=True)
             return
-        if isinstance(selected_channel, discord.VoiceChannel) and selected_channel.members:
+        if isinstance(selected_channel, discord.VoiceChannel) and any(
+            member.id != interaction.user.id for member in selected_channel.members
+        ):
             await interaction.response.send_message(_voice_support_text(guild.id, "The selected support channel is occupied. Clear it or choose another channel in the dashboard.", "Der ausgewählte Support-Kanal ist belegt. Bitte leere ihn oder wähle einen anderen Kanal im Dashboard."), ephemeral=True)
             return
         if isinstance(selected_channel, discord.VoiceChannel):
