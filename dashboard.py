@@ -9667,16 +9667,21 @@ def guild_wolfshield(guild_id):
             cfg["webhook_link_protection_enabled"] = request.form.get("webhook_link_protection_enabled") == "on"
             cfg["scam_link_protection_enabled"] = request.form.get("scam_link_protection_enabled") == "on"
 
-            selected_role_ids = request.form.getlist("allowed_invite_role_ids")
-            selected_channel_ids = request.form.getlist("allowed_invite_channel_ids")
             valid_roles = {str(role.id) for role in guild.roles if not role.is_default() and not role.managed}
             valid_channels = {str(channel.id) for channel in guild.text_channels}
-            if any(value not in valid_roles for value in selected_role_ids):
-                abort(400, "Ungültige Rolle in der Invite-Ausnahmeliste.")
-            if any(value not in valid_channels for value in selected_channel_ids):
-                abort(400, "Ungültiger Kanal in der Invite-Ausnahmeliste.")
-            cfg["allowed_invite_role_ids"] = list(dict.fromkeys(selected_role_ids))[:100]
-            cfg["allowed_invite_channel_ids"] = list(dict.fromkeys(selected_channel_ids))[:100]
+            for module in ("links", "invites", "webhooks", "scams"):
+                role_field = "protection_" + module + "_allowed_role_ids"
+                channel_field = "protection_" + module + "_allowed_channel_ids"
+                selected_roles = list(dict.fromkeys(request.form.getlist(role_field)))[:100]
+                selected_channels = list(dict.fromkeys(request.form.getlist(channel_field)))[:100]
+                if any(value not in valid_roles for value in selected_roles):
+                    abort(400, "Ungültige Rolle in der Whitelist für " + module + ".")
+                if any(value not in valid_channels for value in selected_channels):
+                    abort(400, "Ungültiger Kanal in der Whitelist für " + module + ".")
+                cfg[role_field] = selected_roles
+                cfg[channel_field] = selected_channels
+            cfg["allowed_invite_role_ids"] = list(cfg["protection_invites_allowed_role_ids"])
+            cfg["allowed_invite_channel_ids"] = list(cfg["protection_invites_allowed_channel_ids"])
 
             raw_domains = request.form.get("link_blocked_domains", "")
             domains = []
@@ -9752,23 +9757,47 @@ def guild_wolfshield(guild_id):
     invite_checked = " checked" if invite_enabled else ""
     webhook_checked = " checked" if webhook_enabled else ""
     scam_checked = " checked" if scam_enabled else ""
-    selected_invite_roles = {str(value) for value in cfg.get("allowed_invite_role_ids", [])}
-    selected_invite_channels = {str(value) for value in cfg.get("allowed_invite_channel_ids", [])}
-    role_options = "".join(
-        '<label class="link-pick-item" data-search="' + html.escape(role.name.casefold(), quote=True) + '">'
-        '<input type="checkbox" name="allowed_invite_role_ids" value="' + str(role.id) + '"' +
-        (' checked' if str(role.id) in selected_invite_roles else '') + '>'
-        '<span>' + html.escape(role.name) + '</span></label>'
-        for role in sorted(guild.roles, key=lambda item: item.position, reverse=True)
-        if not role.is_default() and not role.managed
-    )
-    channel_options = "".join(
-        '<label class="link-pick-item" data-search="' + html.escape(channel.name.casefold(), quote=True) + '">'
-        '<input type="checkbox" name="allowed_invite_channel_ids" value="' + str(channel.id) + '"' +
-        (' checked' if str(channel.id) in selected_invite_channels else '') + '>'
-        '<span>#' + html.escape(channel.name) + '</span></label>'
-        for channel in sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position))
-    )
+    protection_modules = [
+        ("links", "🔗 Allgemeine Link-Prüfung", "Ausnahmen für die allgemeine Link-Prüfung."),
+        ("invites", "💬 Discord-Einladungen", "Rollen und Kanäle, in denen Discord-Invites erlaubt sind."),
+        ("webhooks", "🪝 Webhook-Schutz", "Ausnahmen für Nachrichten, die von Webhooks gesendet werden."),
+        ("scams", "🎣 Scam- & Phishing-Schutz", "Ausnahmen von der Scam-Domain- und Phishing-Erkennung."),
+    ]
+    sorted_roles = [role for role in sorted(guild.roles, key=lambda item: item.position, reverse=True)
+                    if not role.is_default() and not role.managed]
+    sorted_channels = sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position))
+    def protection_whitelist_card(module, title, description):
+        role_key = "protection_" + module + "_allowed_role_ids"
+        channel_key = "protection_" + module + "_allowed_channel_ids"
+        if module == "invites":
+            selected_roles = {str(value) for value in cfg.get(role_key, cfg.get("allowed_invite_role_ids", []))}
+            selected_channels = {str(value) for value in cfg.get(channel_key, cfg.get("allowed_invite_channel_ids", []))}
+        else:
+            selected_roles = {str(value) for value in cfg.get(role_key, [])}
+            selected_channels = {str(value) for value in cfg.get(channel_key, [])}
+        roles_html = "".join(
+            '<label class="shield-pick-item" data-search="' + html.escape(role.name.casefold(), quote=True) + '">'
+            '<input type="checkbox" name="' + role_key + '" value="' + str(role.id) + '"' +
+            (' checked' if str(role.id) in selected_roles else '') + '><span>' + html.escape(role.name) + '</span></label>'
+            for role in sorted_roles
+        )
+        channels_html = "".join(
+            '<label class="shield-pick-item" data-search="' + html.escape(channel.name.casefold(), quote=True) + '">'
+            '<input type="checkbox" name="' + channel_key + '" value="' + str(channel.id) + '"' +
+            (' checked' if str(channel.id) in selected_channels else '') + '><span>#' + html.escape(channel.name) + '</span></label>'
+            for channel in sorted_channels
+        )
+        return (
+            '<article class="shield-module"><div class="shield-module-head"><div><span class="shield-kicker">EIGENE WHITELIST</span>'
+            '<h3>' + title + '</h3><p>' + description + '</p></div><span class="shield-count" data-module-count>0 freigegeben</span></div>'
+            '<div class="shield-picker-grid"><div class="shield-picker"><strong>Freigegebene Rollen</strong>'
+            '<input class="shield-search" type="search" placeholder="Rolle suchen …" oninput="filterShieldPicker(this)">'
+            '<div class="shield-list">' + roles_html + '</div></div>'
+            '<div class="shield-picker"><strong>Freigegebene Kanäle</strong>'
+            '<input class="shield-search" type="search" placeholder="Kanal suchen …" oninput="filterShieldPicker(this)">'
+            '<div class="shield-list">' + channels_html + '</div></div></div></article>'
+        )
+    whitelist_cards = "".join(protection_whitelist_card(*item) for item in protection_modules)
     blocked_domains_value = html.escape("\n".join(str(value) for value in cfg.get("link_blocked_domains", [])))
     body = (
         '<section class="card"><h1>🛡️ WolfShield · Link & Raid Protection</h1>'
@@ -9776,7 +9805,10 @@ def guild_wolfshield(guild_id):
         'Changes are saved per server and recorded in the dashboard audit log.</p>'
         + saved_notice +
         '<form method="post">' + _csrf_field() +
-        '<h2>🔗 Invite, Webhook & Scam Link Protection</h2>'
+        '<div class="shield-intro"><span class="shield-kicker">IRONWOLF SECURITY SUITE</span><h1>🛡️ WolfShield</h1>'
+        '<p>Alle Schutzmodule zentral verwalten. Jedes Modul besitzt eine eigene Rollen- und Kanal-Whitelist; Freigaben werden nicht auf andere Module übertragen.</p>'
+        '<div class="shield-stats"><div><strong>04</strong><span>Link-Schutzmodule</span></div><div><strong>01</strong><span>Anti-Raid-Modul</span></div><div><strong>100</strong><span>Einträge je Whitelist</span></div></div></div>'
+        '<h2>01 · Link- & Nachrichten-Schutz</h2>'
         '<label class="setting-row"><span><strong>Enable link protection</strong><small>Turns on the link checks selected below.</small></span>'
         '<input type="checkbox" name="link_protection_enabled" value="on"' + link_checked + '></label>'
         '<label class="setting-row"><span><strong>Discord invite protection</strong><small>Removes discord.gg and discord.com/invite links, except for allowed roles or channels.</small></span>'
@@ -9786,31 +9818,32 @@ def guild_wolfshield(guild_id):
         '<label class="setting-row"><span><strong>Scam link protection</strong><small>Blocks listed domains and known Discord/Steam impersonation patterns.</small></span>'
         '<input type="checkbox" name="scam_link_protection_enabled" value="on"' + scam_checked + '></label>'
         '<style>'
-        '.link-pick{border:1px solid var(--border, #444);border-radius:12px;padding:12px;min-width:0}'
-        '.link-pick-search{width:100%;box-sizing:border-box;margin:8px 0 10px}'
-        '.link-pick-list{max-height:230px;overflow:auto;display:grid;gap:6px;padding:4px}'
-        '.link-pick-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.08);cursor:pointer}'
-        '.link-pick-item:hover{background:rgba(127,127,127,.16)}'
-        '.link-pick-item input{width:auto;margin:0}'
-        '.link-pick-count{font-size:12px;color:var(--muted,#999)}'
+        '.shield-intro{padding:26px;border-radius:20px;background:linear-gradient(135deg,rgba(49,91,150,.22),rgba(22,163,137,.12));border:1px solid var(--border,#334155);margin-bottom:22px}'
+        '.shield-intro h1{font-size:clamp(25px,4vw,36px);margin:7px 0}.shield-intro p{max-width:760px;color:var(--muted,#aab4c4)}'
+        '.shield-kicker{font-size:11px;letter-spacing:.14em;font-weight:800;color:var(--accent,#70b7ff)}'
+        '.shield-stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}.shield-stats div{padding:10px 14px;border:1px solid var(--border,#334155);border-radius:12px;min-width:120px}'
+        '.shield-stats strong,.shield-stats span{display:block}.shield-stats strong{font-size:20px}.shield-stats span{font-size:12px;color:var(--muted,#aab4c4)}'
+        '.shield-module{border:1px solid var(--border,#334155);border-radius:16px;padding:17px;margin:14px 0;background:var(--surface,rgba(127,127,127,.035))}'
+        '.shield-module-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.shield-module h3{margin:4px 0}.shield-module p{margin:4px 0 12px;color:var(--muted,#aab4c4);font-size:13px}'
+        '.shield-count{white-space:nowrap;font-size:12px;padding:6px 9px;border-radius:99px;background:rgba(59,130,246,.12)}'
+        '.shield-picker-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}'
+        '.shield-picker{min-width:0;padding:12px;border:1px solid var(--border,#334155);border-radius:12px}.shield-picker>strong{display:block;margin-bottom:8px}'
+        '.shield-search{width:100%;box-sizing:border-box;margin:7px 0 9px}.shield-list{max-height:190px;overflow:auto;display:grid;gap:5px}'
+        '.shield-pick-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;background:rgba(127,127,127,.07);cursor:pointer}'
+        '.shield-pick-item:hover{background:rgba(127,127,127,.15)}.shield-pick-item input{width:auto;margin:0}'
+        '.shield-save{position:sticky;bottom:10px;z-index:3;padding:12px;border:1px solid var(--border,#334155);border-radius:14px;background:var(--surface,#111827)}'
+        '@media(max-width:600px){.shield-module-head{display:block}.shield-count{display:inline-block;margin:7px 0}}'
         '</style>'
-        '<div class="grid">'
-        '<div class="card link-pick"><strong>Roles allowed to post Discord invites</strong>'
-        '<small class="muted">Only these roles bypass the invite filter, not scam or webhook protection.</small>'
-        '<input class="link-pick-search" type="search" placeholder="🔎 Search roles…" oninput="filterLinkPicker(this)">'
-        '<div class="link-pick-count" data-picker-count>0 selected</div><div class="link-pick-list" data-picker-list>' + role_options + '</div></div>'
-        '<div class="card link-pick"><strong>Channels where Discord invites are allowed</strong>'
-        '<small class="muted">Only these channels bypass the invite filter.</small>'
-        '<input class="link-pick-search" type="search" placeholder="🔎 Search channels…" oninput="filterLinkPicker(this)">'
-        '<div class="link-pick-count" data-picker-count>0 selected</div><div class="link-pick-list" data-picker-list>' + channel_options + '</div></div>'
-        '</div>'
+        '<h2>Eigene Whitelists je Schutzmodul</h2>'
+        '<p class="muted">Eine Freigabe gilt ausschließlich für das jeweilige Modul. Wähle Rollen und Kanäle separat aus; du kannst die Listen über die Suche filtern.</p>'
+        + whitelist_cards +
         '<script>'
-        'function filterLinkPicker(input){const card=input.closest(".link-pick");const q=input.value.trim().toLocaleLowerCase();card.querySelectorAll(".link-pick-item").forEach(item=>{item.style.display=item.dataset.search.includes(q)?"flex":"none"});}'
-        'document.querySelectorAll(".link-pick").forEach(card=>{const update=()=>{const n=card.querySelectorAll("input[type=checkbox]:checked").length;card.querySelector("[data-picker-count]").textContent=n+" selected";};card.addEventListener("change",update);update();});'
+        'function filterShieldPicker(input){const q=input.value.trim().toLocaleLowerCase();input.parentElement.querySelectorAll(".shield-pick-item").forEach(item=>{item.style.display=item.dataset.search.includes(q)?"flex":"none"});}'
+        'document.querySelectorAll(".shield-module").forEach(card=>{const update=()=>{const n=card.querySelectorAll("input[type=checkbox]:checked").length;card.querySelector("[data-module-count]").textContent=n+" freigegeben";};card.addEventListener("change",update);update();});'
         '</script>'
         '<label class="card">Custom scam blocklist <small>One domain per line, e.g. fake-login.example. Maximum 100 domains.</small>'
         '<textarea name="link_blocked_domains" rows="5" maxlength="3000">' + blocked_domains_value + '</textarea></label>'
-        '<p class="muted">Note: Allow lists apply only to Discord invite links. Scam detections and suspicious webhook links are still blocked. IronWolf needs Manage Messages in each channel to delete messages automatically.</p>'
+        '<p class="muted">Hinweis: Die Whitelists sind voneinander getrennt. Eine Rolle oder ein Kanal, der für Invites freigegeben ist, ist dadurch nicht automatisch für Scam- oder Webhook-Schutz freigegeben. IronWolf benötigt „Nachrichten verwalten“, um Inhalte zu löschen.</p>'
         '<hr><h2>🛡️ Anti-Raid</h2>'
         '<label class="setting-row"><span><strong>Enable Anti-Raid</strong><small>Detects an unusual number of new members within a time window.</small></span>'
         '<input type="checkbox" name="anti_raid_enabled" value="on"' + checked + '></label>'
