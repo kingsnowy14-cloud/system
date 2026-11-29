@@ -6047,6 +6047,9 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
 
 # ----------------------------- VOICE SUPPORT -----------------------------
 _support_pending = set()
+_voice_support_request_messages = {}
+
+
 
 
 async def _voice_support_expire_request_message(message, guild_id):
@@ -6075,25 +6078,44 @@ async def _voice_support_expire_request_message(message, guild_id):
 async def _voice_support_close_pending_request(guild, member_id, waiting_id, cfg):
     active_case = _voice_support_active_requesters.get(guild.id)
     if active_case and active_case[0] == member_id:
+        print(f"[VOICE SUPPORT] Request for member {member_id} already claimed; skip expiry.", flush=True)
         return
+    key = (guild.id, member_id, waiting_id)
     notification_id = cfg.get("voice_support_notification_channel")
     channel = guild.get_channel(int(notification_id)) if notification_id and str(notification_id).isdigit() else None
     if not isinstance(channel, discord.TextChannel):
+        print(f"[VOICE SUPPORT] Cannot expire request: notification channel {notification_id!r} is unavailable or not a text channel.", flush=True)
         return
-    try:
-        async for message in channel.history(limit=100):
-            if not message.embeds:
-                continue
-            embed = message.embeds[0]
-            if (_support_embed_field(embed, "requester_id") == member_id
-                    and _support_embed_field(embed, "waiting_channel_id") == waiting_id
-                    and not _support_embed_field(embed, "support_channel_id")
-                    and not _support_embed_field(embed, "request_closed")):
-                await _voice_support_expire_request_message(message, guild.id)
-                print(f"[VOICE SUPPORT] Expired unclaimed request for member {member_id} in guild {guild.id}; claim button disabled.", flush=True)
-                return
-    except (discord.Forbidden, discord.HTTPException) as exc:
-        print(f"[VOICE SUPPORT] Could not find pending request to expire: {type(exc).__name__}: {exc}", flush=True)
+    message = None
+    message_id = _voice_support_request_messages.get(key)
+    if message_id:
+        try:
+            message = await channel.fetch_message(message_id)
+        except discord.NotFound:
+            message = None
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[VOICE SUPPORT] Cannot fetch cached request message {message_id}: {type(exc).__name__}: {exc}", flush=True)
+    if message is None:
+        try:
+            async for candidate in channel.history(limit=500):
+                if not candidate.embeds:
+                    continue
+                embed = candidate.embeds[0]
+                if (_support_embed_field(embed, "requester_id") == member_id
+                        and _support_embed_field(embed, "waiting_channel_id") == waiting_id
+                        and not _support_embed_field(embed, "support_channel_id")
+                        and not _support_embed_field(embed, "request_closed")):
+                    message = candidate
+                    break
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[VOICE SUPPORT] Could not search notification channel for expired request: {type(exc).__name__}: {exc}", flush=True)
+            return
+    if message is None:
+        print(f"[VOICE SUPPORT] No pending request message found for member {member_id}, waiting room {waiting_id}, guild {guild.id}.", flush=True)
+        return
+    if await _voice_support_expire_request_message(message, guild.id):
+        _voice_support_request_messages.pop(key, None)
+        print(f"[VOICE SUPPORT] Expired unclaimed request message {message.id} for member {member_id} in guild {guild.id}; claim button disabled.", flush=True)
 
 
 def _support_embed_metadata(embed):
@@ -6727,13 +6749,14 @@ async def voice_support_waiting_room(member, before, after):
         "waiting_channel_id": after.channel.id,
     })
     try:
-        await notification.send(
+        request_message = await notification.send(
             content=role.mention if role else None,
             embed=embed,
             view=ClaimVoiceSupportView(claim_label),
             allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
         )
-        print(f"[VOICE SUPPORT] Request created in guild {member.guild.id}: bot_language={cfg.get('bot_language', 'auto')!r}, resolved_language={server_language(member.guild.id)!r}.", flush=True)
+        _voice_support_request_messages[(member.guild.id, member.id, after.channel.id)] = request_message.id
+        print(f"[VOICE SUPPORT] Request created in guild {member.guild.id}: message={request_message.id}, notification_channel={notification.id}, requester={member.id}, waiting_room={after.channel.id}, bot_language={cfg.get('bot_language', 'auto')!r}, resolved_language={server_language(member.guild.id)!r}.", flush=True)
         voice_client = member.guild.voice_client
         if voice_client is None or not voice_client.is_connected():
             await after.channel.connect()
