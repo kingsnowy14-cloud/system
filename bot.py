@@ -7865,7 +7865,7 @@ async def on_member_join(member: discord.Member):
         if account_age_seconds < _NEW_ACCOUNT_ALERT_AGE_SECONDS:
             alt_action = str(cfg.get("anti_alt_action", "warn")).lower()
             alt_minutes = max(1, min(1440, int(cfg.get("anti_alt_timeout_minutes", 5) or 5)))
-            _, action_note = await _apply_protection_action(
+            alt_success, action_note = await _apply_protection_action(
                 member, alt_action, "IronWolf Anti-Alt: sehr junges Discord-Konto", alt_minutes
             )
             await security_log(
@@ -7875,6 +7875,8 @@ async def on_member_join(member: discord.Member):
                 f"{account_age_seconds / 3600:.1f} Stunden alten Konto beigetreten. Aktion: {action_note}",
                 discord.Color.orange(),
             )
+            if alt_success and alt_action in {"kick", "ban"}:
+                return
     # Run welcome handling first so other optional modules cannot suppress it.
     await send_welcome_for_member(member, cfg)
     # Assign configured AutoRole roles immediately on join (separate lists for humans and bots).
