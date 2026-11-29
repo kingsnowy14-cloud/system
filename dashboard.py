@@ -2059,7 +2059,7 @@ def _translate_dashboard(value, language):
             # Match whole words/phrases only; avoid corrupting German compounds such as
             # "Mitglieder" when translating the standalone label "Mitglied".
             value = re.sub(
-                r"(?<!\\w)" + re.escape(source) + r"(?!\\w)",
+                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
                 lambda _match, replacement=translated: replacement,
                 value,
             )
