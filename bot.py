@@ -6390,9 +6390,11 @@ class ClaimVoiceSupportView(discord.ui.View):
             requester_perms = selected_channel.permissions_for(requester)
             supporter_perms = selected_channel.permissions_for(interaction.user)
             bot_perms = selected_channel.permissions_for(guild.me) if guild.me else None
-            if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak):
+            soundboard_ref = _voice_support_soundboard_reference(_voice_support_audio_source(cfg))
+            soundboard_ok = not soundboard_ref or bool(bot_perms and bot_perms.use_soundboard)
+            if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak) or not soundboard_ok:
                 await interaction.response.send_message(
-                    _voice_support_text(guild.id, "The existing support channel does not allow every participant to connect. Grant View/Connect/Speak permissions to the requester, support team, and IronWolf, or use automatic support rooms.", "Der vorhandene Support-Kanal erlaubt nicht allen Beteiligten den Zugriff. Gib Hilfesuchendem, Support-Team und IronWolf die Rechte Anzeigen/Verbinden/Sprechen oder nutze automatische Support-Räume."),
+                    _voice_support_text(guild.id, "The existing support channel is missing access or soundboard permissions. Grant View/Connect/Speak and, for soundboard links, Use Soundboard to IronWolf, or use automatic support rooms.", "Im vorhandenen Support-Kanal fehlen Zugriffs- oder Soundboard-Rechte. Gib IronWolf Anzeigen/Verbinden/Sprechen und bei Soundboard-Links zusätzlich Soundboard verwenden oder nutze automatisch erstellte Räume."),
                     ephemeral=True,
                 )
                 return
@@ -6414,7 +6416,7 @@ class ClaimVoiceSupportView(discord.ui.View):
                     if role:
                         category_overwrites[role] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True)
                     if guild.me:
-                        category_overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, manage_channels=True, move_members=True)
+                        category_overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, use_soundboard=True, use_external_sounds=True, manage_channels=True, move_members=True)
                     support_category = await guild.create_category(
                         name="🎧・Voice Support",
                         overwrites=category_overwrites,
