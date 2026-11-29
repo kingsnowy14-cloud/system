@@ -76,7 +76,7 @@ _SYSTEM_MODULE_DIR = data_path("created_modules")
 _SYSTEM_MODULES_LOADED = {}
 
 
-async def activate_system_module(module_id, sync=True):
+async def activate_system_module(module_id, sync=True, allow_published=False):
     """Load an approved generated module and register its command in every bot guild."""
     module_id = str(module_id)
     if module_id in _SYSTEM_MODULES_LOADED:
@@ -87,7 +87,7 @@ async def activate_system_module(module_id, sync=True):
     except (OSError, json.JSONDecodeError):
         records = {}
     record = records.get(module_id) if isinstance(records, dict) else None
-    if not isinstance(record, dict) or record.get("status") != "draft":
+    if not isinstance(record, dict) or (record.get("status") != "draft" and not (allow_published and record.get("status") == "published")):
         raise RuntimeError("Das Modul ist kein veröffentlichbarer Entwurf.")
 
     name = str(record.get("name", ""))
@@ -164,15 +164,9 @@ async def load_published_system_modules():
     for module_id, record in records.items():
         if not isinstance(record, dict) or record.get("status") != "published":
             continue
-        # The loader accepts drafts during the publish transaction only.
-        record["status"] = "draft"
         try:
-            original = records[module_id].get("status")
-            records[module_id]["status"] = "draft"
-            await activate_system_module(module_id, sync=False)
-            records[module_id]["status"] = original
+            await activate_system_module(module_id, sync=False, allow_published=True)
         except Exception as exc:
-            records[module_id]["status"] = "published"
             print(f"[SYSTEM MODULE] Could not restore {record.get('name', module_id)}: {type(exc).__name__}: {exc}", flush=True)
 
 
