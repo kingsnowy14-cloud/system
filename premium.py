@@ -211,6 +211,8 @@ def account_plan(user_id):
 
 
 def has_feature(user_id, feature):
+    if feature in FREE_FEATURES:
+        return True
     if feature not in PREMIUM_FEATURES:
         return False
     return feature in PLAN_FEATURES[account_plan(user_id)]
