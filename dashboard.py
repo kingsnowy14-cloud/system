@@ -1274,6 +1274,48 @@ code{{background:#081321!important;border-color:rgba(125,170,215,.22)!important;
 .cursor-controls{{opacity:.85!important}}
 @media(max-width:899px){{main{{margin:20px auto!important;padding:16px 14px 44px!important}}}}
 @media(max-width:560px){{main{{padding:13px 9px 36px!important}}.card{{padding:17px!important}}}}
+/* IronWolf UI polish: clearer hierarchy, calmer glow, and consistent interactions */
+:root{{--radius:16px!important;--panel-hover:#1a2b43!important;}}
+html{{scroll-behavior:smooth!important;}}
+.top-nav{{min-height:68px!important;padding:0 clamp(14px,3vw,34px)!important;}}
+.top-nav .brand-mark{{display:inline-flex!important;align-items:center!important;gap:10px!important;font-weight:900!important;letter-spacing:1.35px!important;}}
+.top-nav a{{transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease!important;}}
+.top-nav a:not(.brand-mark):hover{{transform:translateY(-1px)!important;background:rgba(95,174,220,.1)!important;}}
+.module-nav{{background:linear-gradient(180deg,rgba(13,25,42,.96),rgba(9,17,30,.96))!important;border:1px solid rgba(125,170,215,.2)!important;border-radius:16px!important;box-shadow:0 18px 42px rgba(0,0,0,.2)!important;}}
+.module-nav-link{{border:1px solid transparent!important;border-radius:9px!important;transition:background .18s ease,border-color .18s ease,color .18s ease,padding .18s ease!important;}}
+.module-nav-link:hover,.module-nav-link.active,.module-nav-link[aria-current="page"]{{background:linear-gradient(100deg,rgba(74,164,211,.16),rgba(74,164,211,.045))!important;border-color:rgba(112,200,242,.2)!important;color:#d9f3ff!important;}}
+main{{padding-top:4px!important;}}
+main>h1{{line-height:1.12!important;text-wrap:balance!important;}}
+main>p.muted{{max-width:820px!important;line-height:1.7!important;}}
+.card{{position:relative!important;overflow:hidden!important;transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease!important;}}
+.card:hover{{border-color:rgba(112,200,242,.31)!important;box-shadow:0 18px 46px rgba(0,0,0,.3)!important;}}
+.card h2{{line-height:1.25!important;}}
+.card p,.card li{{line-height:1.65!important;}}
+.iw-hero{{position:relative!important;isolation:isolate!important;overflow:hidden!important;background:radial-gradient(ellipse at 85% 0%,rgba(89,185,232,.16),transparent 38%),linear-gradient(135deg,#142941,#0c1728 72%)!important;border:1px solid rgba(112,200,242,.28)!important;box-shadow:0 22px 58px rgba(0,0,0,.3)!important;}}
+.iw-hero::before{{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(115deg,transparent 35%,rgba(143,216,255,.045) 58%,transparent 78%);}}
+.iw-hero h1{{max-width:780px!important;line-height:1.08!important;letter-spacing:-1.1px!important;}}
+.iw-heading{{gap:18px!important;margin-bottom:20px!important;}}
+.iw-metrics{{gap:14px!important;}}
+.iw-metrics>div,.dashboard-metric{{min-width:0!important;transition:transform .18s ease,border-color .18s ease,background .18s ease!important;}}
+.iw-metrics>div:hover,.dashboard-metric:hover{{transform:translateY(-2px)!important;border-color:rgba(112,200,242,.38)!important;background:linear-gradient(145deg,rgba(24,43,66,.98),rgba(12,22,37,.98))!important;}}
+.iw-metrics strong,.dashboard-metric strong{{font-variant-numeric:tabular-nums!important;letter-spacing:-.7px!important;}}
+.iw-card-grid{{gap:15px!important;}}
+button,.button{{min-height:40px!important;padding:10px 16px!important;letter-spacing:.1px!important;transition:transform .18s ease,filter .18s ease,box-shadow .18s ease!important;}}
+button:active,.button:active{{transform:translateY(0) scale(.985)!important;}}
+button:focus-visible,.button:focus-visible,a:focus-visible{{outline:2px solid #8bdcff!important;outline-offset:3px!important;}}
+label{{display:block!important;line-height:1.5!important;}}
+label small,.muted{{line-height:1.6!important;}}
+input,select,textarea{{min-height:40px!important;}}
+textarea{{line-height:1.55!important;}}
+hr{{border:0!important;border-top:1px solid rgba(125,170,215,.16)!important;margin:24px 0!important;}}
+.notice{{box-shadow:inset 3px 0 0 rgba(112,200,242,.48)!important;}}
+.pill{{display:inline-flex!important;align-items:center!important;gap:6px!important;padding:5px 10px!important;border-radius:999px!important;font-size:10px!important;font-weight:850!important;}}
+table{{border-radius:13px!important;}}
+tbody tr{{transition:background .15s ease!important;}}
+@media(min-width:1200px){{main{{max-width:1320px!important;}}.iw-card-grid{{grid-template-columns:repeat(3,minmax(0,1fr))!important;}}}}
+@media(max-width:899px){{.module-nav{{box-shadow:none!important;}}.module-nav-link{{padding:8px 11px!important;}}.iw-hero{{margin-top:4px!important;}}}}
+@media(max-width:560px){{.top-nav{{gap:6px!important;}}.top-nav a{{max-width:48vw!important;}}.iw-heading{{gap:10px!important;}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}.iw-metrics strong{{font-size:21px!important;}}.card{{border-radius:14px!important;}}button,.button{{min-height:42px!important;}}}}
+@media(prefers-reduced-motion:reduce){{html{{scroll-behavior:auto!important;}}.card,.button,.module-nav-link,.dashboard-metric{{transition:none!important;}}}}
 </style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
