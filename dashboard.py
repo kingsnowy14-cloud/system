@@ -6743,7 +6743,7 @@ def guild_page(guild_id):
         else:
             body += '<section class="card"><h2>🧾 Was wurde zuletzt gemacht?</h2><p class="muted">Hier erscheinen Änderungen, sobald Einstellungen über das Dashboard gespeichert werden.</p><a href="/guild/' + gid + '/audit-log">Änderungsprotokoll öffnen →</a></section>'
     if section == "overview":
-        body += '<section class="iw-section"><div class="iw-heading"><div><span class="iw-kicker">SUPPORT CENTER</span><h2>🆘 Quick Support & AI</h2><p>Open either support module directly from the server dashboard.</p></div></div>' + module_cards([("🆘", "Quick Support", "Configure automatic support pings in tickets", "/quick-support"), ("🤖", "AI Assistant", "Manage AI ticket replies and server knowledge", "/ai")], True) + '</section>'
+        body += '<section class="iw-section"><div class="iw-heading"><div><span class="iw-kicker">SUPPORT CENTER</span><h2>🆘 Quick Support & AI</h2><p>Open either support module directly from the server dashboard.</p></div></div>' + module_cards([("🆘", "Quick Support", "Configure automatic support pings in tickets", "/quick-support"), ("🤖", "AI Assistant", "Configure the public AI assistant and server knowledge", "/ai")], True) + '</section>'
         body += '<section class="iw-section" id="all-modules"><div class="iw-heading"><div><span class="iw-kicker">COMPLETE MODULE DIRECTORY</span><h2>🧩 All Server Modules</h2><p>Discover IronWolf features by category. Open any module to configure it for your server.</p></div></div>'
         for category_title, category_items in categories:
             body += '<section class="iw-category"><h2>' + category_title + '</h2>' + module_cards(category_items) + '</section>'
@@ -9186,7 +9186,6 @@ def guild_ai_knowledge(guild_id):
             for ticket_panel in cfg.get("ticket_panels", {}).values():
                 if isinstance(ticket_panel, dict):
                     ticket_panel["ai_support_enabled"] = False
-            cfg["ai_learning_enabled"] = request.form.get("learning_enabled") == "on"
             cfg["ai_custom_instructions"] = request.form.get("custom_instructions", "").strip()[:2000]
         entries = cfg.setdefault("ai_knowledge", [])
         if not isinstance(entries, list):
@@ -9212,21 +9211,18 @@ def guild_ai_knowledge(guild_id):
         entries = []
     # Only entries explicitly created in the dashboard are displayed here.
     entries = [item for item in entries if isinstance(item, dict) and item.get("source") == "Dashboard"]
-    learning_checked = " checked" if cfg.get("ai_learning_enabled", False) else ""
     custom = html.escape(str(cfg.get("ai_custom_instructions", "")), quote=True)
     body = (
-        '<span class="pill">IRONWOLF · AI CONTROL</span><h1 style="margin-top:12px">🤖 KI-Einstellungen & Serverwissen</h1>'
-        '<p class="muted">Dieses Wissen gilt nur für diesen Discord-Server. Automatisches Lernen ist standardmäßig deaktiviert. Es werden nur Textnachrichten vertrauenswürdiger Staff-Mitglieder gespeichert; du kannst Einträge jederzeit prüfen und löschen.</p>'
+        '<span class="pill">IRONWOLF · AI CONTROL</span><h1 style="margin-top:12px">🤖 KI-Assistent & Serverwissen</h1>'
+        '<p class="muted">Dieses Wissen gilt nur für diesen Discord-Server. Der KI-Assistent antwortet ausschließlich im ausgewählten öffentlichen Textkanal. Ticket-KI ist nicht verfügbar.</p>'
         + ('<p class="muted">AI provider: KI-Anbieter API key detected.</p>' if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else '<div class="notice">AI replies are unavailable until GEMINI_API_KEY is added to the Railway service variables.</div>')
         + ('<div class="notice">Einstellungen gespeichert.</div>' if request.args.get("saved") else '')
-        + '<section class="card"><h2>Automatisches Lernen</h2><form method="post">' + _csrf_field()
+        + '<section class="card"><h2>KI-Assistent</h2><form method="post">' + _csrf_field()
         + ('<label class="check"><input type="checkbox" name="ai_enabled" value="on"' + (' checked' if cfg.get("ai_enabled_global", guild_has_feature(cfg, "ticket")) else '') + '> KI-Assistent für diesen Server aktivieren</label>' if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><label class="check"><input type="checkbox" disabled> KI-Assistent für diesen Server aktivieren</label></div>')
         + '<p class="muted">Der KI-Assistent antwortet ausschließlich im ausgewählten Textkanal. KI in Tickets ist deaktiviert; Bildgenerierung findest du als eigenes Modul unter „AI & Creation“.</p>'
         + '<input type="hidden" name="ai_mode" value="channel">'
         + (('<label for="ai_channel_id">KI-Kanal (für Kanal-Modus)</label><select id="ai_channel_id" name="ai_channel_id"><option value="">— Textkanal auswählen —</option>' + ''.join('<option value="' + str(channel.id) + '"' + (' selected' if str(cfg.get("ai_channel_id") or "") == str(channel.id) else '') + '>#' + html.escape(channel.name) + '</option>' for channel in guild.text_channels) + '</select>') if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><select disabled><option>KI-Kanal</option></select></div>')
         + '<p class="muted">Wähle genau einen Textkanal. Außerhalb dieses Kanals antwortet der KI-Assistent nicht.</p>'
-        + '<label class="check"><input type="checkbox" name="learning_enabled" value="on"' + learning_checked + '> Staff-Nachrichten als Serverwissen speichern</label>'
-        + '<p class="muted">Berücksichtigt Administratoren, Server-Verwalter und die konfigurierte Support-Rolle. Es werden keine Anhänge oder Nachrichten von normalen Mitgliedern übernommen. Maximal 80 Einträge pro Server.</p>'
         + '<label>Zusätzliche KI-Anweisungen</label><textarea name="custom_instructions" maxlength="2000" rows="5">' + custom + '</textarea>'
         + '<button type="submit">KI-Einstellungen speichern</button></form></section>'
         + '<section class="card"><h2>Wissen manuell hinzufügen</h2><form method="post">' + _csrf_field()
