@@ -6135,6 +6135,17 @@ def _voice_support_text(guild_id, english, german):
     return german if server_language(guild_id) == "de" else english
 
 
+def _voice_support_text(guild_id, english, german):
+    """Return one deterministic language variant; never mix both in a server message."""
+    return german if server_language(guild_id) == "de" else english
+
+
+def _voice_support_configured_text(guild_id, value, english, german):
+    if not value or value in {english, german}:
+        return _voice_support_text(guild_id, english, german)
+    return bot_text(guild_id, str(value))
+
+
 def _voice_support_audio_source(cfg):
     from pathlib import Path
     from storage import DATA_DIR
@@ -6568,27 +6579,63 @@ async def voice_support_waiting_room(member, before, after):
     role_id = cfg.get("voice_support_role")
     role = member.guild.get_role(int(role_id)) if role_id else None
     _support_pending.add(key)
+    message_title = _voice_support_configured_text(
+        member.guild.id,
+        cfg.get("voice_support_message_title"),
+        "🎧 Voice Support Request",
+        "🎧 Voice-Support benötigt",
+    )
+    message_text = _voice_support_configured_text(
+        member.guild.id,
+        cfg.get("voice_support_message"),
+        "A member needs help. Click the button below to claim this support request.",
+        "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um diese Support-Anfrage zu übernehmen.",
+    )
+    claim_label = _voice_support_configured_text(
+        member.guild.id,
+        cfg.get("voice_support_claim_label"),
+        "Claim Voice Support",
+        "Voice Support übernehmen",
+    )
     embed = create_embed(
-        title=str(cfg.get("voice_support_message_title") or "🎧 Voice-Support benötigt"),
-        description=str(cfg.get("voice_support_message") or "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."),
+        title=message_title,
+        description=message_text,
         color=discord.Color.from_rgb(79, 156, 255),
         timestamp=datetime.now(timezone.utc),
         guild=member.guild,
     )
-    embed.set_author(name=f"{member.guild.name} · IRONWOLF SUPPORT",
-                     icon_url=member.guild.icon.url if member.guild.icon else discord.Embed.Empty)
+    embed.set_author(
+        name=f"{member.guild.name} · IRONWOLF SUPPORT",
+        icon_url=member.guild.icon.url if member.guild.icon else None,
+    )
     embed.set_thumbnail(url=member.display_avatar.url)
-    embed.add_field(name="🙋 Hilfesuchendes Mitglied", value=f"{member.mention}\n{member.display_name}", inline=True)
-    embed.add_field(name="🔊 Warteraum", value=f"{after.channel.mention}\n{after.channel.name}", inline=True)
-    embed.add_field(name="🟢 Status", value="Wartet auf ein Support-Teammitglied", inline=False)
+    embed.add_field(
+        name=_voice_support_text(member.guild.id, "Requesting member", "Hilfesuchendes Mitglied"),
+        value=f"{member.mention}\n{member.display_name}",
+        inline=True,
+    )
+    embed.add_field(
+        name=_voice_support_text(member.guild.id, "Waiting room", "Warteraum"),
+        value=f"{after.channel.mention}\n{after.channel.name}",
+        inline=True,
+    )
+    embed.add_field(
+        name=_voice_support_text(member.guild.id, "Status", "Status"),
+        value=_voice_support_text(member.guild.id, "Waiting for a support agent", "Wartet auf ein Support-Teammitglied"),
+        inline=False,
+    )
     embed.add_field(name="requester_id", value=str(member.id), inline=False)
     embed.add_field(name="waiting_channel_id", value=str(after.channel.id), inline=False)
-    embed.set_footer(text="IRONWOLF • Voice Support | Anfrage mit dem Button übernehmen")
+    embed.set_footer(text=_voice_support_text(
+        member.guild.id,
+        "IRONWOLF • Voice Support | Click the button to claim this request",
+        "IRONWOLF • Voice Support | Anfrage mit dem Button übernehmen",
+    ))
     try:
         await notification.send(
             content=role.mention if role else None,
             embed=embed,
-            view=ClaimVoiceSupportView(cfg.get("voice_support_claim_label")),
+            view=ClaimVoiceSupportView(claim_label),
             allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
         )
         voice_client = member.guild.voice_client
