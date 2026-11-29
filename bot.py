@@ -6116,7 +6116,7 @@ def _voice_support_text(guild_id, english, german):
 
 
 def _voice_support_configured_text(guild_id, value, english, german):
-    if not value or value in {english, german, "🎧 Voice-Support benötigt", "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."}:
+    if not value or value in {english, german, "🎧 Voice-Support benötigt", "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen.", "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um diese Support-Anfrage zu übernehmen."}:
         return _voice_support_text(guild_id, english, german)
     return bot_text(guild_id, str(value))
 
