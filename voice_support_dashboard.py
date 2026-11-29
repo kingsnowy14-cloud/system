@@ -174,19 +174,21 @@ def register():
         audio_file_path = audio_dir / Path(audio_file).name if audio_file else None
         audio_ready = bool(audio_url_value or (audio_file_path and audio_file_path.is_file()))
         add_check("Audio source", audio_ready, "Uploaded file, media URL, or Discord soundboard link" if audio_ready else "Optional — playback is skipped when no source is configured")
-        add_check("FFmpeg", bool(shutil.which("ffmpeg")), "Required for voice playback")
-        if audio_url_value:
-            from urllib.parse import parse_qs, urlsplit
-            parsed_audio = urlsplit(audio_url_value)
-            is_soundboard = parsed_audio.scheme == "soundboard" or (
-                parsed_audio.hostname in {"cdn.discordapp.com", "media.discordapp.net"}
-                and parsed_audio.path.startswith("/soundboard-sounds/")
-            ) or any(key in parse_qs(parsed_audio.query) for key in ("soundboardSoundId", "soundboard_sound_id", "sound_id"))
-            if is_soundboard and bot_member:
-                sound_perms = (live_waiting[0].permissions_for(bot_member) if live_waiting else bot_member.guild_permissions)
-                add_check("Use Discord Soundboard", bool(sound_perms.speak and sound_perms.use_soundboard), "IronWolf needs Speak and Use Soundboard in the support voice channel")
-                if parse_qs(parsed_audio.query).get("source_guild_id") or parse_qs(parsed_audio.query).get("sourceGuildId"):
-                    add_check("External soundboard sounds", bool(sound_perms.use_external_sounds), "Required when the sound comes from another server")
+        from urllib.parse import parse_qs, urlsplit
+        parsed_audio = urlsplit(audio_url_value) if audio_url_value else None
+        audio_query = parse_qs(parsed_audio.query) if parsed_audio else {}
+        is_soundboard = bool(parsed_audio and (
+            parsed_audio.scheme == "soundboard"
+            or (parsed_audio.hostname in {"cdn.discordapp.com", "media.discordapp.net"} and parsed_audio.path.startswith("/soundboard-sounds/"))
+            or any(key in audio_query for key in ("soundboardSoundId", "soundboard_sound_id", "sound_id"))
+        ))
+        add_check("FFmpeg", is_soundboard or bool(shutil.which("ffmpeg")), "Not required for native Discord soundboard playback" if is_soundboard else "Required for media and file playback")
+        if is_soundboard and bot_member:
+            sound_channel = existing_support if isinstance(existing_support, discord.VoiceChannel) else (live_waiting[0] if live_waiting else None)
+            sound_perms = sound_channel.permissions_for(bot_member) if sound_channel else bot_member.guild_permissions
+            add_check("Use Discord Soundboard", bool(sound_perms.speak and sound_perms.use_soundboard), "IronWolf needs Speak and Use Soundboard in the support voice channel")
+            if audio_query.get("source_guild_id") or audio_query.get("sourceGuildId"):
+                add_check("External soundboard sounds", bool(sound_perms.use_external_sounds), "Required when the sound comes from another server")
         check_rows = "".join(
             '<div class="row"><strong>' + ("✅ " if ok else "⚠️ ") + html.escape(label) +
             '</strong><span class="muted">' + html.escape(detail) + '</span></div>'
