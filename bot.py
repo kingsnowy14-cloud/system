@@ -6739,6 +6739,11 @@ async def voice_support_waiting_room(member, before, after):
     if after.channel.id not in waiting_ids:
         return
     waiting_id = after.channel.id
+    # Audio starts as soon as someone enters the trigger room, even if the
+    # notification channel is unavailable or the request message cannot be sent.
+    voice_client = member.guild.voice_client
+    if not (voice_client and voice_client.is_connected() and voice_client.channel != after.channel):
+        _start_voice_support_audio(member.guild, after.channel, None, cfg)
     if cfg.get("voice_support_mute_waiting_room", False):
         try:
             channel = after.channel
