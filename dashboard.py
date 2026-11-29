@@ -9697,6 +9697,10 @@ def guild_wolfshield(guild_id):
                 abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
             cfg["link_blocked_domains"] = domains
 
+            raid_exempt_roles = list(dict.fromkeys(request.form.getlist("anti_raid_exempt_role_ids")))[:100]
+            if any(value not in valid_roles for value in raid_exempt_roles):
+                abort(400, "Ungültige Rolle in der Anti-Raid-Ausnahmeliste.")
+            cfg["anti_raid_exempt_role_ids"] = raid_exempt_roles
             cfg["anti_raid_enabled"] = request.form.get("anti_raid_enabled") == "on"
             numeric = {
                 "raid_threshold": ("raid_threshold", 3, 30, 8),
@@ -9766,6 +9770,13 @@ def guild_wolfshield(guild_id):
     sorted_roles = [role for role in sorted(guild.roles, key=lambda item: item.position, reverse=True)
                     if not role.is_default() and not role.managed]
     sorted_channels = sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position))
+    selected_raid_exempt_roles = {str(value) for value in cfg.get("anti_raid_exempt_role_ids", [])}
+    raid_exempt_role_options = "".join(
+        '<label class="shield-pick-item" data-search="' + html.escape(role.name.casefold(), quote=True) + '">'
+        '<input type="checkbox" name="anti_raid_exempt_role_ids" value="' + str(role.id) + '"' +
+        (' checked' if str(role.id) in selected_raid_exempt_roles else '') + '><span>' + html.escape(role.name) + '</span></label>'
+        for role in sorted_roles
+    )
     def protection_whitelist_card(module, title, description):
         role_key = "protection_" + module + "_allowed_role_ids"
         channel_key = "protection_" + module + "_allowed_channel_ids"
@@ -9844,9 +9855,13 @@ def guild_wolfshield(guild_id):
         '<label class="card">Custom scam blocklist <small>One domain per line, e.g. fake-login.example. Maximum 100 domains.</small>'
         '<textarea name="link_blocked_domains" rows="5" maxlength="3000">' + blocked_domains_value + '</textarea></label>'
         '<p class="muted">Hinweis: Die Whitelists sind voneinander getrennt. Eine Rolle oder ein Kanal, der für Invites freigegeben ist, ist dadurch nicht automatisch für Scam- oder Webhook-Schutz freigegeben. IronWolf benötigt „Nachrichten verwalten“, um Inhalte zu löschen.</p>'
-        '<hr><h2>🛡️ Anti-Raid</h2>'
+        '<hr><h2>02 · 🛡️ Anti-Raid</h2>'
         '<label class="setting-row"><span><strong>Enable Anti-Raid</strong><small>Detects an unusual number of new members within a time window.</small></span>'
         '<input type="checkbox" name="anti_raid_enabled" value="on"' + checked + '></label>'
+        '<article class="shield-module"><div class="shield-module-head"><div><span class="shield-kicker">ANTI-RAID AUSNAHMEN</span>'
+        '<h3>Vertrauenswürdige Rollen</h3><p>Mitglieder mit diesen Rollen werden nicht in die Join-Welle eingerechnet und während einer Raid-Schutzphase nicht automatisch bestraft.</p></div></div>'
+        '<input class="shield-search" type="search" placeholder="Rolle suchen …" oninput="filterShieldPicker(this)">'
+        '<div class="shield-list">' + raid_exempt_role_options + '</div></article>'
         '<div class="grid">'
         '<label class="card">Join threshold <small>3–30 members</small><input type="number" name="raid_threshold" min="3" max="30" required value="' + str(int(cfg.get("raid_threshold", 8) or 8)) + '"></label>'
         '<label class="card">Detection window (seconds) <small>5–60 seconds</small><input type="number" name="raid_window_seconds" min="5" max="60" required value="' + str(int(cfg.get("raid_window_seconds", 10) or 10)) + '"></label>'
