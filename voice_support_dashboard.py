@@ -129,10 +129,57 @@ def register():
         audio_file = str(cfg.get("voice_support_audio_file") or "")
         audio_status = ("Datei gespeichert: " + html.escape(audio_file)) if audio_file else ("Audiolink gespeichert." if audio_url_value else "Keine Audioquelle gespeichert.")
         saved = '<div class="notice">Einstellungen gespeichert.</div>' if request.args.get("saved") == "1" else ""
+        # Live configuration and permission checks: these are read-only and help admins
+        # identify exactly why a Voice Support workflow may fail before enabling it.
+        import shutil
+        bot_member = guild.me
+        checks = []
+        def add_check(label, ok, detail=""):
+            checks.append((label, bool(ok), detail))
+        live_waiting = [guild.get_channel(int(value)) for value in configured_waiting if str(value).isdigit()]
+        live_waiting = [channel for channel in live_waiting if isinstance(channel, discord.VoiceChannel)]
+        notification_channel = guild.get_channel(int(cfg.get("voice_support_notification_channel") or 0))
+        support_role = guild.get_role(int(cfg.get("voice_support_role") or 0))
+        existing_support = guild.get_channel(int(cfg.get("voice_support_existing_channel") or 0))
+        add_check("Mindestens ein gültiger Warteraum", bool(live_waiting), "Wird beim Beitritt überwacht")
+        add_check("Benachrichtigungskanal", isinstance(notification_channel, discord.TextChannel), "Textkanal muss vorhanden sein")
+        add_check("Support-Team-Rolle", support_role is not None, "Rolle muss noch auf dem Server existieren")
+        if bot_member:
+            base_perms = bot_member.guild_permissions
+            add_check("Mitglieder verschieben", base_perms.move_members, "Serverrecht „Mitglieder verschieben“")
+            if not isinstance(existing_support, discord.VoiceChannel):
+                add_check("Sprachkanäle erstellen", base_perms.manage_channels, "Benötigt bei automatisch erstellten Support-Räumen")
+            if isinstance(notification_channel, discord.TextChannel):
+                notify_perms = notification_channel.permissions_for(bot_member)
+                add_check("Nachrichten senden und Embeds", notify_perms.send_messages and notify_perms.embed_links, "Im ausgewählten Benachrichtigungskanal")
+            if live_waiting:
+                waiting_perms = [channel.permissions_for(bot_member) for channel in live_waiting]
+                add_check("Warteräume sehen", all(perms.view_channel for perms in waiting_perms), "IronWolf benötigt Zugriff auf die ausgewählten Warteräume")
+            if isinstance(existing_support, discord.VoiceChannel):
+                room_perms = existing_support.permissions_for(bot_member)
+                add_check("Vorhandenen Support-Raum nutzen", room_perms.view_channel and room_perms.connect and room_perms.speak, "IronWolf benötigt Anzeigen, Verbinden und Sprechen")
+        else:
+            add_check("Bot-Mitglied geladen", False, "Bot-Mitglied konnte nicht aus Discord geladen werden")
+        audio_file_path = audio_dir / Path(audio_file).name if audio_file else None
+        audio_ready = bool(audio_url_value or (audio_file_path and audio_file_path.is_file()))
+        add_check("Audioquelle", audio_ready, "HTTPS-Link oder gespeicherte Audiodatei" if audio_ready else "Optional – ohne Quelle wird keine Audio-Schleife gestartet")
+        add_check("FFmpeg", bool(shutil.which("ffmpeg")), "Wird für die Sprachwiedergabe benötigt")
+        check_rows = "".join(
+            '<div class="row"><strong>' + ("✅ " if ok else "⚠️ ") + html.escape(label) +
+            '</strong><span class="muted">' + html.escape(detail) + '</span></div>'
+            for label, ok, detail in checks
+        )
+        ready_count = sum(1 for _, ok, _ in checks if ok)
+        diagnostics = (
+            '<section class="card"><span class="pill">LIVE CHECK</span><h2>🩺 Voice-Support-Systemprüfung</h2>'
+            '<p class="muted">' + str(ready_count) + ' von ' + str(len(checks)) + ' Prüfungen erfolgreich. '
+            'Die Prüfung liest nur Konfiguration und Discord-Rechte; sie verschiebt keine Mitglieder und startet keine Test-Audioverbindung.</p>'
+            + check_rows + '</section>'
+        )
         body = (
             '<section class="card"><span class="pill">IRONWOLF VOICE SUPPORT</span><h1>🎧 Sprach-Support</h1>'
             '<p>Warteraum-Beitritt löst die Nachricht aus. Ein Helfer übernimmt den Fall mit dem Button.</p>'
-            + saved + '<form method="post" enctype="multipart/form-data">' + d._csrf_field()
+            + diagnostics + saved + '<form method="post" enctype="multipart/form-data">' + d._csrf_field()
             + '<div class="check"><input type="checkbox" id="enabled" name="enabled"' + checked + '><label for="enabled">Voice Support aktivieren</label></div>'
             + '<label for="waiting_channels_dropdown">Voice-Support-Warteräume (max. ' + str(max_waiting) + ')</label>'
             + '<details id="waiting_channels_dropdown" style="position:relative;margin-bottom:10px;"><summary id="waiting_channels_summary" style="list-style:none;cursor:pointer;padding:12px 14px;border:1px solid #30394b;border-radius:9px;background:#0d1422;color:inherit;">Warteräume auswählen ▾</summary>'
