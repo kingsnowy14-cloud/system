@@ -1979,6 +1979,16 @@ def cleanup_expired_trial_premium(guild_id):
     cfg = guild_config(guild_id)
     if not isinstance(cfg, dict) or not cfg.get("premium_trial_used"):
         return False
+    campaign_expiry = cfg.get("ironwolf_december_2026_premium_expires_at")
+    if cfg.get("ironwolf_december_2026_premium") and campaign_expiry:
+        try:
+            expiry = datetime.fromisoformat(str(campaign_expiry).replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            if expiry > datetime.now(timezone.utc):
+                return False
+        except (TypeError, ValueError):
+            pass
     raw_expiry = cfg.get("premium_trial_expires_at")
     try:
         expiry = datetime.fromisoformat(str(raw_expiry or "").replace("Z", "+00:00"))
