@@ -6839,41 +6839,30 @@ async def on_message(message: discord.Message):
             member = message.author if isinstance(message.author, discord.Member) else None
             if member is not None and member.id != guild.owner_id and not member.guild_permissions.administrator:
                 action = str(cfg.get("honeypot_action", "kick")).lower()
-                if action not in {"ban", "kick", "timeout"}:
+                if action not in {"warn", "ban", "kick", "timeout"}:
                     action = "kick"
                 reason = f"Honeypot-Regelverstoß in #{getattr(message.channel, 'name', 'unbekannt')}"
                 try:
                     await message.add_reaction("🍯")
                 except (discord.Forbidden, discord.HTTPException):
                     pass
-                stats = data.setdefault("honeypot_stats", {}).setdefault(str(guild.id), {"ban": 0, "kick": 0, "timeout": 0})
+                stats = data.setdefault("honeypot_stats", {}).setdefault(str(guild.id), {"ban": 0, "kick": 0, "timeout": 0, "warn": 0})
                 try:
                     await message.delete()
                 except (discord.Forbidden, discord.HTTPException):
                     pass
-                succeeded = False
-                try:
-                    if action == "ban":
-                        await member.ban(reason=reason, delete_message_seconds=0)
-                        stats["ban"] = int(stats.get("ban", 0)) + 1
-                    elif action == "timeout":
-                        minutes = max(1, min(40320, int(cfg.get("honeypot_timeout_minutes", 60))))
-                        await member.timeout(timedelta(minutes=minutes), reason=reason)
-                        stats["timeout"] = int(stats.get("timeout", 0)) + 1
-                    else:
-                        await member.kick(reason=reason)
-                        stats["kick"] = int(stats.get("kick", 0)) + 1
-                    succeeded = True
+                minutes = max(1, min(40320, int(cfg.get("honeypot_timeout_minutes", 60) or 60)))
+                succeeded, action_note = await _apply_protection_action(member, action, reason, minutes)
+                if succeeded:
+                    stats[action] = int(stats.get(action, 0)) + 1
                     save_json(DATA_FILE, data)
-                except (discord.Forbidden, discord.HTTPException, ValueError) as exc:
-                    print(f"[HONEYPOT] Action failed in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
                 try:
                     published_id = cfg.get("honeypot_message_id")
                     published = await message.channel.fetch_message(int(published_id)) if published_id else None
                     if published and published.embeds:
                         counter_embed = published.embeds[0].copy()
-                        current_stats = data.setdefault("honeypot_stats", {}).setdefault(str(guild.id), {"ban": 0, "kick": 0, "timeout": 0})
-                        fields = {"ban": "🍯 Count · Ban", "kick": "👢 Count · Kick", "timeout": "⏳ Count · Timeout"}
+                        current_stats = data.setdefault("honeypot_stats", {}).setdefault(str(guild.id), {"ban": 0, "kick": 0, "timeout": 0, "warn": 0})
+                        fields = {"ban": "🍯 Count · Ban", "kick": "👢 Count · Kick", "timeout": "⏳ Count · Timeout", "warn": "⚠️ Count · Warnings"}
                         for key, field_name in fields.items():
                             index = next((i for i, field in enumerate(counter_embed.fields) if field.name == field_name), None)
                             if index is None:
@@ -6883,21 +6872,22 @@ async def on_message(message: discord.Message):
                         await published.edit(embed=counter_embed)
                 except (discord.Forbidden, discord.HTTPException, ValueError) as exc:
                     print(f"[HONEYPOT] Could not update counter in guild {guild.id}: {exc}", flush=True)
-                try:
-                    action_names = {"ban": "vom Server gebannt", "kick": "vom Server gekickt", "timeout": "mit einem Timeout belegt"}
-                    result_text = action_names[action] if succeeded else "nicht erfolgreich ausgeführt (möglicherweise fehlen dem Bot Rechte)"
-                    await member.send(embed=discord.Embed(
-                        title="🍯 IronWolf honeypot triggered",
-                        description=(
-                            f"Du hast im Honeypot-Kanal **#{getattr(message.channel, 'name', 'unbekannt')}** geschrieben. "
-                            f"Diese Nachricht hat den Sicherheitsschutz ausgelöst.\n\n"
-                            f"**Ergebnis:** Du wurdest {result_text}.\n**Grund:** {reason}"
-                        ),
-                        color=discord.Color.red() if succeeded else discord.Color.orange(),
-                        timestamp=datetime.now(timezone.utc),
-                    ))
-                except (discord.Forbidden, discord.HTTPException):
-                    print(f"[HONEYPOT] Could not DM member {member.id} in guild {guild.id}", flush=True)
+                if action != "warn":
+                    try:
+                        action_names = {"ban": "vom Server gebannt", "kick": "vom Server gekickt", "timeout": "mit einem Timeout belegt"}
+                        result_text = action_names[action] if succeeded else "nicht erfolgreich ausgeführt (möglicherweise fehlen dem Bot Rechte)"
+                        await member.send(embed=discord.Embed(
+                            title="🍯 IronWolf honeypot triggered",
+                            description=(
+                                f"Du hast im Honeypot-Kanal **#{getattr(message.channel, 'name', 'unbekannt')}** geschrieben. "
+                                f"Diese Nachricht hat den Sicherheitsschutz ausgelöst.\n\n"
+                                f"**Ergebnis:** Du wurdest {result_text}.\n**Grund:** {reason}"
+                            ),
+                            color=discord.Color.red() if succeeded else discord.Color.orange(),
+                            timestamp=datetime.now(timezone.utc),
+                        ))
+                    except (discord.Forbidden, discord.HTTPException):
+                        print(f"[HONEYPOT] Could not DM member {member.id} in guild {guild.id}", flush=True)
                 try:
                     log_id = cfg.get("security_log_channel") or cfg.get("log_channel_id")
                     log = guild.get_channel(int(log_id)) if log_id else None
