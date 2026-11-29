@@ -34,7 +34,7 @@ def register():
             if not waiting_raw:
                 legacy = request.form.get("waiting_channel", "0")
                 waiting_raw = [legacy] if legacy != "0" else []
-            max_waiting = 5 if premium_voice else 1
+            max_waiting = 5 if premium_voice else 2
             if len(waiting_raw) > max_waiting:
                 abort(400, f"Your plan allows a maximum of {max_waiting} waiting room(s).")
             try:
@@ -139,7 +139,7 @@ def register():
         if not isinstance(configured_waiting, list) or not configured_waiting:
             configured_waiting = [cfg.get("voice_support_waiting_channel")] if cfg.get("voice_support_waiting_channel") else []
         premium_voice = guild_has_feature(cfg, "voice_support")
-        max_waiting = 5 if premium_voice else 1
+        max_waiting = 5 if premium_voice else 2
         configured_ids = {int(x) for x in configured_waiting if str(x).isdigit()}
         waiting_opts = "".join(
             '<label class="voice-waiting-option" style="display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;">'
@@ -147,7 +147,7 @@ def register():
             + (" checked" if ch.id in configured_ids else "") + ' style="width:auto;margin:0;">'
             + '<span>' + html.escape(ch.name) + '</span></label>' for ch in guild.voice_channels
         )
-        waiting_limit_note = ('<div class="notice">⭐ Premium: up to 5 waiting rooms.</div>' if premium_voice else '<div class="notice">Free plan: 1 waiting room. Premium unlocks up to 5.</div>')
+        waiting_limit_note = ('<div class="notice">⭐ Premium: up to 5 waiting rooms.</div>' if premium_voice else '<div class="notice">Free plan: up to 2 waiting rooms. Premium unlocks up to 5.</div>')
         notification_opts = options(guild.text_channels, cfg.get("voice_support_notification_channel"), "— Select a notification channel —")
         role_opts = options([r for r in guild.roles if not r.is_default() and not r.managed], cfg.get("voice_support_role"), "— Select a support role —")
         category_opts = options(guild.categories, cfg.get("voice_support_category"), "— Automatically create a private support category —")
@@ -349,7 +349,7 @@ def register():
             + waiting_limit_note + '<p id="waiting_channels_help" class="vs-subtitle">Select up to ' + str(max_waiting) + ' waiting room(s).</p>'
             + '<div class="check" style="margin-top:14px;"><input type="checkbox" id="mute_waiting_room" name="mute_waiting_room"' + (' checked' if cfg.get("voice_support_mute_waiting_room", False) else '') + '><label for="mute_waiting_room">Mute members in waiting rooms (only IronWolf can speak)</label></div>'
             + '<p class="vs-subtitle">When enabled, members cannot speak in a monitored waiting room. IronWolf keeps permission to play audio. The bot needs Manage Channels permission.</p>'
-            + '<script>(function(){const m=document.getElementById("waiting_channels_menu"),s=document.getElementById("waiting_channels_summary"),h=document.getElementById("waiting_channels_help"),q=document.getElementById("waiting_channels_search");if(!m||!s)return;const max=Number(m.dataset.maxSelections||1),bs=Array.from(m.querySelectorAll("input[name=waiting_channels]"));function u(){const c=bs.filter(b=>b.checked);s.textContent=(c.length?c.length+" waiting room(s) selected":"Select waiting rooms")+" ▾";h.textContent=c.length+" of "+max+" selected.";}bs.forEach(b=>b.addEventListener("change",()=>{if(bs.filter(x=>x.checked).length>max)b.checked=false;u();}));if(q)q.addEventListener("input",()=>{const term=q.value.trim().toLocaleLowerCase();bs.forEach(b=>{const row=b.closest("label");row.style.display=row.textContent.toLocaleLowerCase().includes(term)?"flex":"none";});});u();})();</script>'
+            + '<script>(function(){const m=document.getElementById("waiting_channels_menu"),s=document.getElementById("waiting_channels_summary"),h=document.getElementById("waiting_channels_help"),q=document.getElementById("waiting_channels_search");if(!m||!s)return;const max=Number(m.dataset.maxSelections||2),bs=Array.from(m.querySelectorAll("input[name=waiting_channels]"));function u(){const c=bs.filter(b=>b.checked);s.textContent=(c.length?c.length+" waiting room(s) selected":"Select waiting rooms")+" ▾";h.textContent=c.length+" of "+max+" selected.";}bs.forEach(b=>b.addEventListener("change",()=>{if(bs.filter(x=>x.checked).length>max)b.checked=false;u();}));if(q)q.addEventListener("input",()=>{const term=q.value.trim().toLocaleLowerCase();bs.forEach(b=>{const row=b.closest("label");row.style.display=row.textContent.toLocaleLowerCase().includes(term)?"flex":"none";});});u();})();</script>'
             + '</section>'
             + '<section class="card vs-panel"><h2>02 · Support routing</h2><p class="vs-subtitle">Choose who receives requests and where private support rooms are created.</p>'
             + '<label for="notification_channel">Notification channel</label><select id="notification_channel" name="notification_channel" required>' + notification_opts + '</select>'
