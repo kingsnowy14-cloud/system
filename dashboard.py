@@ -2536,7 +2536,7 @@ def admin_publish_selected_system_modules():
         website_url = "https://ironwolf-bot.up.railway.app"
         embed = discord.Embed(
             title="🐺 IronWolf · New Module",
-            description=f"**{title}**\\n\\n{summary}",
+            description=f"**{title}**\n\n{summary}",
             url=website_url,
             color=discord.Color.from_rgb(74, 145, 255),
             timestamp=datetime.now(timezone.utc),
