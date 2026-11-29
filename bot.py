@@ -6141,7 +6141,7 @@ def _voice_support_text(guild_id, english, german):
 
 
 def _voice_support_configured_text(guild_id, value, english, german):
-    if not value or value in {english, german}:
+    if not value or value in {english, german, "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."}:
         return _voice_support_text(guild_id, english, german)
     return bot_text(guild_id, str(value))
 
@@ -6304,7 +6304,7 @@ class ClaimVoiceSupportView(discord.ui.View):
         if label:
             self.children[0].label = str(label)[:80]
 
-    @discord.ui.button(label="Voice Support übernehmen", style=discord.ButtonStyle.primary, emoji="🎧", custom_id="ironwolf:voice_support:claim")
+    @discord.ui.button(label="Claim Voice Support", style=discord.ButtonStyle.primary, emoji="🎧", custom_id="ironwolf:voice_support:claim")
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         if guild is None or not isinstance(interaction.user, discord.Member):
@@ -6526,7 +6526,7 @@ class ActiveVoiceSupportView(discord.ui.View):
 async def register_voice_support_views():
     if getattr(bot, "_voice_support_views_registered", False):
         return
-    bot.add_view(ClaimVoiceSupportView())
+    bot.add_view(ClaimVoiceSupportView("Claim Voice Support"))
     bot.add_view(ActiveVoiceSupportView(_voice_support_text(0, "Close Support", "Support beenden")))
     bot._voice_support_views_registered = True
 
