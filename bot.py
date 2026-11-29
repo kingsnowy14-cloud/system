@@ -6503,11 +6503,10 @@ class ClaimVoiceSupportView(discord.ui.View):
             return
         if isinstance(selected_channel, discord.VoiceChannel):
             requester_perms = selected_channel.permissions_for(requester)
-            supporter_perms = selected_channel.permissions_for(interaction.user)
             bot_perms = selected_channel.permissions_for(guild.me) if guild.me else None
             soundboard_ref = _voice_support_soundboard_reference(_voice_support_audio_source(cfg))
             soundboard_ok = not soundboard_ref or bool(bot_perms and bot_perms.use_soundboard)
-            if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak) or not soundboard_ok:
+            if not requester_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak) or not soundboard_ok:
                 await interaction.response.send_message(
                     _voice_support_text(guild.id, "The existing support channel is missing access or soundboard permissions. Grant View/Connect/Speak and, for soundboard links, Use Soundboard to IronWolf, or use automatic support rooms.", "Im vorhandenen Support-Kanal fehlen Zugriffs- oder Soundboard-Rechte. Gib IronWolf Anzeigen/Verbinden/Sprechen und bei Soundboard-Links zusätzlich Soundboard verwenden oder nutze automatisch erstellte Räume."),
                     ephemeral=True,
