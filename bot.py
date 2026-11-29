@@ -6200,13 +6200,13 @@ def _voice_support_resolve_stream(source):
                     page = response.read().decode("utf-8", errors="replace")
                 # MyInstants embeds the playable sound in an audio/source element.
                 candidates = re.findall(
-                    r"""(?:src|href)\\s*=\\s*["']([^"'<>]+\\.(?:mp3|ogg|wav|m4a)(?:\\?[^"'<>]*)?)["']""",
+                    r"""(?:src|href)\s*=\s*["']([^"'<>]+\.(?:mp3|ogg|wav|m4a)(?:\?[^"'<>]*)?)["']""",
                     page,
                     flags=re.IGNORECASE,
                 )
                 if not candidates:
                     candidates = re.findall(
-                        r"""https?://[^"'\\s<>]+/media/sounds/[^"'\\s<>]+\\.(?:mp3|ogg|wav|m4a)(?:\\?[^"'\\s<>]*)?""",
+                        r"""https?://[^"'\s<>]+/media/sounds/[^"'\s<>]+\.(?:mp3|ogg|wav|m4a)(?:\?[^"'\s<>]*)?""",
                         page,
                         flags=re.IGNORECASE,
                     )
@@ -6310,6 +6310,11 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
 
 def _start_voice_support_audio(guild, channel, requester_id, cfg):
     source = _voice_support_audio_source(cfg)
+    if source:
+        parsed_source = urlparse(source)
+        print(f"[VOICE SUPPORT] Audio source configured for guild {guild.id}: {parsed_source.hostname or 'local file'}{parsed_source.path[:120]}", flush=True)
+    else:
+        print(f"[VOICE SUPPORT] No audio source configured for guild {guild.id}; check the saved Voice Support audio URL/file.", flush=True)
     old_task = _voice_support_playback_tasks.get(guild.id)
     if old_task and not old_task.done():
         print(f"[VOICE SUPPORT] Audio session already active in guild {guild.id}; refusing a second connection.", flush=True)
