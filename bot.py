@@ -6049,6 +6049,53 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
 _support_pending = set()
 
 
+async def _voice_support_expire_request_message(message, guild_id):
+    """Mark an unclaimed request as closed after its requester leaves the waiting room."""
+    embed = message.embeds[0].copy() if message.embeds else discord.Embed(title="Voice Support")
+    if _support_embed_field(embed, "support_channel_id"):
+        return False
+    embed.title = _voice_support_text(guild_id, "🎧 Voice Support · Request closed", "🎧 Voice Support · Anfrage geschlossen")
+    embed.description = _voice_support_text(guild_id, "The member left the waiting room before a support agent claimed the request.", "Das Mitglied hat den Warteraum verlassen, bevor ein Support-Teammitglied die Anfrage übernommen hat.")
+    status_name = _voice_support_text(guild_id, "Status", "Status")
+    status_value = _voice_support_text(guild_id, "Member left · Request expired", "Mitglied hat verlassen · Anfrage abgelaufen")
+    status_index = next((index for index, field in enumerate(embed.fields) if field.name == status_name or field.name == "Status"), None)
+    if status_index is None:
+        embed.add_field(name=status_name, value=status_value, inline=False)
+    else:
+        embed.set_field_at(status_index, name=status_name, value=status_value, inline=False)
+    _support_embed_set_metadata(embed, {"request_closed": 1})
+    try:
+        await message.edit(embed=embed, view=ClaimVoiceSupportView(disabled=True))
+        return True
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[VOICE SUPPORT] Could not close expired request message: {type(exc).__name__}: {exc}", flush=True)
+        return False
+
+
+async def _voice_support_close_pending_request(guild, member_id, waiting_id, cfg):
+    active_case = _voice_support_active_requesters.get(guild.id)
+    if active_case and active_case[0] == member_id:
+        return
+    notification_id = cfg.get("voice_support_notification_channel")
+    channel = guild.get_channel(int(notification_id)) if notification_id and str(notification_id).isdigit() else None
+    if not isinstance(channel, discord.TextChannel):
+        return
+    try:
+        async for message in channel.history(limit=100):
+            if not message.embeds:
+                continue
+            embed = message.embeds[0]
+            if (_support_embed_field(embed, "requester_id") == member_id
+                    and _support_embed_field(embed, "waiting_channel_id") == waiting_id
+                    and not _support_embed_field(embed, "support_channel_id")
+                    and not _support_embed_field(embed, "request_closed")):
+                await _voice_support_expire_request_message(message, guild.id)
+                print(f"[VOICE SUPPORT] Expired unclaimed request for member {member_id} in guild {guild.id}; claim button disabled.", flush=True)
+                return
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[VOICE SUPPORT] Could not find pending request to expire: {type(exc).__name__}: {exc}", flush=True)
+
+
 def _support_embed_metadata(embed):
     """Read invisible workflow metadata stored in the embed footer."""
     if embed is None:
@@ -6334,10 +6381,11 @@ def _start_voice_support_audio(guild, channel, requester_id, cfg):
 
 
 class ClaimVoiceSupportView(discord.ui.View):
-    def __init__(self, label=None):
+    def __init__(self, label=None, disabled=False):
         super().__init__(timeout=None)
         if label:
             self.children[0].label = str(label)[:80]
+        self.children[0].disabled = bool(disabled)
 
     @discord.ui.button(label="Claim Voice Support", style=discord.ButtonStyle.primary, emoji="🎧", custom_id="ironwolf:voice_support:claim")
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -6366,11 +6414,9 @@ class ClaimVoiceSupportView(discord.ui.View):
             return
         requester = guild.get_member(requester_id)
         if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != waiting_id:
-            await interaction.response.send_message(_voice_support_text(guild.id, "The member is no longer in the waiting room. This request has expired.", "Das Mitglied ist nicht mehr im Warteraum. Diese Anfrage ist abgelaufen."), ephemeral=True)
-            try:
-                await interaction.message.delete()
-            except discord.HTTPException:
-                pass
+            await _voice_support_expire_request_message(interaction.message, guild.id)
+            _support_pending.discard((guild.id, requester_id))
+            await interaction.response.send_message(_voice_support_text(guild.id, "The member left the waiting room. This request is closed.", "Das Mitglied hat den Warteraum verlassen. Diese Anfrage ist geschlossen."), ephemeral=True)
             return
         if embed and _support_embed_field(embed, "support_channel_id"):
             await interaction.response.send_message(_voice_support_text(guild.id, "This case has already been claimed.", "Dieser Fall wurde bereits übernommen."), ephemeral=True)
