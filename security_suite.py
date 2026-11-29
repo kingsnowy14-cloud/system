@@ -425,26 +425,41 @@ class SecuritySuite(commands.Cog):
         if not urls:
             return
         blocked = set(d.lower().lstrip(".") for d in cfg.get("blocked_domains", []))
-        matched = bool(INVITE_RE.search(message.content))
+        invite_match = bool(INVITE_RE.search(message.content))
+        blocked_match = False
         for raw in urls:
             host = raw.lower().split("://", 1)[-1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip(".")
             host = host.removeprefix("www.")
             if any(host == domain or host.endswith("." + domain) for domain in blocked):
-                matched = True
+                blocked_match = True
                 break
-        if not matched:
+        if not invite_match and not blocked_match:
             return
         try:
             await message.delete()
-            await send_log(message.guild, f"🚫 Link filter: Nachricht von {message.author} ({message.author.id}) in #{message.channel} entfernt. Inhalt wurde nicht in Logs kopiert.")
-            try:
-                await message.author.send(f"Your link in **{message.guild.name}** wurde durch den konfigurierten Link filter entfernt.")
-            except discord.HTTPException:
-                pass
-        except discord.Forbidden:
-            await send_log(message.guild, f"⚠️ Link filter erkannte einen gesperrten Link von {message.author} ({message.author.id}), konnte ihn aber nicht löschen. Dem Bot fehlt Nachrichten verwalten.")
-        except discord.HTTPException:
+        except (discord.Forbidden, discord.HTTPException):
             pass
+        try:
+            # The dashboard stores protection actions in the main per-guild config.
+            from bot import _apply_protection_action, guild_config as main_guild_config
+            main_cfg = main_guild_config(message.guild.id)
+            action_key = "anti_invite_action" if invite_match else "anti_scam_action"
+            timeout_key = "anti_invite_timeout_minutes" if invite_match else "anti_scam_timeout_minutes"
+            action = str(main_cfg.get(action_key, "")).lower()
+            if action not in {"warn", "timeout", "kick", "ban"}:
+                action = "warn"
+            default_minutes = 5
+            minutes = max(1, min(1440, int(main_cfg.get(timeout_key, default_minutes) or default_minutes)))
+            _, action_note = await _apply_protection_action(
+                message.author, action, "IronWolf Anti-Invite" if invite_match else "IronWolf Anti-Scam", minutes
+            )
+        except Exception as exc:
+            action_note = f"Aktion konnte nicht ausgeführt werden ({type(exc).__name__})."
+        await send_log(
+            message.guild,
+            f"🚫 Link filter: Nachricht von {message.author} ({message.author.id}) in #{message.channel} entfernt. "
+            f"Aktion: {action_note}. Inhalt wurde nicht in Logs kopiert."
+        )
 
 
 async def setup(bot):
