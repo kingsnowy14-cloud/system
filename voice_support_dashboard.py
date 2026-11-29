@@ -118,7 +118,7 @@ def register():
         waiting_limit_note = ('<div class="notice">⭐ Premium Voice Support: bis zu 5 Warteräume.</div>' if premium_voice else '<div class="notice">Free: 1 Warteraum. Premium ermöglicht bis zu 5.</div>')
         notification_opts = options(guild.text_channels, cfg.get("voice_support_notification_channel"), "— Textkanal auswählen —")
         role_opts = options([r for r in guild.roles if not r.is_default() and not r.managed], cfg.get("voice_support_role"), "— Support-Rolle auswählen —")
-        category_opts = options(guild.categories, cfg.get("voice_support_category"), "— Warteraum-Kategorie verwenden —")
+        category_opts = options(guild.categories, cfg.get("voice_support_category"), "— Eigene Support-Kategorie automatisch erstellen —")
         existing_channel_opts = options([ch for ch in guild.voice_channels if ch.id not in configured_ids], cfg.get("voice_support_existing_channel"), "— Automatisch erstellen —")
         checked = " checked" if cfg.get("voice_support_enabled", False) else ""
         prefix = html.escape(str(cfg.get("voice_support_prefix") or "Support"), quote=True)
@@ -156,7 +156,7 @@ def register():
                 add_check("Nachrichten senden und Embeds", notify_perms.send_messages and notify_perms.embed_links, "Im ausgewählten Benachrichtigungskanal")
             if live_waiting:
                 waiting_perms = [channel.permissions_for(bot_member) for channel in live_waiting]
-                add_check("Warteräume sehen", all(perms.view_channel for perms in waiting_perms), "IronWolf benötigt Zugriff auf die ausgewählten Warteräume")
+                add_check("Warteraum beitreten und sprechen", all(perms.view_channel and perms.connect and perms.speak for perms in waiting_perms), "IronWolf muss den Warteraum sehen, betreten und dort sprechen dürfen")
             if isinstance(existing_support, discord.VoiceChannel):
                 room_perms = existing_support.permissions_for(bot_member)
                 add_check("Vorhandenen Support-Raum nutzen", room_perms.view_channel and room_perms.connect and room_perms.speak, "IronWolf benötigt Anzeigen, Verbinden und Sprechen")
@@ -191,7 +191,8 @@ def register():
             + '<script>(function(){const m=document.getElementById("waiting_channels_menu"),s=document.getElementById("waiting_channels_summary"),h=document.getElementById("waiting_channels_help");if(!m||!s)return;const max=Number(m.dataset.maxSelections||1),bs=Array.from(m.querySelectorAll("input[name=waiting_channels]"));function u(){const c=bs.filter(b=>b.checked);s.textContent=(c.length?c.map(b=>b.parentElement.querySelector("span").textContent.trim()).join(", "):"Warteräume auswählen")+" ▾";h.textContent=c.length+" von "+max+" ausgewählt.";}bs.forEach(b=>b.addEventListener("change",()=>{if(bs.filter(x=>x.checked).length>max)b.checked=false;u();}));u();})();</script>'
             + '<label for="notification_channel">Benachrichtigungskanal</label><select id="notification_channel" name="notification_channel" required>' + notification_opts + '</select>'
             + '<label for="support_role">Support-Team-Rolle</label><select id="support_role" name="support_role" required>' + role_opts + '</select>'
-            + '<label for="support_category">Kategorie für neue Support-Kanäle (optional)</label><select id="support_category" name="support_category">' + category_opts + '</select>'
+            + '<label for="support_category">Kategorie für neue Support-Kanäle</label><select id="support_category" name="support_category">' + category_opts + '</select>'
+            + '<p>Wähle eine vorhandene Kategorie. Wenn du nichts auswählst, erstellt IronWolf beim ersten Support-Fall automatisch eine eigene private Kategorie und legt den Support-Raum darin an. Eine automatisch erstellte leere Kategorie wird nach Fallabschluss wieder entfernt.</p>'
             + '<label for="existing_support_channel">Vorhandenen Support-Sprachkanal verwenden (optional)</label><select id="existing_support_channel" name="existing_support_channel">' + existing_channel_opts + '</select>'
             + '<label for="support_prefix">Kanalname-Präfix</label><input id="support_prefix" name="support_prefix" maxlength="40" value="' + prefix + '" required>'
             + '<hr><h2>Nachricht und Button</h2>'
