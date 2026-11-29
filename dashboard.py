@@ -2445,58 +2445,139 @@ def admin_system_modules():
             "code": "",
         }
         _system_modules_write(modules)
-    guilds = list(getattr(_bot, "guilds", []) or [])
-    channel_options = []
-    for server in guilds:
-        for channel in getattr(server, "text_channels", []):
-            perms = channel.permissions_for(server.me) if getattr(server, "me", None) else None
-            if perms and perms.send_messages and perms.embed_links:
-                label = f"{server.name} · #{channel.name}"
-                channel_options.append((f"{server.id}:{channel.id}", label))
-    channel_options.sort(key=lambda item: item[1].casefold())
+
+    ordered_modules = sorted(
+        modules.values(),
+        key=lambda item: item.get("created_at", ""),
+        reverse=True,
+    )
+    draft_count = sum(1 for item in ordered_modules if item.get("status") != "published")
+    published_count = sum(1 for item in ordered_modules if item.get("status") == "published")
+    selectable_count = sum(
+        1 for item in ordered_modules
+        if item.get("status") != "published" and not item.get("publish_blocked")
+    )
+
     cards = []
-    for module in sorted(modules.values(), key=lambda item: item.get("created_at", ""), reverse=True):
+    for module in ordered_modules:
         module_id = str(module.get("id", ""))
         safe_id = html.escape(module_id, quote=True)
         status = str(module.get("status", "draft"))
-        published = ""
-        if module.get("message_url"):
-            published = '<p class="muted"><a href="' + html.escape(str(module["message_url"]), quote=True) + '" target="_blank" rel="noopener">Veröffentlichte Discord-Nachricht öffnen →</a></p>'
-        can_publish = status != "published" and not module.get("publish_blocked")
-        cards.append(
-            '<article class="card" style="border:1px solid var(--border);margin:14px 0">'
-            '<div style="display:flex;gap:12px;align-items:flex-start">'
-            + ('<input type="checkbox" name="selected_modules" value="' + safe_id + '" style="width:22px;height:22px;margin-top:8px" aria-label="Modul zur Veröffentlichung auswählen">' if can_publish else '<span style="width:22px;display:inline-block"></span>')
-            + '<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">'
-            '<div><span class="pill">' + ("VERÖFFENTLICHT" if status == "published" else ("GESPERRT · IN ENTWICKLUNG" if module.get("publish_blocked") else "PRIVATER ENTWURF")) + '</span>'
-            '<h2 style="margin:10px 0 4px">' + html.escape(str(module.get("name", "Neues Modul"))) + '</h2>'
-            '<p class="muted" style="margin:0">/' + html.escape(str(module.get("command", ""))) + ' · Erstellt ' + html.escape(str(module.get("created_at", ""))) + '</p></div>'
-            '<span class="muted">' + ("Im Discord veröffentlicht" if status == "published" else "Nur für dich sichtbar") + '</span></div>'
-            '<label for="module-title-' + safe_id + '">Anzeigetitel</label>'
-            '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" value="' + html.escape(str(module.get("title") or module.get("name", "")), quote=True) + '"' + ' required' + '>'
-            '<label for="module-description-' + safe_id + '">Öffentliche Ankündigung</label>'
-            '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="8" maxlength="3500"' + ' required' + ' style="min-height:200px;resize:vertical">' + html.escape(str(module.get("description", ""))) + '</textarea>'
-            + ('<p class="muted">Wird im festgelegten Discord-Ankündigungskanal gesendet.</p>' if can_publish else '<button class="button secondary" type="submit" formaction="/admin/system-modules/' + safe_id + '/edit-announcement">✏️ Discord-Ankündigung bearbeiten</button>')
-            + ('<a class="button secondary" href="/admin/system-modules/' + safe_id + '/download">Privaten Modulcode ansehen</a>' if module.get("code") else '<span class="muted">Implementierung noch nicht freigegeben</span>')
-            + published + '</div></div></article>'
+        blocked = bool(module.get("publish_blocked"))
+        can_publish = status != "published" and not blocked
+        title_value = html.escape(str(module.get("title") or module.get("name", "")), quote=True)
+        description_value = html.escape(str(module.get("description", "")))
+        module_name = html.escape(str(module.get("name", "Neues Modul")))
+        command = html.escape(str(module.get("command", "")))
+        created_at = html.escape(str(module.get("created_at", ""))[:19].replace("T", " "))
+        message_url = html.escape(str(module.get("message_url", "")), quote=True)
+
+        if status == "published":
+            status_label = "VERÖFFENTLICHT"
+            status_class = "published"
+            editor = (
+                '<form class="module-editor" method="post" action="/admin/system-modules/' + safe_id + '/edit-announcement">'
+                + _csrf_field()
+                + '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
+                + '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" maxlength="180" required value="' + title_value + '">'
+                + '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
+                + '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
+                + '<div class="module-actions"><button class="button secondary" type="submit">✏️ Discord-Nachricht aktualisieren</button>'
+                + ('<a class="button secondary" href="' + message_url + '" target="_blank" rel="noopener">Discord-Nachricht öffnen ↗</a>' if message_url else '')
+                + '</div></form>'
+            )
+        elif blocked:
+            status_label = "GESPERRT · IN ENTWICKLUNG"
+            status_class = "blocked"
+            editor = (
+                '<p class="module-muted">Dieses Modul ist noch in Entwicklung und kann erst nach Freigabe veröffentlicht werden.</p>'
+                '<textarea rows="4" disabled>' + description_value + '</textarea>'
+            )
+        else:
+            status_label = "PRIVATER ENTWURF"
+            status_class = "draft"
+            editor = (
+                '<div class="module-select-row"><label><input class="module-select" type="checkbox" name="selected_modules" value="' + safe_id + '" form="publish-selected-form"> Für Veröffentlichung auswählen</label></div>'
+                '<label for="module-title-' + safe_id + '">Ankündigungstitel</label>'
+                '<input id="module-title-' + safe_id + '" name="title_' + safe_id + '" form="publish-selected-form" maxlength="180" required value="' + title_value + '">'
+                '<label for="module-description-' + safe_id + '">Ankündigungstext</label>'
+                '<textarea id="module-description-' + safe_id + '" name="description_' + safe_id + '" form="publish-selected-form" rows="7" maxlength="3500" required>' + description_value + '</textarea>'
+            )
+
+        download = (
+            '<a class="button secondary" href="/admin/system-modules/' + safe_id + '/download">Privaten Modulcode ansehen</a>'
+            if module.get("code") else ''
         )
+        cards.append(
+            '<article class="module-card" data-status="' + status_class + '" data-search="' + html.escape((str(module.get("name", "")) + " " + str(module.get("command", ""))).casefold(), quote=True) + '">'
+            '<div class="module-card-head"><div><span class="module-status ' + status_class + '">' + status_label + '</span>'
+            '<h2>' + module_name + '</h2><p>/' + command + ' <span>· Erstellt ' + created_at + '</span></p></div>'
+            + ('<span class="module-kind">Discord live</span>' if status == "published" else '<span class="module-kind">Nur intern</span>')
+            + '</div><div class="module-card-body">' + editor + download + '</div></article>'
+        )
+
+    published_notice = (
+        '<div class="module-alert success">✓ ' + html.escape(request.args.get("published", "0")) + ' Modul(e) veröffentlicht und in Discord angekündigt.</div>'
+        if request.args.get("published") else ''
+    )
+    edited_notice = (
+        '<div class="module-alert success">✓ Die bestehende Discord-Ankündigung wurde aktualisiert.</div>'
+        if request.args.get("edited") == "1" else ''
+    )
     body = (
-        '<section class="card"><span class="pill">PRIVATE · ADMIN ONLY</span><h1>🧩 Interne Systemmodule</h1>'
-        + ('<div class="notice">✅ ' + html.escape(request.args.get("published", "0")) + ' Modul(e) erfolgreich veröffentlicht und angekündigt.</div>' if request.args.get("published") else '')
-        + ('<div class="notice">✅ Discord-Ankündigung wurde aktualisiert.</div>' if request.args.get("edited") == "1" else '')
-        + '<p>Markiere ein oder mehrere fertige Module. Mit einem Klick werden die ausgewählten Discord-Ankündigungen nacheinander gesendet. Nur bei erfolgreichem Versand wird der jeweilige Status auf „Veröffentlicht“ gesetzt. Python-Code wird dadurch nicht automatisch geladen oder öffentlich gemacht.</p>'
-        '<div class="dashboard-metrics"><div class="dashboard-metric"><strong>' + str(len(modules)) + '</strong><span>Gespeicherte Module</span></div>'
-        '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "draft")) + '</strong><span>Private Entwürfe</span></div>'
-        '<div class="dashboard-metric"><strong>' + str(sum(1 for item in modules.values() if item.get("status") == "published")) + '</strong><span>Veröffentlicht</span></div></div>'
-        + ('<form method="post" action="/admin/system-modules/publish-selected">' + _csrf_field()
-           + '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0">'
-           + '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="select-all-modules" style="width:20px;height:20px"> Alle verfügbaren Entwürfe auswählen</label>'
-           + '<button class="button" type="submit">📣 Ausgewählte Module veröffentlichen &amp; ankündigen</button></div>'
+        '<section class="card module-admin">'
+        '<div class="module-hero"><span class="module-eyebrow">IRONWOLF · ADMIN BEREICH</span>'
+        '<h1>🧩 Systemmodule</h1><p>Entwürfe vorbereiten, mehrere Module gemeinsam veröffentlichen und bestehende Discord-Ankündigungen bearbeiten.</p></div>'
+        + published_notice + edited_notice
+        + '<div class="module-stats">'
+        '<div><strong>' + str(len(ordered_modules)) + '</strong><span>Alle Module</span></div>'
+        '<div><strong>' + str(draft_count) + '</strong><span>Entwürfe</span></div>'
+        '<div><strong>' + str(published_count) + '</strong><span>Veröffentlicht</span></div></div>'
+        '<div class="module-toolbar"><div><label for="module-search">Module suchen</label><input id="module-search" type="search" placeholder="Name oder Befehl eingeben …"></div>'
+        '<div><label for="module-filter">Status</label><select id="module-filter"><option value="all">Alle Module</option><option value="draft">Entwürfe</option><option value="published">Veröffentlicht</option><option value="blocked">In Entwicklung</option></select></div></div>'
+        + ('<form id="publish-selected-form" method="post" action="/admin/system-modules/publish-selected">'
+           + _csrf_field()
+           + '<div class="module-bulkbar"><label><input type="checkbox" id="select-all-modules"> Alle veröffentlichbaren Entwürfe auswählen</label>'
+           + '<span id="selection-count">0 ausgewählt</span>'
+           + '<button class="button" id="publish-selected-button" type="submit" disabled>📣 Auswahl veröffentlichen</button></div>'
+           + '<p class="module-hint" id="selection-hint">Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.</p>'
+           + '</form>'
            + ''.join(cards)
-           + '<button class="button" type="submit">📣 Ausgewählte Module veröffentlichen &amp; ankündigen</button>'
-           + '<script>document.getElementById("select-all-modules")?.addEventListener("change",function(){document.querySelectorAll("input[name=selected_modules]").forEach(function(box){box.checked=this.checked;},this);});</script></form>'
-           if cards else '<div class="notice">Noch keine Module angelegt. Neue Module erscheinen nach dem Erstellen automatisch hier.</div>')
-        + '<p class="muted">Voice Support bleibt gesperrt, solange es als „in Entwicklung“ markiert ist.</p></section>'
+           if cards else '<div class="module-alert">Noch keine Module angelegt.</div>')
+        + '<p class="module-footnote">Wichtig: Veröffentlichen sendet die Ankündigung in Discord und setzt den Status. Der Python-Modulcode wird dadurch nicht automatisch ausgeführt oder öffentlich bereitgestellt.</p>'
+        '<style>'
+        '.module-admin{max-width:1050px;margin:24px auto;padding:clamp(18px,3vw,32px)}'
+        '.module-hero{padding:24px;border:1px solid var(--border);border-radius:18px;background:linear-gradient(130deg,rgba(65,125,190,.18),rgba(70,170,145,.08));margin-bottom:20px}'
+        '.module-eyebrow{font-size:11px;letter-spacing:.16em;font-weight:800;color:var(--accent)}'
+        '.module-hero h1{font-size:clamp(26px,4vw,36px);margin:7px 0}.module-hero p,.module-footnote,.module-hint{color:var(--muted)}'
+        '.module-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}'
+        '.module-stats>div{padding:14px;border:1px solid var(--border);border-radius:13px;background:var(--surface,rgba(127,127,127,.04))}'
+        '.module-stats strong,.module-stats span{display:block}.module-stats strong{font-size:25px}.module-stats span{font-size:12px;color:var(--muted)}'
+        '.module-toolbar{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin:20px 0}.module-toolbar input,.module-toolbar select{width:100%}'
+        '.module-bulkbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface,rgba(127,127,127,.05))}'
+        '.module-bulkbar label,.module-select-row label{display:flex;align-items:center;gap:9px;margin:0}.module-bulkbar input,.module-select-row input{width:19px;height:19px;margin:0}'
+        '.module-bulkbar #selection-count{color:var(--muted);font-size:13px;margin-right:auto}'
+        '.module-bulkbar button:disabled{opacity:.42;cursor:not-allowed;filter:grayscale(1)}'
+        '.module-hint{font-size:12px;margin:8px 2px 18px}.module-card{border:1px solid var(--border);border-radius:16px;padding:18px;margin:14px 0;background:var(--surface,rgba(127,127,127,.035))}'
+        '.module-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.module-card-head h2{margin:9px 0 2px;font-size:20px}.module-card-head p{margin:0;color:var(--muted);font-size:12px}'
+        '.module-status{display:inline-flex;padding:5px 9px;border-radius:99px;font-size:10px;font-weight:800;letter-spacing:.04em;background:rgba(127,127,127,.12)}'
+        '.module-status.published{color:#69d6a5;background:rgba(40,180,120,.12)}.module-status.blocked{color:#f0bb70;background:rgba(220,155,55,.12)}'
+        '.module-kind{font-size:11px;color:var(--muted);white-space:nowrap}.module-card-body{margin-top:16px;max-width:820px}'
+        '.module-card label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px}.module-card input:not([type=checkbox]),.module-card textarea{width:100%;box-sizing:border-box}'
+        '.module-card textarea{min-height:150px;resize:vertical}.module-select-row{padding:10px 12px;border-radius:10px;background:rgba(95,150,210,.08);margin-bottom:12px}'
+        '.module-select-row label{cursor:pointer}.module-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.module-muted{color:var(--muted);font-size:13px}'
+        '.module-alert{padding:13px 15px;border-radius:12px;border:1px solid var(--border);margin:12px 0}.module-alert.success{border-color:rgba(70,190,130,.4);background:rgba(50,160,110,.09)}'
+        '.module-footnote{font-size:12px;margin-top:22px;border-top:1px solid var(--border);padding-top:14px}'
+        '@media(max-width:650px){.module-toolbar{grid-template-columns:1fr}.module-stats{gap:7px}.module-stats>div{padding:10px}.module-stats strong{font-size:21px}.module-bulkbar{align-items:flex-start}.module-bulkbar button{width:100%}.module-card-head{display:block}.module-kind{display:inline-block;margin-top:8px}}'
+        '</style>'
+        '<script>'
+        '(()=>{const boxes=[...document.querySelectorAll(".module-select")];const all=document.getElementById("select-all-modules");const button=document.getElementById("publish-selected-button");const count=document.getElementById("selection-count");const hint=document.getElementById("selection-hint");'
+        'const update=()=>{const n=boxes.filter(x=>x.checked).length;count.textContent=n+" ausgewählt";button.disabled=n===0;hint.textContent=n===0?"Wähle mindestens einen Entwurf aus. Erst dann kannst du die Veröffentlichung starten.":n+" Modul(e) werden nach Bestätigung nacheinander angekündigt.";all.checked=boxes.length>0&&n===boxes.length;all.indeterminate=n>0&&n<boxes.length;};'
+        'boxes.forEach(x=>x.addEventListener("change",update));all?.addEventListener("change",()=>{boxes.forEach(x=>x.checked=all.checked);update();});'
+        'document.getElementById("module-search")?.addEventListener("input",e=>{const q=e.target.value.toLocaleLowerCase();document.querySelectorAll(".module-card").forEach(card=>card.hidden=!card.dataset.search.includes(q));});'
+        'document.getElementById("module-filter")?.addEventListener("change",e=>{const v=e.target.value;document.querySelectorAll(".module-card").forEach(card=>card.hidden=(v!=="all"&&card.dataset.status!==v)||!card.dataset.search.includes(document.getElementById("module-search").value.toLocaleLowerCase()));});'
+        'update();})();'
+        '</script></section>'
     )
     return _render("Interne Systemmodule", body)
 
