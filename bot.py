@@ -6314,14 +6314,14 @@ class ClaimVoiceSupportView(discord.ui.View):
         active_audio_task = _voice_support_playback_tasks.get(guild.id)
         if active_audio_task and not active_audio_task.done():
             await interaction.response.send_message(
-                "In diesem Server läuft bereits eine Voice-Support-Audiositzung. Bitte beende zuerst den aktiven Fall.",
+                _voice_support_text(guild.id, "An audio support session is already active. Close the active case first.", "Auf diesem Server läuft bereits eine Audio-Supportsitzung. Bitte beende zuerst den aktiven Fall."),
                 ephemeral=True,
             )
             return
         role_id = cfg.get("voice_support_role")
         role = guild.get_role(int(role_id)) if role_id else None
         if not (interaction.user.guild_permissions.manage_channels or (role and role in interaction.user.roles)):
-            await interaction.response.send_message("Du brauchst die konfigurierte Support-Rolle.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "You need the configured support role.", "Du benötigst die konfigurierte Support-Rolle."), ephemeral=True)
             return
         embed = interaction.message.embeds[0] if interaction.message.embeds else None
         requester_id = _support_embed_field(embed, "requester_id")
@@ -6331,7 +6331,7 @@ class ClaimVoiceSupportView(discord.ui.View):
             return
         requester = guild.get_member(requester_id)
         if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != waiting_id:
-            await interaction.response.send_message("Das Mitglied ist nicht mehr im Warteraum. Die Anfrage ist abgelaufen.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "The member is no longer in the waiting room. This request has expired.", "Das Mitglied ist nicht mehr im Warteraum. Diese Anfrage ist abgelaufen."), ephemeral=True)
             try:
                 await interaction.message.delete()
             except discord.HTTPException:
@@ -6375,8 +6375,7 @@ class ClaimVoiceSupportView(discord.ui.View):
             bot_perms = selected_channel.permissions_for(guild.me) if guild.me else None
             if not requester_perms.connect or not supporter_perms.connect or not bot_perms or not (bot_perms.view_channel and bot_perms.connect and bot_perms.speak):
                 await interaction.response.send_message(
-                    "Der vorhandene Support-Kanal erlaubt nicht allen Beteiligten den Zugriff. "
-                    "Gib Hilfesuchendem, Support-Team und IronWolf Anzeigen-/Verbinden-/Sprechen-Rechte oder nutze automatische Support-Räume.",
+                    _voice_support_text(guild.id, "The existing support channel does not allow every participant to connect. Grant View/Connect/Speak permissions to the requester, support team, and IronWolf, or use automatic support rooms.", "Der vorhandene Support-Kanal erlaubt nicht allen Beteiligten den Zugriff. Gib Hilfesuchendem, Support-Team und IronWolf die Rechte Anzeigen/Verbinden/Sprechen oder nutze automatische Support-Räume."),
                     ephemeral=True,
                 )
                 return
@@ -6402,21 +6401,21 @@ class ClaimVoiceSupportView(discord.ui.View):
                     support_category = await guild.create_category(
                         name="🎧・Voice Support",
                         overwrites=category_overwrites,
-                        reason=f"Voice-Support-Kategorie für {requester}",
+                        reason=f"Voice Support category for {requester}",
                     )
                     created_category = True
                 support_channel = await guild.create_voice_channel(
                     name=f"{prefix}-{safe_name}"[:100],
                     category=support_category,
                     overwrites=overwrites,
-                    reason=f"Voice-Support übernommen von {interaction.user}",
+                    reason=f"Voice Support claimed by {interaction.user}",
                 )
                 created_channel = True
             previous_voice_id = interaction.user.voice.channel.id if interaction.user.voice and interaction.user.voice.channel else 0
             # Mark the hand-off before moving the requester so the waiting-room listener does not disconnect the bot.
             _voice_support_active_requesters[guild.id] = (requester.id, support_channel.id)
-            await requester.move_to(support_channel, reason="Voice-Support gestartet")
-            await interaction.user.move_to(support_channel, reason="Voice-Support übernommen")
+            await requester.move_to(support_channel, reason="Voice Support started")
+            await interaction.user.move_to(support_channel, reason="Voice Support claimed")
             _start_voice_support_audio(guild, support_channel, requester.id, cfg)
         except (discord.Forbidden, discord.HTTPException) as exc:
             _voice_support_active_requesters.pop(guild.id, None)
@@ -6431,29 +6430,31 @@ class ClaimVoiceSupportView(discord.ui.View):
                 except discord.HTTPException:
                     pass
             await interaction.followup.send(
-                f"Support-Raum konnte nicht erstellt/bezogen werden ({type(exc).__name__}). Prüfe Kanal- und Verschiebe-Rechte.",
+                _voice_support_text(guild.id, f"Could not create or access the support room ({type(exc).__name__}). Check channel and Move Members permissions.", f"Der Support-Raum konnte nicht erstellt oder betreten werden ({type(exc).__name__}). Prüfe Kanal- und Verschiebe-Rechte."),
                 ephemeral=True,
             )
             return
         updated = embed.copy() if embed else discord.Embed(title="🎧 Voice-Support")
-        updated.title = "🎧 Voice-Support · In Bearbeitung"
+        updated.title = _voice_support_text(guild.id, "🎧 Voice Support · In Progress", "🎧 Voice Support · In Bearbeitung")
         updated.add_field(name="support_channel_id", value=str(support_channel.id), inline=False)
         updated.add_field(name="support_channel_created", value="1" if created_channel else "0", inline=False)
         updated.add_field(name="support_category_id", value=str(support_category.id) if support_category else "0", inline=False)
         updated.add_field(name="support_category_created", value="1" if created_category else "0", inline=False)
         updated.add_field(name="supporter_id", value=str(interaction.user.id), inline=False)
         updated.add_field(name="supporter_previous_voice_id", value=str(previous_voice_id), inline=False)
-        updated.add_field(name="Support-Raum", value=support_channel.mention, inline=False)
-        await interaction.message.edit(embed=updated, view=ActiveVoiceSupportView())
-        await interaction.followup.send("✅ Voice-Support wurde gestartet.", ephemeral=True)
+        updated.add_field(name=_voice_support_text(guild.id, "Support room", "Support-Raum"), value=support_channel.mention, inline=False)
+        await interaction.message.edit(embed=updated, view=ActiveVoiceSupportView(_voice_support_text(guild.id, "Close Support", "Support beenden")))
+        await interaction.followup.send(_voice_support_text(guild.id, "✅ Voice Support has started.", "✅ Voice Support wurde gestartet."), ephemeral=True)
         _support_pending.discard((guild.id, requester.id))
 
 
 class ActiveVoiceSupportView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, label=None):
         super().__init__(timeout=None)
+        if label:
+            self.children[0].label = str(label)[:80]
 
-    @discord.ui.button(label="Support beenden", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="ironwolf:voice_support:close")
+    @discord.ui.button(label="Close Support", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="ironwolf:voice_support:close")
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         if guild is None or not isinstance(interaction.user, discord.Member):
@@ -6468,7 +6469,7 @@ class ActiveVoiceSupportView(discord.ui.View):
         previous_id = _support_embed_field(embed, "supporter_previous_voice_id")
         requester_id = _support_embed_field(embed, "requester_id")
         if not (interaction.user.guild_permissions.manage_channels or (role and role in interaction.user.roles) or interaction.user.id == supporter_id):
-            await interaction.response.send_message("Only the assigned support agent or a moderator can close this case.", ephemeral=True)
+            await interaction.response.send_message(_voice_support_text(guild.id, "Only the assigned support agent or a moderator can close this case.", "Nur der zugewiesene Support-Mitarbeiter oder ein Moderator kann diesen Fall schließen."), ephemeral=True)
             return
         support_channel = guild.get_channel(channel_id) if channel_id else None
         active = _voice_support_active_requesters.get(guild.id)
@@ -6513,8 +6514,8 @@ class ActiveVoiceSupportView(discord.ui.View):
                         except (discord.Forbidden, discord.HTTPException):
                             pass
         closed = discord.Embed(
-            title="🔒 Voice-Support beendet",
-            description=f"Der Support-Fall wurde von {interaction.user.mention} beendet.",
+            title=_voice_support_text(guild.id, "🔒 Voice Support Closed", "🔒 Voice Support beendet"),
+            description=_voice_support_text(guild.id, f"This support case was closed by {interaction.user.mention}.", f"Der Support-Fall wurde von {interaction.user.mention} beendet."),
             color=discord.Color.dark_grey(),
             timestamp=datetime.now(timezone.utc),
         )
@@ -6526,7 +6527,7 @@ async def register_voice_support_views():
     if getattr(bot, "_voice_support_views_registered", False):
         return
     bot.add_view(ClaimVoiceSupportView())
-    bot.add_view(ActiveVoiceSupportView())
+    bot.add_view(ActiveVoiceSupportView(_voice_support_text(0, "Close Support", "Support beenden")))
     bot._voice_support_views_registered = True
 
 
