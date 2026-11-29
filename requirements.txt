@@ -1,4 +1,6 @@
 discord.py[voice]>=2.5.0,<3.0.0
+# discord.py 2.7.1 uses the pre-0.2.0 DaveSession transition API.
+davey>=0.1.6,<0.2.0
 Flask>=3.0,<4.0
 requests>=2.31,<3.0
 Pillow>=10.1.0,<13.0.0
