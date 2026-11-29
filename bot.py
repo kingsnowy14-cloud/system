@@ -1940,7 +1940,21 @@ async def send_december_premium_announcement():
     )
 
     message = None
-    if previous.get("message_id"):
+    # Replace the earlier German-only draft with this corrected bilingual post.
+    legacy_message_id = 1576692890145390787
+    try:
+        message = await channel.fetch_message(legacy_message_id)
+    except (ValueError, TypeError, discord.NotFound):
+        message = None
+
+    if message is not None and previous.get("message_id") and int(previous["message_id"]) != legacy_message_id:
+        try:
+            duplicate = await channel.fetch_message(int(previous["message_id"]))
+            await duplicate.delete()
+        except (ValueError, TypeError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+            pass
+
+    if message is None and previous.get("message_id"):
         try:
             message = await channel.fetch_message(int(previous["message_id"]))
         except (ValueError, TypeError, discord.NotFound):
