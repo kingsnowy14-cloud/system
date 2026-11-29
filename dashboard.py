@@ -5628,6 +5628,8 @@ def guild_page(guild_id):
                         "anti_scam_action": "warn",
                         "anti_invite_action": "warn",
                         "anti_link_action": "warn",
+                        "anti_ping_action": "warn",
+                        "anti_alt_action": "warn",
                         "raid_action": "timeout",
                         "anti_nuke_action": "kick",
                     }
@@ -5643,6 +5645,8 @@ def guild_page(guild_id):
                         "anti_scam_timeout_minutes": 5,
                         "anti_invite_timeout_minutes": 5,
                         "anti_link_timeout_minutes": 5,
+                        "anti_ping_timeout_minutes": 5,
+                        "anti_alt_timeout_minutes": 5,
                         "raid_timeout_minutes": 10,
                         "anti_nuke_timeout_minutes": 5,
                     }
@@ -5801,6 +5805,8 @@ def guild_page(guild_id):
                 ("anti_scam_action", "Anti-Scam", "warn"),
                 ("anti_invite_action", "Anti-Invite", "warn"),
                 ("anti_link_action", "Anti-Link / Webhook", "warn"),
+                ("anti_ping_action", "Ping Protection", "warn"),
+                ("anti_alt_action", "Anti-Alt", "warn"),
                 ("raid_action", "Anti-Raid", "timeout"),
                 ("anti_nuke_action", "Anti-Nuke", "kick"),
             ]
@@ -5819,6 +5825,8 @@ def guild_page(guild_id):
                 ("anti_scam_timeout_minutes", "Anti-Scam · Timeout-Dauer (Minuten)", 5),
                 ("anti_invite_timeout_minutes", "Anti-Invite · Timeout-Dauer (Minuten)", 5),
                 ("anti_link_timeout_minutes", "Anti-Link · Timeout-Dauer (Minuten)", 5),
+                ("anti_ping_timeout_minutes", "Ping Protection · Timeout-Dauer (Minuten)", 5),
+                ("anti_alt_timeout_minutes", "Anti-Alt · Timeout-Dauer (Minuten)", 5),
                 ("raid_timeout_minutes", "Anti-Raid · Timeout-Dauer (Minuten)", 10),
                 ("anti_nuke_timeout_minutes", "Anti-Nuke · Timeout-Dauer (Minuten)", 5),
             ]
@@ -6175,7 +6183,7 @@ def guild_honeypot(guild_id):
         valid_channels = {str(ch.id): ch for ch in guild.text_channels}
         if channel_raw not in valid_channels:
             abort(400, "Bitte wähle einen gültigen Honeypot-Textkanal.")
-        if action not in {"ban", "kick", "timeout"}:
+        if action not in {"warn", "ban", "kick", "timeout"}:
             abort(400, "Ungültige Schutzaktion.")
         if not message or len(message) > 1900:
             abort(400, "Die Honeypot-Nachricht muss zwischen 1 und 1900 Zeichen lang sein.")
@@ -6202,6 +6210,7 @@ def guild_honeypot(guild_id):
                 embed.add_field(name="🍯 Zähler · Ban", value=str(stats.get("ban", 0)), inline=True)
                 embed.add_field(name="👢 Zähler · Kick", value=str(stats.get("kick", 0)), inline=True)
                 embed.add_field(name="⏳ Zähler · Timeout", value=str(stats.get("timeout", 0)), inline=True)
+                embed.add_field(name="⚠️ Zähler · Warnungen", value=str(stats.get("warn", 0)), inline=True)
                 embed.set_footer(text="Sicherheits-System · IronWolf")
                 posted = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
                 cfg["honeypot_message_id"] = posted.id
@@ -6220,7 +6229,7 @@ def guild_honeypot(guild_id):
         for cid, name in channels
     )
     action = str(cfg.get("honeypot_action", "kick")).lower()
-    action_options = ''.join('<option value="' + value + '"' + (' selected' if action == value else '') + '>' + label + '</option>' for value, label in [("kick", "Kick"), ("ban", "Ban"), ("timeout", "Timeout")])
+    action_options = ''.join('<option value="' + value + '"' + (' selected' if action == value else '') + '>' + label + '</option>' for value, label in [("warn", "Warnung"), ("kick", "Kick"), ("ban", "Ban"), ("timeout", "Timeout")])
     enabled = " checked" if cfg.get("honeypot_enabled", False) else ""
     message = html.escape(str(cfg.get("honeypot_message") or "🍯 **Honeypot aktiv**\nDieser Kanal dient der Sicherheitsüberwachung. Bitte hier nicht schreiben."))
     success = {"1": "Einstellungen gespeichert.", "published": "Honeypot-Nachricht veröffentlicht."}.get(request.args.get("saved", ""), "")
