@@ -9101,6 +9101,25 @@ def guild_applications(guild_id):
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
             abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
+        action = request.form.get("action", "").strip()
+        if action == "update_application_button":
+            panel_id = request.form.get("panel_id", "").strip()
+            button_label = request.form.get("button_label", "").strip()
+            if not panel_id.isdigit() or not button_label or len(button_label) > 80:
+                abort(400, "Bitte gib einen Button-Namen mit 1 bis 80 Zeichen ein.")
+            cog = _bot.get_cog("Applications") if _bot else None
+            if cog is None or not hasattr(cog, "dashboard_update_button_label"):
+                abort(503, "Das Bewerbungssystem ist gerade nicht verfügbar.")
+            future = asyncio.run_coroutine_threadsafe(
+                cog.dashboard_update_button_label(guild.id, panel_id, button_label), _bot.loop
+            )
+            try:
+                future.result(timeout=30)
+            except Exception as exc:
+                return _render("Button konnte nicht aktualisiert werden",
+                    '<section class="card"><h2>Button konnte nicht aktualisiert werden</h2><p>'
+                    + html.escape(str(exc)[:400]) + '</p><a class="button secondary" href="/guild/' + gid + '/applications">Zurück</a></section>', 400)
+            return redirect(url_for("guild_applications", guild_id=gid, saved_button="1"))
         server_cfg = _guild_config(guild.id)
         ai_estimate_enabled = request.form.get("application_ai_estimate_enabled") == "on"
         ai_estimate_premium = guild_has_feature(server_cfg, "application_ai_estimate")
@@ -9241,6 +9260,14 @@ def guild_applications(guild_id):
         body += '<div class="notice">✅ Bewerbungs-Panel wurde veröffentlicht und die Einstellungen gespeichert.</div>'
     body += '<section class="card"><h2>🤖 KI-gestützte Bewerbungsanalyse</h2><p class="muted">Schätzt bei neuen Bewerbungen, wie stark der Schreibstil Merkmale aufweist, die manchmal mit KI-Unterstützung verbunden sind. Es ist kein zuverlässiger KI-Detektor.</p>' + ('<label class="check"><input type="checkbox" form="application-create-form" name="application_ai_estimate_enabled" value="on"' + (' checked' if ai_estimate_checked else '') + '> KI-Schätzung aktivieren (Premium)</label>' if ai_estimate_premium else '<div class="notice">🔒 Premium-Funktion · Mit Premium kannst du die KI-gestützte Bewerbungsanalyse hier aktivieren.</div>') + '<p class="muted">⚠️ Die Schätzung kann falsch sein und beweist nicht, ob KI verwendet wurde. Sie darf niemals allein über Annahme oder Ablehnung entscheiden.</p></section>'
     body += '<form id="application-create-form" method="post">' + _csrf_field() + ('<fieldset disabled style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion · Free-Plan-Limit erreicht</strong>' if not premium_enabled and panel_count >= 1 else '') + '<div class="grid"><section class="card"><h2>Panel gestalten</h2><label for="panel_name">Interner Panel-Name</label><input id="panel_name" name="panel_name" maxlength="80" required value="Bewerbung"><label for="panel_title">Titel</label><input id="panel_title" name="panel_title" maxlength="256" required value="' + html.escape(str(settings.get("panel_title") or "🐺 IronWolf – Bewerbungen"), quote=True) + '"><label for="button_label">Button-Name</label><input id="button_label" name="button_label" maxlength="80" required value="Bewerben"><label for="panel_description">Description</label><textarea id="panel_description" name="panel_description" rows="5" maxlength="4000">' + html.escape(str(settings.get("panel_description") or "Du möchtest dich bewerben? Klicke auf den Button. Die Fragen werden dir in mehreren Schritten angezeigt.")) + '</textarea><label for="questions">Bewerbungsfragen (eine pro Zeile · Free: max. 10 · Premium: unbegrenzt)</label><textarea id="questions" name="questions" rows="8" required>' + html.escape("\n".join(str(q) for q in questions)) + '</textarea></section><section class="card"><h2>Discord-Kanäle</h2><label for="panel_channel_id">Öffentlicher Panel-Kanal</label><select id="panel_channel_id" name="panel_channel_id" required>' + channel_options("panel_channel_id") + '</select><label for="review_channel_id">Privater Bewerbungs-Prüfkanal</label><select id="review_channel_id" name="review_channel_id" required>' + channel_options("review_channel_id") + '</select><label for="log_channel_id">Protokoll-Kanal</label><select id="log_channel_id" name="log_channel_id" required>' + channel_options("log_channel_id") + '</select><label for="review_role_id">Rolle, die Bewerbungen bearbeiten darf (optional)</label><select id="review_role_id" name="review_role_id">' + role_options("review_role_id") + '</select><label for="ping_role_id">Rolle bei neuen Bewerbungen anpingen (optional)</label><select id="ping_role_id" name="ping_role_id">' + role_options("ping_role_id") + '</select><p class="muted">Mit Administrator- oder Server-verwalten-Rechten kann man Bewerbungen ebenfalls bearbeiten.</p></section></div><button type="submit">💾 Speichern und Bewerbungs-Panel veröffentlichen</button> <a class="button secondary" href="/guild/' + gid + '">Zur Serverübersicht</a>' + ('</fieldset>' if not premium_enabled and panel_count >= 1 else '') + '</form>'
+    if request.args.get("saved_button") == "1":
+        body += '<div class="notice">✅ Button-Name wurde gespeichert und direkt auf Discord aktualisiert.</div>'
+    if panels:
+        body += '<section class="card"><h2>🖊️ Namen veröffentlichter Bewerbungs-Buttons ändern</h2><p class="muted">Ändere den Text direkt auf dem bereits veröffentlichten Discord-Panel – du musst kein neues Panel erstellen.</p>'
+        for panel_key, panel in panels.items():
+            current_label = str(panel.get("button_label") or "Start application")
+            body += '<form method="post" style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px">' + _csrf_field() + '<input type="hidden" name="action" value="update_application_button"><input type="hidden" name="panel_id" value="' + html.escape(str(panel_key), quote=True) + '"><strong>' + html.escape(str(panel.get("panel_name") or "Bewerbung")) + '</strong><label for="application-button-' + html.escape(str(panel_key), quote=True) + '">Button-Name</label><input id="application-button-' + html.escape(str(panel_key), quote=True) + '" name="button_label" maxlength="80" required value="' + html.escape(current_label, quote=True) + '"><button type="submit">💾 Button-Namen speichern</button></form>'
+        body += '</section>'
     return _render(guild.name + " · Bewerbungen", body)
 
 
