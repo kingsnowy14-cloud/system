@@ -6114,9 +6114,54 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
 _support_pending = set()
 
 
+def _support_embed_metadata(embed):
+    """Read invisible workflow metadata stored in the embed footer."""
+    if embed is None:
+        return {}
+    footer = str(getattr(getattr(embed, "footer", None), "text", "") or "")
+    marker = "\u2063"
+    if marker not in footer:
+        return {}
+    encoded = footer.split(marker, 1)[1]
+    bits = []
+    for char in encoded:
+        if char == "\u200b":
+            bits.append("0")
+        elif char == "\u200c":
+            bits.append("1")
+        else:
+            return {}
+    if not bits or len(bits) % 8:
+        return {}
+    try:
+        raw = bytes(int("".join(bits[index:index + 8]), 2) for index in range(0, len(bits), 8))
+        value = json.loads(raw.decode("utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+
+
+def _support_embed_set_metadata(embed, values):
+    """Persist IDs and state without exposing internal fields in Discord."""
+    metadata = _support_embed_metadata(embed)
+    metadata.update(values or {})
+    raw = json.dumps(metadata, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    encoded = "".join("\u200c" if (byte >> shift) & 1 else "\u200b" for byte in raw for shift in range(7, -1, -1))
+    footer = str(getattr(getattr(embed, "footer", None), "text", "") or "IRONWOLF • Voice Support")
+    footer = footer.split("\u2063", 1)[0]
+    embed.set_footer(text=footer + "\u2063" + encoded)
+
+
 def _support_embed_field(embed, name):
     if embed is None:
         return None
+    metadata = _support_embed_metadata(embed)
+    if name in metadata:
+        try:
+            return int(metadata[name])
+        except (TypeError, ValueError):
+            return None
+    # Backwards compatibility for support requests created before hidden metadata.
     for field in embed.fields:
         if field.name == name:
             try:
@@ -6455,13 +6500,21 @@ class ClaimVoiceSupportView(discord.ui.View):
             return
         updated = embed.copy() if embed else discord.Embed(title="🎧 Voice-Support")
         updated.title = _voice_support_text(guild.id, "🎧 Voice Support · In Progress", "🎧 Voice Support · In Bearbeitung")
-        updated.add_field(name="support_channel_id", value=str(support_channel.id), inline=False)
-        updated.add_field(name="support_channel_created", value="1" if created_channel else "0", inline=False)
-        updated.add_field(name="support_category_id", value=str(support_category.id) if support_category else "0", inline=False)
-        updated.add_field(name="support_category_created", value="1" if created_category else "0", inline=False)
-        updated.add_field(name="supporter_id", value=str(interaction.user.id), inline=False)
-        updated.add_field(name="supporter_previous_voice_id", value=str(previous_voice_id), inline=False)
-        updated.add_field(name=_voice_support_text(guild.id, "Support room", "Support-Raum"), value=support_channel.mention, inline=False)
+        updated.description = _voice_support_text(guild.id, "A support agent has taken this request.", "Diese Anfrage wurde von einem Support-Teammitglied übernommen.")
+        updated.clear_fields()
+        updated.add_field(name=_voice_support_text(guild.id, "Member", "Mitglied"), value=requester.mention, inline=True)
+        updated.add_field(name=_voice_support_text(guild.id, "Support agent", "Support-Team"), value=interaction.user.mention, inline=True)
+        updated.add_field(name=_voice_support_text(guild.id, "Support room", "Support-Raum"), value=support_channel.mention, inline=True)
+        _support_embed_set_metadata(updated, {
+            "requester_id": requester.id,
+            "waiting_channel_id": waiting_id,
+            "support_channel_id": support_channel.id,
+            "support_channel_created": 1 if created_channel else 0,
+            "support_category_id": support_category.id if support_category else 0,
+            "support_category_created": 1 if created_category else 0,
+            "supporter_id": interaction.user.id,
+            "supporter_previous_voice_id": previous_voice_id,
+        })
         await interaction.message.edit(embed=updated, view=ActiveVoiceSupportView(_voice_support_text(guild.id, "Close Support", "Support beenden")))
         await interaction.followup.send(_voice_support_text(guild.id, "✅ Voice Support has started.", "✅ Voice Support wurde gestartet."), ephemeral=True)
         _support_pending.discard((guild.id, requester.id))
@@ -6644,13 +6697,15 @@ async def voice_support_waiting_room(member, before, after):
         value=_voice_support_text(member.guild.id, "Waiting for a support agent", "Wartet auf ein Support-Teammitglied"),
         inline=False,
     )
-    embed.add_field(name="requester_id", value=str(member.id), inline=False)
-    embed.add_field(name="waiting_channel_id", value=str(after.channel.id), inline=False)
     embed.set_footer(text=_voice_support_text(
         member.guild.id,
         "IRONWOLF • Voice Support | Click the button to claim this request",
         "IRONWOLF • Voice Support | Anfrage mit dem Button übernehmen",
     ))
+    _support_embed_set_metadata(embed, {
+        "requester_id": member.id,
+        "waiting_channel_id": after.channel.id,
+    })
     try:
         await notification.send(
             content=role.mention if role else None,
