@@ -848,6 +848,18 @@ def _page(title, body):
             )
         except Exception:
             custom_theme_css = ""
+    home_motion_class = "iw-home-page" if request.path == "/" else ""
+    home_motion_css = """
+/* IRONWOLF // START PAGE LIVING BACKGROUND */
+body.iw-home-page{{isolation:isolate!important;}}
+body.iw-home-page::after{{content:"";position:fixed;inset:-22%;z-index:0;pointer-events:none;opacity:.82;background:radial-gradient(ellipse at 18% 28%,rgba(0,194,255,.2),transparent 25%),radial-gradient(ellipse at 78% 24%,rgba(72,91,255,.19),transparent 27%),radial-gradient(ellipse at 62% 78%,rgba(0,238,190,.11),transparent 24%),radial-gradient(ellipse at 28% 82%,rgba(25,112,255,.13),transparent 26%);background-size:140% 140%;animation:iwHomeAurora 24s ease-in-out infinite alternate;filter:blur(16px);}}
+body.iw-home-page::before{{opacity:.55!important;animation:iwHomePulse 12s ease-in-out infinite alternate!important;}}
+body.iw-home-page main{{position:relative;z-index:1;}}
+body.iw-home-page .hero{{border-color:rgba(70,220,255,.38)!important;box-shadow:0 24px 80px rgba(0,0,0,.32),0 0 42px rgba(0,170,255,.09)!important;}}
+@keyframes iwHomeAurora{{0%{{transform:translate3d(-3%, -2%, 0) rotate(-4deg) scale(1);background-position:0% 40%;}}50%{{transform:translate3d(2%, 2%, 0) rotate(3deg) scale(1.06);background-position:65% 55%;}}100%{{transform:translate3d(4%, -1%, 0) rotate(7deg) scale(1.1);background-position:100% 35%;}}}}
+@keyframes iwHomePulse{{0%{{opacity:.25;transform:scale(.98);}}100%{{opacity:.75;transform:scale(1.08);}}}}
+@media(prefers-reduced-motion:reduce){{body.iw-home-page::before,body.iw-home-page::after{{animation:none!important;}}}}
+""" if request.path == "/" else ""
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
     nav = (
         '<a class="skip-link" href="#main-content">Skip to content</a><nav class="top-nav" aria-label="Main navigation"><a href="/" class="brand-mark">🐺 IRONWOLF <span class="muted">/ TEAM MANAGEMENT</span></a>'
@@ -1466,7 +1478,7 @@ main{{position:relative!important;z-index:1!important;}}
 .module-nav-list{{min-height:0!important;}}
 .module-nav{{scroll-padding-block:16px!important;}}
 
-</style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
+{home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
  const picker=document.getElementById('iw-cursor-choice');if(!picker)return;
