@@ -131,17 +131,10 @@ def install_discord_localization(bot, translate, language):
             if args and isinstance(args[0], str):
                 args[0] = await asyncio.to_thread(translate, target_guild_id, args[0])
             kwargs = await _localize_kwargs(kwargs, target_guild_id, translate)
-            # Add the originating server to every guild message. Discord has
-            # no footer field for plain text, so use a final attribution line;
-            # embeds receive a real embed footer while preserving existing text.
+            # Keep attribution in embed footers only. Plain message content
+            # (including role pings) must remain exactly as configured.
             footer_text = await _server_footer(bot, target_guild_id, translate)
             if footer_text:
-                if args and isinstance(args[0], str) and args[0] and footer_text not in args[0]:
-                    suffix = f"\n\n— {footer_text}"
-                    args[0] = args[0][:max(0, 2000 - len(suffix))] + suffix
-                elif isinstance(kwargs.get("content"), str) and kwargs["content"] and footer_text not in kwargs["content"]:
-                    suffix = f"\n\n— {footer_text}"
-                    kwargs["content"] = kwargs["content"][:max(0, 2000 - len(suffix))] + suffix
                 if kwargs.get("embed") is not None:
                     kwargs["embed"] = _add_embed_server_footer(kwargs["embed"], footer_text)
                 if kwargs.get("embeds") is not None:
