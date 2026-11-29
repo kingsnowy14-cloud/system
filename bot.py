@@ -16,7 +16,7 @@ from functools import lru_cache
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urljoin
 import urllib.request
 import urllib.error
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -6188,7 +6188,33 @@ def _voice_support_resolve_stream(source):
         headers = selected.get("http_headers") or info.get("http_headers") or {}
         return stream_url, headers
     except Exception as exc:
-        path = urlparse(source).path.lower()
+        parsed = urlparse(source)
+        path = parsed.path.lower()
+        if parsed.hostname and parsed.hostname.lower().endswith("myinstants.com"):
+            try:
+                request = urllib.request.Request(
+                    source,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; IronWolfBot/1.0)"},
+                )
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    page = response.read().decode("utf-8", errors="replace")
+                # MyInstants embeds the playable sound in an audio/source element.
+                candidates = re.findall(
+                    r"""(?:src|href)\\s*=\\s*["']([^"'<>]+\\.(?:mp3|ogg|wav|m4a)(?:\\?[^"'<>]*)?)["']""",
+                    page,
+                    flags=re.IGNORECASE,
+                )
+                if not candidates:
+                    candidates = re.findall(
+                        r"""https?://[^"'\\s<>]+/media/sounds/[^"'\\s<>]+\\.(?:mp3|ogg|wav|m4a)(?:\\?[^"'\\s<>]*)?""",
+                        page,
+                        flags=re.IGNORECASE,
+                    )
+                if candidates:
+                    return urljoin(source, html.unescape(candidates[0])), {}
+                raise RuntimeError("MyInstants page did not expose a playable audio file.")
+            except Exception as page_exc:
+                raise RuntimeError(f"Could not extract MyInstants audio ({type(page_exc).__name__}: {page_exc})") from page_exc
         if path.endswith((".mp3", ".wav", ".ogg", ".oga", ".m4a", ".flac", ".aac", ".opus", ".webm", ".mp4")):
             return source, {}
         raise RuntimeError(f"Could not resolve audio link ({type(exc).__name__}: {exc})") from exc
@@ -11510,7 +11536,7 @@ async def ironwolf_presence_rotation():
         lambda: f"Dashboard: https://ironwolf-bot.up.railway.app/",
     )
     index = 0
-    notice_until = time.monotonic() + 180 if _PRESENCE_CHANGE_NOTICE else 0
+    notice_until = time.monotonic() + 30 if _PRESENCE_CHANGE_NOTICE else 0
     while not bot.is_closed():
         try:
             if notice_until and time.monotonic() < notice_until:
