@@ -2528,22 +2528,22 @@ def admin_publish_system_module(module_id):
     if not perms or not (perms.send_messages and perms.embed_links):
         abort(403, "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ in diesem Kanal.")
     module_name = str(module.get("name", "IronWolf module")).replace("_", " ").strip()
-    # Compact human-readable summary based on the admin-approved module description.
+    # English, user-facing overview: explain the module, not its slash command.
     summary = " ".join(description.split())
-    if len(summary) > 260:
-        summary = summary[:257].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+    if len(summary) > 700:
+        summary = summary[:697].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+    website_url = "https://ironwolf-bot.up.railway.app"
     embed = discord.Embed(
-        title="🐺 IronWolf · Neues Modul",
-        description=f"**{title}**\n{summary}",
+        title="🐺 IronWolf · New Module",
+        description=f"**{title}**\n\n{summary}",
+        url=website_url,
         color=discord.Color.from_rgb(74, 145, 255),
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=guild.icon.url if guild.icon else None)
-    embed.add_field(name="Modul", value=module_name[:256], inline=True)
-    command_name = str(module.get("command", "")).strip()
-    if command_name:
-        embed.add_field(name="Befehl", value="/" + command_name[:100], inline=True)
-    embed.set_footer(text="Neue Funktion · Kurzüberblick")
+    embed.add_field(name="Module", value=module_name[:256], inline=False)
+    embed.add_field(name="Explore IronWolf", value=f"[Visit the IronWolf website]({website_url})", inline=False)
+    embed.set_footer(text="New feature · Module overview")
     future = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), _bot.loop)
     try:
         message = future.result(timeout=25)
