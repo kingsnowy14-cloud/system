@@ -6214,11 +6214,12 @@ class HoneypotStatsView(discord.ui.View):
         if interaction.guild_id != self.guild_id:
             await interaction.response.send_message("These statistics belong to another server.", ephemeral=True)
             return
-        stats = data.setdefault("honeypot_stats", {}).setdefault(str(self.guild_id), {"ban": 0, "kick": 0, "timeout": 0})
+        stats = data.setdefault("honeypot_stats", {}).setdefault(str(self.guild_id), {"ban": 0, "kick": 0, "timeout": 0, "warn": 0})
         embed = discord.Embed(title="🍯 IronWolf Honeypot-Statistik", color=discord.Color.orange())
         embed.add_field(name="Gebannt", value=str(stats.get("ban", 0)), inline=True)
         embed.add_field(name="Gekickt", value=str(stats.get("kick", 0)), inline=True)
         embed.add_field(name="Timeouts", value=str(stats.get("timeout", 0)), inline=True)
+        embed.add_field(name="Warnungen", value=str(stats.get("warn", 0)), inline=True)
         await interaction.response.edit_message(embed=embed, view=self)
 
 
@@ -6226,7 +6227,7 @@ class HoneypotStatsView(discord.ui.View):
 @app_commands.guild_only()
 @app_commands.checks.has_permissions(manage_guild=True)
 async def honeypot_stats(interaction: discord.Interaction):
-    stats = data.setdefault("honeypot_stats", {}).setdefault(str(interaction.guild_id), {"ban": 0, "kick": 0, "timeout": 0})
+    stats = data.setdefault("honeypot_stats", {}).setdefault(str(interaction.guild_id), {"ban": 0, "kick": 0, "timeout": 0, "warn": 0})
     embed = discord.Embed(title="🍯 IronWolf Honeypot-Statistik", color=discord.Color.orange())
     embed.add_field(name="Gebannt", value=str(stats.get("ban", 0)), inline=True)
     embed.add_field(name="Gekickt", value=str(stats.get("kick", 0)), inline=True)
@@ -6249,10 +6250,11 @@ async def honeypot_publish(interaction: discord.Interaction):
         embed = discord.Embed(title="🍯 IronWolf · Honeypot", description=message_text,
                               color=discord.Color.orange(), timestamp=datetime.now(timezone.utc))
         embed.add_field(name="Selected action", value=str(cfg.get("honeypot_action", "kick")).upper(), inline=False)
-        stats = data.setdefault("honeypot_stats", {}).setdefault(str(interaction.guild_id), {"ban": 0, "kick": 0, "timeout": 0})
+        stats = data.setdefault("honeypot_stats", {}).setdefault(str(interaction.guild_id), {"ban": 0, "kick": 0, "timeout": 0, "warn": 0})
         embed.add_field(name="🍯 Count · Ban", value=str(stats.get("ban", 0)), inline=True)
         embed.add_field(name="👢 Count · Kick", value=str(stats.get("kick", 0)), inline=True)
         embed.add_field(name="⏳ Count · Timeout", value=str(stats.get("timeout", 0)), inline=True)
+        embed.add_field(name="⚠️ Count · Warnings", value=str(stats.get("warn", 0)), inline=True)
         embed.set_footer(text="Sicherheits-System · IronWolf")
         posted = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         cfg["honeypot_message_id"] = posted.id
