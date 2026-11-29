@@ -425,17 +425,16 @@ class SecuritySuite(commands.Cog):
         else:
             main_cfg = {}
 
-        # Share the main protection system's allow-list with this secondary
-        # filter. Whitelisted channels and roles are exempt from every link
-        # category here, including scam domains and webhook links.
+        # This standalone scanner follows only its own Scam whitelist.
+        # Invite/Webhook/General Link exceptions must not leak into this module.
         member = message.author if isinstance(message.author, discord.Member) else None
         role_ids = {role.id for role in getattr(member, "roles", [])}
         allowed_roles = {
-            int(value) for value in main_cfg.get("allowed_invite_role_ids", [])
+            int(value) for value in main_cfg.get("protection_scams_allowed_role_ids", [])
             if str(value).isdigit()
         }
         allowed_channels = {
-            int(value) for value in main_cfg.get("allowed_invite_channel_ids", [])
+            int(value) for value in main_cfg.get("protection_scams_allowed_channel_ids", [])
             if str(value).isdigit()
         }
         if message.channel.id in allowed_channels or role_ids.intersection(allowed_roles):
