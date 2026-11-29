@@ -10,11 +10,17 @@ def register():
 
     @d.app.route("/guild/<guild_id>/voice-support", methods=["GET", "POST"])
     def guild_voice_support(guild_id):
+        from pathlib import Path
+        from urllib.parse import urlsplit
+        from storage import DATA_DIR
         guild, response = d._authorized_guild(guild_id)
         if response:
             return response
         gid = str(guild.id)
         cfg = d._guild_config(guild.id)
+        audio_dir = DATA_DIR / "voice_support_audio"
+        audio_dir.mkdir(parents=True, exist_ok=True)
+        allowed_audio = {".mp3", ".wav", ".ogg", ".oga", ".m4a", ".flac"}
         if request.method == "POST":
             if not d._csrf_ok():
                 abort(400, "CSRF-Prüfung fehlgeschlagen.")
@@ -43,7 +49,6 @@ def register():
                 abort(400, "Please select at least one valid waiting room.")
             if len({ch.id for ch in waiting_channels}) != len(waiting_channels):
                 abort(400, "Ein Warteraum darf nur einmal ausgewählt werden.")
-            waiting = waiting_channels[0]
             if not isinstance(notification, discord.TextChannel):
                 abort(400, "The notification channel must be a text channel.")
             if role is None or role.is_default() or role.managed:
@@ -52,27 +57,52 @@ def register():
                 abort(400, "Please select a valid category or clear the field.")
             if existing_channel is not None and (not isinstance(existing_channel, discord.VoiceChannel) or existing_channel.id in {ch.id for ch in waiting_channels}):
                 abort(400, "Please select an existing support voice channel that is different from the waiting room.")
+            audio_url = request.form.get("audio_url", "").strip()
+            if audio_url:
+                parsed = urlsplit(audio_url)
+                if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+                    abort(400, "Bitte einen gültigen direkten HTTPS-Audiolink eintragen.")
+            uploaded = request.files.get("audio_file")
+            current_audio_file = cfg.get("voice_support_audio_file", "")
+            if uploaded and uploaded.filename:
+                from werkzeug.utils import secure_filename
+                suffix = Path(secure_filename(uploaded.filename)).suffix.lower()
+                if suffix not in allowed_audio:
+                    abort(400, "Erlaubt sind MP3, WAV, OGG, M4A und FLAC.")
+                uploaded.stream.seek(0, 2)
+                file_size = uploaded.stream.tell()
+                uploaded.stream.seek(0)
+                if file_size > 8 * 1024 * 1024:
+                    abort(413, "Die Audiodatei darf maximal 8 MB groß sein.")
+                current_audio_file = f"{guild.id}{suffix}"
+                uploaded.save(audio_dir / current_audio_file)
+                audio_url = ""
+            elif audio_url:
+                current_audio_file = ""
             cfg.update({
                 "voice_support_enabled": request.form.get("enabled") == "on",
-                "voice_support_waiting_channel": waiting.id,
+                "voice_support_waiting_channel": waiting_channels[0].id,
                 "voice_support_waiting_channels": [ch.id for ch in waiting_channels],
                 "voice_support_notification_channel": notification.id,
                 "voice_support_role": role.id,
                 "voice_support_category": category.id if category else None,
                 "voice_support_existing_channel": existing_channel.id if existing_channel else None,
                 "voice_support_prefix": request.form.get("support_prefix", "Support").strip()[:40] or "Support",
+                "voice_support_message_title": request.form.get("message_title", "🎧 Voice-Support benötigt").strip()[:256] or "🎧 Voice-Support benötigt",
+                "voice_support_message": request.form.get("message_text", "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen.").strip()[:3500],
+                "voice_support_claim_label": request.form.get("claim_label", "Voice Support übernehmen").strip()[:80] or "Voice Support übernehmen",
+                "voice_support_audio_url": audio_url,
+                "voice_support_audio_file": current_audio_file,
             })
             d._save_json(d.data_path("config.json"), d._config)
             d._audit_dashboard_change(guild.id, "Voice Support", session.get("user_id"), "Settings saved")
             return redirect(url_for("guild_voice_support", guild_id=gid, saved="1"))
-
         def options(items, selected, placeholder):
             out = f'<option value="0">{html.escape(placeholder)}</option>'
             for item in items:
                 sel = " selected" if str(item.id) == str(selected or "") else ""
                 out += f'<option value="{item.id}"{sel}>{html.escape(item.name)}</option>'
             return out
-
         configured_waiting = cfg.get("voice_support_waiting_channels")
         if not isinstance(configured_waiting, list) or not configured_waiting:
             configured_waiting = [cfg.get("voice_support_waiting_channel")] if cfg.get("voice_support_waiting_channel") else []
@@ -83,42 +113,48 @@ def register():
             '<label class="voice-waiting-option" style="display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;">'
             '<input type="checkbox" name="waiting_channels" value="' + str(ch.id) + '"'
             + (" checked" if ch.id in configured_ids else "") + ' style="width:auto;margin:0;">'
-            + '<span>' + html.escape(ch.name) + '</span></label>'
-            for ch in guild.voice_channels
+            + '<span>' + html.escape(ch.name) + '</span></label>' for ch in guild.voice_channels
         )
-        waiting_limit_note = (
-            '<div class="notice">⭐ Premium Voice Support: bis zu 5 Warteräume.</div>'
-            if premium_voice else
-            '<div class="notice">Free: 1 Warteraum. Mit Premium Voice Support kannst du bis zu 5 Warteräume konfigurieren.</div>'
-        )
-        notification_opts = options(guild.text_channels, cfg.get("voice_support_notification_channel"), "— Select a text channel —")
-        role_opts = options([r for r in guild.roles if not r.is_default() and not r.managed], cfg.get("voice_support_role"), "— Select a support role —")
-        category_opts = options(guild.categories, cfg.get("voice_support_category"), "— Kategorie des Warteraums verwenden —")
-        existing_channel_opts = options([ch for ch in guild.voice_channels if ch.id not in configured_ids], cfg.get("voice_support_existing_channel"), "— Automatically create a new channel —")
+        waiting_limit_note = ('<div class="notice">⭐ Premium Voice Support: bis zu 5 Warteräume.</div>' if premium_voice else '<div class="notice">Free: 1 Warteraum. Premium ermöglicht bis zu 5.</div>')
+        notification_opts = options(guild.text_channels, cfg.get("voice_support_notification_channel"), "— Textkanal auswählen —")
+        role_opts = options([r for r in guild.roles if not r.is_default() and not r.managed], cfg.get("voice_support_role"), "— Support-Rolle auswählen —")
+        category_opts = options(guild.categories, cfg.get("voice_support_category"), "— Warteraum-Kategorie verwenden —")
+        existing_channel_opts = options([ch for ch in guild.voice_channels if ch.id not in configured_ids], cfg.get("voice_support_existing_channel"), "— Automatisch erstellen —")
         checked = " checked" if cfg.get("voice_support_enabled", False) else ""
         prefix = html.escape(str(cfg.get("voice_support_prefix") or "Support"), quote=True)
-        saved = '<div class="notice">Settings saved.</div>' if request.args.get("saved") == "1" else ""
+        title_value = html.escape(str(cfg.get("voice_support_message_title") or "🎧 Voice-Support benötigt"), quote=True)
+        message_value = html.escape(str(cfg.get("voice_support_message") or "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."))
+        claim_value = html.escape(str(cfg.get("voice_support_claim_label") or "Voice Support übernehmen"), quote=True)
+        audio_url_value = html.escape(str(cfg.get("voice_support_audio_url") or ""), quote=True)
+        audio_file = str(cfg.get("voice_support_audio_file") or "")
+        audio_status = ("Datei gespeichert: " + html.escape(audio_file)) if audio_file else ("Audiolink gespeichert." if audio_url_value else "Keine Audioquelle gespeichert.")
+        saved = '<div class="notice">Einstellungen gespeichert.</div>' if request.args.get("saved") == "1" else ""
         body = (
             '<section class="card"><span class="pill">IRONWOLF VOICE SUPPORT</span><h1>🎧 Sprach-Support</h1>'
-            '<p>Members join the waiting room. IronWolf notifies the team; a support agent claims the request using a button and receives a private voice channel.</p>'
-            + saved + '<form method="post">' + d._csrf_field()
-            + '<div class="check"><input type="checkbox" id="enabled" name="enabled"' + checked + '><label for="enabled">Enable voice support</label></div>'
-            + '<label for="waiting_channels_dropdown">Voice Support-Warteräume (max. ' + str(max_waiting) + ')</label>'
-            + '<details id="waiting_channels_dropdown" style="position:relative;margin-bottom:10px;">'
-            + '<summary id="waiting_channels_summary" style="list-style:none;cursor:pointer;padding:12px 14px;border:1px solid #30394b;border-radius:9px;background:#0d1422;color:inherit;">Select waiting rooms ▾</summary>'
+            '<p>Warteraum-Beitritt löst die Nachricht aus. Ein Helfer übernimmt den Fall mit dem Button.</p>'
+            + saved + '<form method="post" enctype="multipart/form-data">' + d._csrf_field()
+            + '<div class="check"><input type="checkbox" id="enabled" name="enabled"' + checked + '><label for="enabled">Voice Support aktivieren</label></div>'
+            + '<label for="waiting_channels_dropdown">Voice-Support-Warteräume (max. ' + str(max_waiting) + ')</label>'
+            + '<details id="waiting_channels_dropdown" style="position:relative;margin-bottom:10px;"><summary id="waiting_channels_summary" style="list-style:none;cursor:pointer;padding:12px 14px;border:1px solid #30394b;border-radius:9px;background:#0d1422;color:inherit;">Warteräume auswählen ▾</summary>'
             + '<div id="waiting_channels_menu" data-max-selections="' + str(max_waiting) + '" style="position:relative;margin-top:5px;border:1px solid #30394b;border-radius:9px;background:#111827;max-height:240px;overflow-y:auto;">'
             + (waiting_opts or '<p style="padding:10px 12px;">Keine Sprachkanäle vorhanden.</p>') + '</div></details>'
-            + waiting_limit_note
-            + '<p id="waiting_channels_help">Select up to ' + str(max_waiting) + ' waiting rooms.</p>'
-            + '<script>(function(){const menu=document.getElementById("waiting_channels_menu");const summary=document.getElementById("waiting_channels_summary");const help=document.getElementById("waiting_channels_help");if(!menu||!summary)return;const max=Number(menu.dataset.maxSelections||1);const boxes=Array.from(menu.querySelectorAll("input[name=waiting_channels]"));function update(){const chosen=boxes.filter(b=>b.checked);summary.textContent=(chosen.length?chosen.map(b=>b.parentElement.querySelector("span").textContent.trim()).join(", "):"Select waiting rooms")+" ▾";help.textContent=chosen.length+" of "+max+" waiting room(s) selected."; }boxes.forEach(box=>box.addEventListener("change",function(){const chosen=boxes.filter(b=>b.checked);if(chosen.length>max){box.checked=false;help.textContent="Your plan allows a maximum of "+max+" waiting room(s). Premium Voice Support is required for up to 5.";}update();}));update();})();</script>'
-            + '<label for="notification_channel">Notification channel</label><select id="notification_channel" name="notification_channel" required>' + notification_opts + '</select>'
+            + waiting_limit_note + '<p id="waiting_channels_help">Bis zu ' + str(max_waiting) + ' Warteräume auswählen.</p>'
+            + '<script>(function(){const m=document.getElementById("waiting_channels_menu"),s=document.getElementById("waiting_channels_summary"),h=document.getElementById("waiting_channels_help");if(!m||!s)return;const max=Number(m.dataset.maxSelections||1),bs=Array.from(m.querySelectorAll("input[name=waiting_channels]"));function u(){const c=bs.filter(b=>b.checked);s.textContent=(c.length?c.map(b=>b.parentElement.querySelector("span").textContent.trim()).join(", "):"Warteräume auswählen")+" ▾";h.textContent=c.length+" von "+max+" ausgewählt.";}bs.forEach(b=>b.addEventListener("change",()=>{if(bs.filter(x=>x.checked).length>max)b.checked=false;u();}));u();})();</script>'
+            + '<label for="notification_channel">Benachrichtigungskanal</label><select id="notification_channel" name="notification_channel" required>' + notification_opts + '</select>'
             + '<label for="support_role">Support-Team-Rolle</label><select id="support_role" name="support_role" required>' + role_opts + '</select>'
-            + '<label for="support_category">Category for newly created rooms (optional)</label><select id="support_category" name="support_category">' + category_opts + '</select>'
-            + '<label for="existing_support_channel">Use an existing support voice channel (optional)</label><select id="existing_support_channel" name="existing_support_channel">' + existing_channel_opts + '</select>'
-            + '<p>If an existing channel is selected, the bot will use it only when it is empty. Otherwise, a new channel is created for each request.</p>'
-            + '<label for="support_prefix">Channel name prefix (new channels only)</label><input id="support_prefix" name="support_prefix" maxlength="40" value="' + prefix + '" required>'
-            + '<button type="submit">Save settings</button></form>'
-            + '<div class="notice">Required permissions: Send Messages, create/delete voice channels, and move members.</div>'
+            + '<label for="support_category">Kategorie für neue Support-Kanäle (optional)</label><select id="support_category" name="support_category">' + category_opts + '</select>'
+            + '<label for="existing_support_channel">Vorhandenen Support-Sprachkanal verwenden (optional)</label><select id="existing_support_channel" name="existing_support_channel">' + existing_channel_opts + '</select>'
+            + '<label for="support_prefix">Kanalname-Präfix</label><input id="support_prefix" name="support_prefix" maxlength="40" value="' + prefix + '" required>'
+            + '<hr><h2>Nachricht und Button</h2>'
+            + '<label for="message_title">Nachrichten-Titel</label><input id="message_title" name="message_title" maxlength="256" value="' + title_value + '">'
+            + '<label for="message_text">Nachrichtentext</label><textarea id="message_text" name="message_text" rows="4" maxlength="3500">' + message_value + '</textarea>'
+            + '<label for="claim_label">Button-Beschriftung</label><input id="claim_label" name="claim_label" maxlength="80" value="' + claim_value + '">'
+            + '<hr><h2>Audio für den Sprachkanal</h2><p>' + audio_status + '</p>'
+            + '<label for="audio_file">Audiodatei hochladen (MP3, WAV, OGG, M4A, FLAC; max. 8 MB)</label><input id="audio_file" name="audio_file" type="file" accept=".mp3,.wav,.ogg,.oga,.m4a,.flac,audio/*">'
+            + '<label for="audio_url">Oder direkten HTTPS-Link zur Audiodatei</label><input id="audio_url" name="audio_url" type="url" placeholder="https://example.com/audio.mp3" value="' + audio_url_value + '">'
+            + '<p>Datei-Upload ersetzt den Link; ein eingetragener Link ersetzt die Datei. Es muss ein direkt erreichbarer Audio-Link sein.</p>'
+            + '<button type="submit">Einstellungen speichern</button></form>'
+            + '<div class="notice">IronWolf spielt die Audiodatei in Dauerschleife, solange der Hilfesuchende im Support-Sprachkanal bleibt.</div>'
             + '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serververwaltung</a></p></section>'
         )
         return d._render(guild.name + " · Sprach-Support", body)
