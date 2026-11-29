@@ -81,7 +81,11 @@ def register():
                 if file_size > 8 * 1024 * 1024:
                     abort(413, "The audio file must not exceed 8 MB.")
                 current_audio_file = f"{guild.id}{suffix}"
-                uploaded.save(audio_dir / current_audio_file)
+                target_audio = audio_dir / current_audio_file
+                uploaded.save(target_audio)
+                if not target_audio.is_file() or target_audio.stat().st_size != file_size:
+                    raise RuntimeError("Uploaded Voice Support audio could not be verified on persistent storage.")
+                print(f"[VOICE SUPPORT] Audio upload saved for guild {guild.id}: {target_audio.name} ({file_size} bytes) at {target_audio.parent}.", flush=True)
                 audio_url = ""
             elif audio_url:
                 current_audio_file = ""
@@ -104,8 +108,12 @@ def register():
             is_autosave = request.headers.get("X-IronWolf-Autosave") == "1"
             if not is_autosave:
                 d._audit_dashboard_change(guild.id, "Voice Support", session.get("user_id"), "Settings saved")
+            saved_audio_path = audio_dir / Path(current_audio_file).name if current_audio_file else None
+            audio_file_exists = bool(saved_audio_path and saved_audio_path.is_file())
+            if current_audio_file and not audio_file_exists:
+                print(f"[VOICE SUPPORT] Saved audio file is missing for guild {guild.id}: {saved_audio_path}.", flush=True)
             if is_autosave:
-                return {"ok": True}
+                return {"ok": True, "audio_file": current_audio_file if audio_file_exists else "", "audio_exists": audio_file_exists}
             return redirect(url_for("guild_voice_support", guild_id=gid, saved="1"))
         def options(items, selected, placeholder):
             out = f'<option value="0">{html.escape(placeholder)}</option>'
@@ -137,7 +145,9 @@ def register():
         claim_value = html.escape(str(cfg.get("voice_support_claim_label") or "Claim Voice Support"), quote=True)
         audio_url_value = html.escape(str(cfg.get("voice_support_audio_url") or ""), quote=True)
         audio_file = str(cfg.get("voice_support_audio_file") or "")
-        audio_status = ("Audio file saved: " + html.escape(audio_file)) if audio_file else ("Discord soundboard sound configured." if ("/soundboard-sounds/" in audio_url_value or audio_url_value.startswith("soundboard://")) else ("Audio/media link configured." if audio_url_value else "No audio source configured."))
+        audio_file_path = audio_dir / Path(audio_file).name if audio_file else None
+        audio_file_saved = bool(audio_file_path and audio_file_path.is_file())
+        audio_status = ("Saved audio file: " + html.escape(audio_file) if audio_file_saved else "Saved audio file is missing — upload it again.") if audio_file else ("Discord soundboard sound configured." if ("/soundboard-sounds/" in audio_url_value or audio_url_value.startswith("soundboard://")) else ("Audio/media link configured." if audio_url_value else "No audio source configured."))
         saved = '<div class="notice">✓ Settings saved successfully.</div>' if request.args.get("saved") == "1" else ""
         configured_language = str(cfg.get("bot_language", "auto")).lower()
         if configured_language == "auto":
@@ -338,14 +348,14 @@ def register():
             + '<label for="claim_label">Claim button label</label><input id="claim_label" name="claim_label" maxlength="80" value="' + claim_value + '">'
             + '</section>'
             + '<section class="card vs-panel"><h2>04 · Voice playback</h2><p class="vs-subtitle">Choose the audio IronWolf plays in the voice channel while a support case is active.</p>'
-            + '<p class="muted">' + audio_status + '</p>'
+            + '<p class="muted" id="vs-audio-status" role="status">' + audio_status + '</p>'
             + '<label for="audio_file">Upload audio (MP3, WAV, OGG, M4A, FLAC; maximum 8 MB)</label><input id="audio_file" name="audio_file" type="file" accept=".mp3,.wav,.ogg,.oga,.m4a,.flac,audio/*">'
             + '<label for="audio_url">Audio, media, or Discord soundboard link</label><input id="audio_url" name="audio_url" type="text" placeholder="https://cdn.discordapp.com/soundboard-sounds/SOUND_ID" value="' + audio_url_value + '">'
             + '<p class="vs-subtitle">Supports direct audio URLs, supported media pages (resolved with yt-dlp), Discord soundboard CDN links, and soundboard://SOUND_ID. Uploading a file replaces the link; entering a link replaces the uploaded file.</p>'
             + '</section>'
             + '<div class="vs-savebar" style="position:static"><button type="submit">Save Voice Support settings</button><span id="vs-autosave-status">Auto-save every 5 seconds</span></div>'
             + '</form>'
-            + '<script>(function(){const f=document.querySelector("form.vs-layout"),s=document.getElementById("vs-autosave-status");if(!f)return;let dirty=false,busy=false;f.addEventListener("input",()=>dirty=true);f.addEventListener("change",()=>dirty=true);setInterval(async()=>{if(!dirty||busy)return;busy=true;s.textContent="Saving…";try{const r=await fetch(location.href,{method:"POST",body:new FormData(f),headers:{"X-IronWolf-Autosave":"1"}});if(!r.ok)throw Error(r.status);const j=await r.json();if(!j.ok)throw Error("save failed");dirty=false;const file=f.querySelector("#audio_file");if(file&&file.files.length)file.value="";s.textContent="✓ Automatically saved";}catch(e){s.textContent="Auto-save failed — use Save Settings";}finally{busy=false;}},5000);})();</script>'
+            + '<script>(function(){const f=document.querySelector("form.vs-layout"),s=document.getElementById("vs-autosave-status");if(!f)return;let dirty=false,busy=false;f.addEventListener("input",()=>dirty=true);f.addEventListener("change",()=>dirty=true);setInterval(async()=>{if(!dirty||busy)return;busy=true;s.textContent="Saving…";try{const r=await fetch(location.href,{method:"POST",body:new FormData(f),headers:{"X-IronWolf-Autosave":"1"}});if(!r.ok)throw Error(r.status);const j=await r.json();if(!j.ok)throw Error("save failed");dirty=false;const file=f.querySelector("#audio_file");if(file&&file.files.length){file.value="";const a=document.getElementById("vs-audio-status");if(a)a.textContent=j.audio_exists?"Saved audio file: "+j.audio_file:"No saved audio file found";}s.textContent="✓ Automatically saved";}catch(e){s.textContent="Auto-save failed — use Save Settings";}finally{busy=false;}},5000);})();</script>'
             + '<p class="muted">IronWolf joins the waiting room when a request is posted, moves into the support room when a request is claimed, and leaves when the requester disconnects.</p>'
             + '<p><a class="button secondary" href="/guild/' + gid + '">← Back to server dashboard</a></p>'
         )
