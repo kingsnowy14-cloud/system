@@ -1829,6 +1829,83 @@ def migrate_all_guild_configs():
         print(f"[CONFIG] Safely merged defaults for existing servers; no saved settings were replaced.", flush=True)
 
 
+DECEMBER_PREMIUM_START = datetime(2026, 12, 1, 0, 0, tzinfo=ZoneInfo("Europe/Vienna"))
+DECEMBER_PREMIUM_END = datetime(2027, 1, 1, 0, 0, tzinfo=ZoneInfo("Europe/Vienna"))
+DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID = 1576681146903830528
+
+
+def grant_december_premium_if_eligible(guild_id):
+    """Permanently mark servers that use IronWolf during the December 2026 promotion."""
+    now = datetime.now(ZoneInfo("Europe/Vienna"))
+    if not (DECEMBER_PREMIUM_START <= now < DECEMBER_PREMIUM_END):
+        return False
+    cfg = guild_config(guild_id)
+    if cfg.get("ironwolf_december_2026_premium"):
+        return False
+    cfg["ironwolf_december_2026_premium"] = True
+    cfg["ironwolf_december_2026_granted_at"] = now.isoformat()
+    save_json(CONFIG_FILE, config)
+    print(f"[PREMIUM] December 2026 campaign Premium permanently granted to guild {guild_id}.", flush=True)
+    return True
+
+
+async def send_december_premium_announcement():
+    """Publish the approved December Premium promotion announcement once."""
+    marker = data_path("december_2026_premium_announcement.json")
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+        if isinstance(previous, dict) and previous.get("message_id"):
+            print("[PREMIUM] December campaign announcement already sent; skipping.", flush=True)
+            return
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    channel = bot.get_channel(DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID)
+    if channel is None:
+        channel = await bot.fetch_channel(DECEMBER_PREMIUM_ANNOUNCEMENT_CHANNEL_ID)
+    if not isinstance(channel, discord.TextChannel):
+        raise RuntimeError("December Premium announcement target is not a text channel.")
+
+    embed = discord.Embed(
+        title="🎉 IronWolf – Gratis Premium im Dezember!",
+        description=(
+            "Wir haben eine besondere Weihnachtsaktion für euch! 🐺\\n\\n"
+            "**Vom 1. Dezember bis einschließlich 31. Dezember erhält jeder Server, "
+            "der IronWolf nutzt, kostenlos Premium!** 🎁"
+        ),
+        color=discord.Color.from_rgb(74, 145, 255),
+    )
+    embed.add_field(
+        name="💎 Was bedeutet das?",
+        value=(
+            "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\\n"
+            "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\\n"
+            "• **Wichtig:** Server, die während der Aktion bis zum 31. Dezember freigeschaltet wurden, "
+            "behalten ihren Premium-Status auch nach Ende der Aktion dauerhaft.\\n"
+            "• Server, die erst nach dem 31. Dezember neu dazukommen oder freigeschaltet werden, "
+            "erhalten dieses kostenlose Premium-Angebot nicht mehr."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🐺 Danke!",
+        value="Vielen Dank, dass ihr IronWolf nutzt und Teil unserer Community seid!\\n\\n"
+              "Viel Spaß mit den Premium-Funktionen! ❤️\\n\\n**Euer IronWolf-Team 🐺**",
+        inline=False,
+    )
+    message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+    record = {
+        "channel_id": channel.id,
+        "message_id": message.id,
+        "message_url": message.jump_url,
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+    }
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(marker)
+    print(f"[PREMIUM] December campaign announcement sent: {message.jump_url}", flush=True)
+
+
 
 def _safe_automation_interval(job):
     try:
@@ -1842,6 +1919,8 @@ def cleanup_expired_trial_premium(guild_id):
     """Remove trial-only Premium configuration after its 15-day trial expires."""
     cfg = guild_config(guild_id)
     if not isinstance(cfg, dict) or not cfg.get("premium_trial_used"):
+        return False
+    if cfg.get("ironwolf_december_2026_premium"):
         return False
     raw_expiry = cfg.get("premium_trial_expires_at")
     try:
@@ -1994,6 +2073,7 @@ async def premium_automation_worker():
             print(f"[PREMIUM] Expiry check failed: {type(exc).__name__}: {exc}", flush=True)
         now = datetime.now(timezone.utc)
         for guild in list(bot.guilds):
+            grant_december_premium_if_eligible(guild.id)
             cfg = guild_config(guild.id)
             if cfg.get("bot_enabled", True) is False:
                 continue
@@ -9139,6 +9219,9 @@ async def on_guild_join(guild: discord.Guild):
         save_json(CONFIG_FILE, config)
         print(f"[COMMAND-GATE] New guild {guild.id}: disabled {len(disabled)} commands by default; enable them in the dashboard.", flush=True)
 
+    # Servers joining during the December promotion keep Premium permanently.
+    grant_december_premium_if_eligible(guild.id)
+
     # Ensure the dedicated role is also created immediately on future joins.
     await ensure_ironwolf_private_role(guild)
 
@@ -12931,6 +13014,10 @@ async def on_ready():
 
     try:
         await send_ironwolf_feature_overview()
+        try:
+            await send_december_premium_announcement()
+        except Exception as exc:
+            print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
     except Exception as exc:
         print(f"[FEATURE OVERVIEW] Could not send overview: {type(exc).__name__}: {exc}", flush=True)
 
