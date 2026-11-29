@@ -3614,7 +3614,6 @@ async def ticketcreat(
         "category_id": kategorie.id if kategorie else cfg.get("ticket_category"),
         "support_role_id": support_rolle.id if support_rolle else cfg.get("support_role"),
         "channel_id": kanal.id,
-        "ai_support_enabled": False,
         "ask_before_open": False,
         "reason_required": True,
     }
