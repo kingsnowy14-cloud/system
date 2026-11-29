@@ -6092,11 +6092,76 @@ def _support_embed_field(embed, name):
     return None
 
 
-class ClaimVoiceSupportView(discord.ui.View):
-    def __init__(self):
-        super().__init__(timeout=None)
+_voice_support_playback_tasks = {}
 
-    @discord.ui.button(label="Claim support", style=discord.ButtonStyle.primary, emoji="🎧", custom_id="ironwolf:voice_support:claim")
+
+def _voice_support_audio_source(cfg):
+    from pathlib import Path
+    from storage import DATA_DIR
+    audio_url = str(cfg.get("voice_support_audio_url") or "").strip()
+    if audio_url.startswith("https://"):
+        return audio_url
+    filename = str(cfg.get("voice_support_audio_file") or "")
+    if filename and Path(filename).name == filename:
+        candidate = DATA_DIR / "voice_support_audio" / filename
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+async def _run_voice_support_audio(guild, channel, requester_id, source):
+    voice_client = None
+    try:
+        voice_client = guild.voice_client
+        if voice_client is None or not voice_client.is_connected():
+            voice_client = await channel.connect()
+        while True:
+            requester = guild.get_member(requester_id)
+            if requester is None or requester.voice is None or requester.voice.channel is None or requester.voice.channel.id != channel.id:
+                break
+            if not voice_client.is_playing():
+                finished = asyncio.Event()
+                def _after_play(error):
+                    if error:
+                        print(f"[VOICE SUPPORT] Audio error in guild {guild.id}: {error}", flush=True)
+                    bot.loop.call_soon_threadsafe(finished.set)
+                audio = discord.FFmpegPCMAudio(source, before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5" if source.startswith("https://") else None, options="-vn")
+                voice_client.play(discord.PCMVolumeTransformer(audio), after=_after_play)
+                await finished.wait()
+            else:
+                await asyncio.sleep(1)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f"[VOICE SUPPORT] Playback failed in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+    finally:
+        if voice_client and voice_client.is_connected():
+            try:
+                if voice_client.is_playing():
+                    voice_client.stop()
+                await voice_client.disconnect(force=True)
+            except Exception:
+                pass
+        _voice_support_playback_tasks.pop(guild.id, None)
+
+
+def _start_voice_support_audio(guild, channel, requester_id, cfg):
+    source = _voice_support_audio_source(cfg)
+    if not source:
+        return
+    old_task = _voice_support_playback_tasks.get(guild.id)
+    if old_task and not old_task.done():
+        old_task.cancel()
+    _voice_support_playback_tasks[guild.id] = bot.loop.create_task(_run_voice_support_audio(guild, channel, requester_id, source))
+
+
+class ClaimVoiceSupportView(discord.ui.View):
+    def __init__(self, label=None):
+        super().__init__(timeout=None)
+        if label:
+            self.children[0].label = str(label)[:80]
+
+    @discord.ui.button(label="Voice Support übernehmen", style=discord.ButtonStyle.primary, emoji="🎧", custom_id="ironwolf:voice_support:claim")
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         if guild is None or not isinstance(interaction.user, discord.Member):
@@ -6164,6 +6229,7 @@ class ClaimVoiceSupportView(discord.ui.View):
             previous_voice_id = interaction.user.voice.channel.id if interaction.user.voice and interaction.user.voice.channel else 0
             await requester.move_to(support_channel, reason="Voice-Support gestartet")
             await interaction.user.move_to(support_channel, reason="Voice-Support übernommen")
+            _start_voice_support_audio(guild, support_channel, requester.id, cfg)
         except (discord.Forbidden, discord.HTTPException) as exc:
             if created_channel and support_channel is not None:
                 try:
@@ -6267,8 +6333,8 @@ async def voice_support_waiting_room(member, before, after):
     role = member.guild.get_role(int(role_id)) if role_id else None
     _support_pending.add(key)
     embed = create_embed(
-        title="🎧 Neue Voice-Support-Anfrage",
-        description=f"**Member:** {member.mention}\n**Warteraum:** {after.channel.mention}\nA support agent can claim this case using the button.",
+        title=str(cfg.get("voice_support_message_title") or "🎧 Voice-Support benötigt"),
+        description=str(cfg.get("voice_support_message") or "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen.") + f"\n\n**Mitglied:** {member.mention}\n**Warteraum:** {after.channel.mention}",
         color=discord.Color.blurple(),
         timestamp=datetime.now(timezone.utc),
         guild=member.guild,
@@ -6279,7 +6345,7 @@ async def voice_support_waiting_room(member, before, after):
         await notification.send(
             content=role.mention if role else None,
             embed=embed,
-            view=ClaimVoiceSupportView(),
+            view=ClaimVoiceSupportView(cfg.get("voice_support_claim_label")),
             allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
         )
     except (discord.Forbidden, discord.HTTPException):
