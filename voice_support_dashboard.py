@@ -105,6 +105,7 @@ def register():
                 current_audio_file = ""
             cfg.update({
                 "voice_support_enabled": request.form.get("enabled") == "on",
+                "voice_support_mute_waiting_room": request.form.get("mute_waiting_room") == "on",
                 "voice_support_waiting_channel": waiting_channels[0].id,
                 "voice_support_waiting_channels": [ch.id for ch in waiting_channels],
                 "voice_support_notification_channel": notification.id,
@@ -350,6 +351,8 @@ def register():
             + '<div class="vs-search"><input type="search" id="waiting_channels_search" placeholder="🔎 Voice-Kanal suchen …" aria-label="Voice-Kanäle durchsuchen"></div>'
             + (waiting_opts or '<p style="padding:10px 12px;">No voice channels are available.</p>') + '</div></details>'
             + waiting_limit_note + '<p id="waiting_channels_help" class="vs-subtitle">Select up to ' + str(max_waiting) + ' waiting room(s).</p>'
+            + '<div class="check" style="margin-top:14px;"><input type="checkbox" id="mute_waiting_room" name="mute_waiting_room"' + (' checked' if cfg.get("voice_support_mute_waiting_room", False) else '') + '><label for="mute_waiting_room">Mute members in waiting rooms (only IronWolf can speak)</label></div>'
+            + '<p class="vs-subtitle">When enabled, members cannot speak in a monitored waiting room. IronWolf keeps permission to play audio. The bot needs Manage Channels permission.</p>'
             + '<script>(function(){const m=document.getElementById("waiting_channels_menu"),s=document.getElementById("waiting_channels_summary"),h=document.getElementById("waiting_channels_help"),q=document.getElementById("waiting_channels_search");if(!m||!s)return;const max=Number(m.dataset.maxSelections||1),bs=Array.from(m.querySelectorAll("input[name=waiting_channels]"));function u(){const c=bs.filter(b=>b.checked);s.textContent=(c.length?c.length+" waiting room(s) selected":"Select waiting rooms")+" ▾";h.textContent=c.length+" of "+max+" selected.";}bs.forEach(b=>b.addEventListener("change",()=>{if(bs.filter(x=>x.checked).length>max)b.checked=false;u();}));if(q)q.addEventListener("input",()=>{const term=q.value.trim().toLocaleLowerCase();bs.forEach(b=>{const row=b.closest("label");row.style.display=row.textContent.toLocaleLowerCase().includes(term)?"flex":"none";});});u();})();</script>'
             + '</section>'
             + '<section class="card vs-panel"><h2>02 · Support routing</h2><p class="vs-subtitle">Choose who receives requests and where private support rooms are created.</p>'
