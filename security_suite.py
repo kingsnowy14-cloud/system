@@ -422,9 +422,6 @@ class SecuritySuite(commands.Cog):
         get_main_config = getattr(self.bot, "_guild_config", None)
         if callable(get_main_config):
             main_cfg = get_main_config(message.guild.id)
-            # Avoid applying the same link punishment twice when the main link filter is active.
-            if main_cfg.get("link_protection_enabled"):
-                return
         else:
             main_cfg = {}
         if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_messages:
@@ -442,6 +439,12 @@ class SecuritySuite(commands.Cog):
                 blocked_match = True
                 break
         if not invite_match and not blocked_match:
+            return
+        # Avoid duplicate actions only when the main link filter covers this exact category.
+        if main_cfg.get("link_protection_enabled") and (
+            (invite_match and main_cfg.get("invite_link_protection_enabled"))
+            or (blocked_match and main_cfg.get("scam_link_protection_enabled"))
+        ):
             return
         try:
             await message.delete()
