@@ -176,7 +176,7 @@ PREMIUM_FEATURES = {
     "custom_bot": "Custom Bot Profile (server-specific)",
     "automation": "Automation Pro",
     "applications": "Pro application system (unlimited panels and questions)",
-    "application_ai_estimate": "Gemini AI application writing-style estimate",
+    "application_ai_estimate": "AI-assisted application review",
     "shift_tracker": "Schicht- und Zeiterfassungssystem",
     "wolfanalytics": "WolfAnalytics",
 }
