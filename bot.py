@@ -490,6 +490,92 @@ def build_ironwolf_feature_overview_embeds(language="en"):
             ), inline=False,
         )
         embeds[3].set_footer(text="IRONWOLF · FUNKTIONSÜBERSICHT · PRIVATE DEUTSCHE VERSION")
+    # Full catalogue: each dashboard module is listed with its individual purpose.
+    module_pages = (
+        ("👥 COMMUNITY & COMMUNICATION", [
+            ("Welcome & Goodbye", "Publishes welcome and goodbye messages, including optional private welcome messages."),
+            ("Birthday Calendar", "Stores member birthdays and posts automatic birthday greetings."),
+            ("Anonymous Feedback", "Collects private or anonymous suggestions and feedback from members."),
+            ("Applications", "Creates and manages member or staff application forms and reviews."),
+            ("Support Tickets", "Provides ticket panels, support categories, staff roles and transcripts."),
+            ("Quick Support", "Lets members request staff attention and notifies the support team in tickets."),
+            ("Voice Support", "Provides voice waiting rooms, claim controls and private support rooms; Free: 2, Premium: 5."),
+            ("Message Editor", "Builds and publishes custom embeds, messages and interactive buttons.")
+        ]),
+        ("🧑‍🤝‍🧑 TEAM, ROLES & VERIFICATION", [
+            ("Team Management", "Organizes staff members, team roles and staff workflows."),
+            ("Team List", "Publishes a structured overview of the server team."),
+            ("Absence Management", "Records staff absences and availability."),
+            ("Command Manager", "Enables or disables individual bot commands per server."),
+            ("Auto Roles", "Assigns configured roles automatically when members join."),
+            ("Auto Nickname", "Applies configured nickname formats automatically."),
+            ("Reaction Roles", "Allows members to select roles through reaction or button panels."),
+            ("Roles & Rewards", "Configures server roles, rewards and role-based benefits.")
+        ]),
+        ("🎭 SERVER & ROLEPLAY", [
+            ("Member Verification", "Provides verification panels and assigns verified-member roles."),
+            ("Gaming Account Verification", "Connects and verifies supported gaming accounts such as Steam or Roblox."),
+            ("Invite Tracker", "Tracks invite usage and helps identify which invitations bring new members."),
+            ("Channels & Logs", "Configures server log destinations and channel-related settings."),
+            ("RP Start / Stop", "Controls roleplay session status and related server workflows."),
+            ("RP ID Card", "Creates and displays roleplay identity cards."),
+            ("Property Sales", "Manages property listings and sales for roleplay servers."),
+            ("Temporary Voice Channels", "Creates temporary voice rooms when members join a configured trigger channel.")
+        ]),
+        ("🎨 BRANDING & SECURITY", [
+            ("Server Branding", "Customizes server-facing IronWolf branding and appearance where supported."),
+            ("Custom Bot Profile", "Configures a server-specific custom bot identity; Premium feature."),
+            ("Security Center", "Provides a central place to review and configure server protection."),
+            ("WolfShield / Protection Settings", "Configures protection against raids, abuse and suspicious server activity."),
+            ("Honeypot", "Uses trap channels or messages to detect suspicious or malicious activity."),
+            ("Ping Protection", "Helps prevent unwanted mass-pings and abusive mention behavior."),
+            ("Action Center", "Collects security and moderation actions in one management area.")
+        ]),
+        ("⚙️ AUTOMATION, AI & ECONOMY", [
+            ("Automations", "Runs configured automated announcements and server workflows."),
+            ("Economy", "Provides member balances, transactions, shops and related economy features."),
+            ("Server Boosts", "Tracks server boosts and can trigger configured boost responses."),
+            ("Shift Management", "Tracks staff shifts, work time and breaks."),
+            ("AI Assistant & Knowledge", "Provides an AI assistant connected to configured server knowledge and settings."),
+            ("Image Generation", "Creates images from prompts through the dashboard image generator."),
+            ("IronWolf Games", "Provides interactive community mini-games.")
+        ]),
+        ("📊 STATISTICS & SYSTEM", [
+            ("Server Statistics", "Displays server-level member and activity statistics."),
+            ("Live Statistics", "Maintains live counters and status information."),
+            ("Audit Log", "Shows recorded server and dashboard changes where permissions allow."),
+            ("System Status", "Displays bot and system health information."),
+            ("Backup & Restore", "Creates and restores supported server or bot configuration backups."),
+            ("Module Manager", "Enables or disables registered modules for the selected server."),
+            ("Module Templates", "Creates downloadable starter templates for custom modules."),
+            ("Premium Overview & Pro Features", "Shows Premium status and features such as advanced tickets, branding, security, automation and analytics.")
+        ])
+    )
+    if not english:
+        german_titles = ["👥 COMMUNITY & KOMMUNIKATION", "🧑‍🤝‍🧑 TEAM, ROLLEN & VERIFIZIERUNG", "🎭 SERVER & ROLEPLAY", "🎨 DESIGN & SICHERHEIT", "⚙️ AUTOMATISIERUNG, KI & ECONOMY", "📊 STATISTIKEN & SYSTEM"]
+        german_names = {
+            "Welcome & Goodbye": "Willkommens- & Abschiedssystem", "Birthday Calendar": "Geburtstagskalender", "Anonymous Feedback": "Anonymes Feedback", "Applications": "Bewerbungen", "Support Tickets": "Support-Tickets", "Quick Support": "Quick Support", "Voice Support": "Voice Support", "Message Editor": "Nachrichten-Editor",
+            "Team Management": "Teamverwaltung", "Team List": "Teamliste", "Absence Management": "Abwesenheitsverwaltung", "Command Manager": "Befehlsverwaltung", "Auto Roles": "Auto-Rollen", "Auto Nickname": "Auto-Nickname", "Reaction Roles": "Reaction Roles", "Roles & Rewards": "Rollen & Belohnungen",
+            "Member Verification": "Mitglieder-Verifizierung", "Gaming Account Verification": "Gaming-Account-Verifizierung", "Invite Tracker": "Invite Tracker", "Channels & Logs": "Kanäle & Logs", "RP Start / Stop": "RP Start / Stop", "RP ID Card": "RP-Ausweis", "Property Sales": "Immobilienverkauf", "Temporary Voice Channels": "Temporäre Voice-Kanäle",
+            "Server Branding": "Server-Branding", "Custom Bot Profile": "Eigenes Bot-Profil", "Security Center": "Security Center", "WolfShield / Protection Settings": "WolfShield / Schutz-Einstellungen", "Honeypot": "Honeypot", "Ping Protection": "Ping-Schutz", "Action Center": "Action Center",
+            "Automations": "Automatisierungen", "Economy": "Economy", "Server Boosts": "Server-Boosts", "Shift Management": "Schichtverwaltung", "AI Assistant & Knowledge": "KI-Assistent & Wissen", "Image Generation": "Bildgenerierung", "IronWolf Games": "IronWolf Games",
+            "Server Statistics": "Serverstatistiken", "Live Statistics": "Live-Statistiken", "Audit Log": "Audit-Log", "System Status": "Systemstatus", "Backup & Restore": "Backup & Wiederherstellung", "Module Manager": "Modul-Manager", "Module Templates": "Modul-Vorlagen", "Premium Overview & Pro Features": "Premium-Übersicht & Pro-Funktionen"
+        }
+        german_descriptions = {
+            "Welcome & Goodbye": "Sendet Begrüßungen und Abschiedsnachrichten, optional auch privat.", "Birthday Calendar": "Speichert Geburtstage und veröffentlicht automatische Glückwünsche.", "Anonymous Feedback": "Sammelt private oder anonyme Vorschläge und Rückmeldungen.", "Applications": "Erstellt Bewerbungsformulare und verwaltet eingehende Bewerbungen.", "Support Tickets": "Bietet Ticket-Panels, Kategorien, Teamrollen und Transkripte.", "Quick Support": "Ermöglicht Support-Anfragen und benachrichtigt das zuständige Team.", "Voice Support": "Bietet Sprach-Warteräume, Übernahme-Buttons und private Support-Räume; Free: 2, Premium: 5.", "Message Editor": "Erstellt und veröffentlicht eigene Embeds, Nachrichten und interaktive Buttons.",
+            "Team Management": "Organisiert Teammitglieder, Teamrollen und interne Abläufe.", "Team List": "Veröffentlicht eine übersichtliche Liste des Serverteams.", "Absence Management": "Erfasst Abwesenheiten und Verfügbarkeiten des Teams.", "Command Manager": "Aktiviert oder deaktiviert einzelne Bot-Befehle pro Server.", "Auto Roles": "Weist Mitgliedern beim Beitritt automatisch festgelegte Rollen zu.", "Auto Nickname": "Vergibt automatisch Nicknames nach konfigurierten Regeln.", "Reaction Roles": "Ermöglicht die Rollenauswahl über Reaktionen oder Buttons.", "Roles & Rewards": "Verwaltet Serverrollen, Belohnungen und rollenbasierte Vorteile.",
+            "Member Verification": "Stellt Verifizierungs-Panels bereit und vergibt verifizierte Rollen.", "Gaming Account Verification": "Verknüpft und verifiziert unterstützte Gaming-Konten wie Steam oder Roblox.", "Invite Tracker": "Erfasst Einladungsnutzungen und hilft, neue Mitglieder zuzuordnen.", "Channels & Logs": "Konfiguriert Log-Kanäle und serverbezogene Kanaleinstellungen.", "RP Start / Stop": "Steuert den Roleplay-Status und zugehörige Serverabläufe.", "RP ID Card": "Erstellt und zeigt Roleplay-Ausweiskarten an.", "Property Sales": "Verwaltet Immobilienangebote und Verkäufe für Roleplay-Server.", "Temporary Voice Channels": "Erstellt temporäre Sprachräume beim Betreten eines Trigger-Kanals.",
+            "Server Branding": "Passt das IronWolf-Branding und unterstützte Darstellungsoptionen an.", "Custom Bot Profile": "Konfiguriert eine serverspezifische Bot-Identität; Premium-Funktion.", "Security Center": "Bietet eine zentrale Übersicht und Konfiguration des Servers-Schutzes.", "WolfShield / Protection Settings": "Konfiguriert Schutz vor Raids, Missbrauch und verdächtigen Aktionen.", "Honeypot": "Nutzt Köder-Kanäle oder Nachrichten, um verdächtige Aktivitäten zu erkennen.", "Ping Protection": "Hilft unerwünschte Massen-Erwähnungen zu verhindern.", "Action Center": "Bündelt Sicherheits- und Moderationsaktionen an einem Ort.",
+            "Automations": "Führt konfigurierte automatische Ankündigungen und Serverabläufe aus.", "Economy": "Bietet Mitgliederguthaben, Transaktionen, Shops und Economy-Funktionen.", "Server Boosts": "Erfasst Server-Boosts und kann konfigurierte Reaktionen auslösen.", "Shift Management": "Erfasst Teamschichten, Arbeitszeiten und Pausen.", "AI Assistant & Knowledge": "Stellt einen KI-Assistenten mit konfiguriertem Serverwissen bereit.", "Image Generation": "Erstellt Bilder aus Texteingaben über den Dashboard-Generator.", "IronWolf Games": "Bietet interaktive Community-Minispiele.",
+            "Server Statistics": "Zeigt serverweite Mitglieder- und Aktivitätsstatistiken.", "Live Statistics": "Aktualisiert Live-Zähler und Statusinformationen.", "Audit Log": "Zeigt erfasste Server- und Dashboard-Änderungen, soweit Berechtigungen bestehen.", "System Status": "Zeigt Informationen zum Zustand des Bots und seiner Systeme.", "Backup & Restore": "Erstellt und stellt unterstützte Konfigurations-Backups wieder her.", "Module Manager": "Aktiviert oder deaktiviert registrierte Module für den Server.", "Module Templates": "Erstellt herunterladbare Startvorlagen für eigene Module.", "Premium Overview & Pro Features": "Zeigt Premium-Status und Pro-Funktionen wie erweiterte Tickets, Branding, Sicherheit und Analytics."
+        }
+        module_pages = [(german_titles[i], [(german_names.get(n, n), german_descriptions.get(n, d)) for n, d in items]) for i, (_, items) in enumerate(module_pages)]
+    for page_title, module_items in module_pages:
+        module_embed = discord.Embed(title=f"🧩 IRONWOLF MODULES · {page_title}", description="Each dashboard module and its purpose." if english else "Jedes Dashboard-Modul und seine Aufgabe.", color=discord.Color.from_rgb(74, 145, 255))
+        for module_name, module_description in module_items:
+            module_embed.add_field(name=module_name, value=module_description, inline=False)
+        module_embed.set_footer(text="IRONWOLF · MODULE CATALOGUE" if english else "IRONWOLF · MODULÜBERSICHT")
+        embeds.append(module_embed)
     return embeds
 
 
