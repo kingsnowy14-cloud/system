@@ -445,13 +445,23 @@ async def ironwolf_logs(ctx):
     await ctx.reply(embed=embed, mention_author=False)
 
 
+def set_ironwolf_footer(embed, guild=None, detail=None):
+    """Keep custom embed details and add IronWolf attribution only on Free servers."""
+    guild_id = getattr(guild, "id", guild) if guild is not None else _current_command_guild_id.get()
+    footer_parts = [str(detail).strip()] if detail else []
+    if guild_id and guild_plan(guild_config(guild_id)) == "free":
+        footer_parts.append("Powered by IronWolf")
+    if footer_parts:
+        embed.set_footer(text=" · ".join(footer_parts)[:2048])
+    return embed
+
+
 def create_embed(*args, **kwargs):
     """Create an embed and show attribution only on Free servers."""
     explicit_guild = kwargs.pop("guild", None)
     guild_id = getattr(explicit_guild, "id", explicit_guild) if explicit_guild is not None else _current_command_guild_id.get()
     embed = discord.Embed(*args, **kwargs)
-    if guild_id and guild_plan(guild_config(guild_id)) == "free":
-        embed.set_footer(text="Powered by IronWolf")
+    set_ironwolf_footer(embed, guild_id)
     return embed
 
 
@@ -1320,7 +1330,7 @@ async def send_public_registration(guild, user, action, dinosaur="", skin="", lo
             color=discord.Color.orange(),
             timestamp=datetime.now(timezone.utc),
         )
-    embed.set_footer(text="Created by KingSnowy")
+    set_ironwolf_footer(embed, guild)
     try:
         await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         return True
@@ -2932,7 +2942,7 @@ async def ticketcreat(
     }
     save_json(CONFIG_FILE, config)
     embed = create_embed(title=titel, description=beschreibung, color=discord.Color.blurple())
-    embed.set_footer(text="Choose a button to open a ticket. • Created by KingSnowy")
+    set_ironwolf_footer(embed, interaction.guild, "Choose a button to open a ticket.")
     await kanal.send(embed=embed, view=TicketPanelView(panel_key, labels))
     await interaction.response.send_message(f"Ticket panel posted in {kanal.mention}. Panel ID: `{panel_key}`. Configure it with /ticket-settings.", ephemeral=True)
 
@@ -3096,7 +3106,7 @@ async def ticketbearbeiten(
         await interaction.response.send_message("Panel channel not found. The panel config was updated.", ephemeral=True)
         return
     embed = create_embed(title=titel, description=beschreibung, color=discord.Color.blurple())
-    embed.set_footer(text=f"Edited panel ID: {panel_id} • Created by KingSnowy")
+    set_ironwolf_footer(embed, interaction.guild, f"Edited panel ID: {panel_id}")
     message = await channel.send(embed=embed, view=TicketPanelView(panel_id, labels))
     await interaction.response.send_message(
         f"Updated panel posted in {channel.mention}. New message ID: `{message.id}`. Panel ID: `{panel_id}`",
@@ -3259,7 +3269,7 @@ async def clan_activity(interaction: discord.Interaction, mitglied: discord.Memb
     embed.add_field(name="🕒 Last Activity", value=_activity_age_text(last_activity), inline=False)
     if last_activity:
         embed.add_field(name="📅 Datum", value=discord.utils.format_dt(last_activity, style="F"), inline=False)
-    embed.set_footer(text="Activity is recorded from the time tracking is enabled. • Created by KingSnowy")
+    set_ironwolf_footer(embed, interaction.guild, "Activity is recorded from the time tracking is enabled.")
     await interaction.response.send_message(embed=embed, ephemeral=(target.id != interaction.user.id))
 
 
@@ -3361,7 +3371,7 @@ async def activity_report(interaction: discord.Interaction, tage: app_commands.R
         color=discord.Color.blurple(),
         timestamp=now,
     )
-    embed.set_footer(text="Statistiken werden ab Aktivierung der Erfassung gesammelt. • Created by KingSnowy")
+    set_ironwolf_footer(embed, guild, "Statistiken werden ab Aktivierung der Erfassung gesammelt.")
     cfg = guild_config(guild.id)
     channel_id = cfg.get("activity_log_channel")
     log_channel = guild.get_channel(int(channel_id)) if channel_id else None
@@ -3421,7 +3431,7 @@ async def stats_command(ctx, member: discord.Member = None):
         value=format_duration(voice_seconds),
         inline=True,
     )
-    embed.set_footer(text="Statistics are counted from the time this system was enabled. • Created by KingSnowy")
+    set_ironwolf_footer(embed, ctx.guild, "Statistics are counted from the time this system was enabled.")
     await ctx.reply(embed=embed, mention_author=False)
 
 
@@ -3440,7 +3450,7 @@ async def anmeldepannel(ctx):
         ),
         color=discord.Color.blurple(),
     )
-    embed.set_footer(text="Created by KingSnowy")
+    set_ironwolf_footer(embed, ctx.guild)
     await ctx.send(embed=embed, view=RegistrationView())
 
 
@@ -4671,7 +4681,7 @@ def _id_card_issue(guild, member, application_id, answers=None):
     card.add_field(name="Ausweisnummer", value=str(application_id), inline=True)
     for item in answers[:10]:
         card.add_field(name=str(item.get("question", "Frage"))[:256], value=str(item.get("answer", "—"))[:1024] or "—", inline=False)
-    card.set_footer(text="IronWolf · Created by KingSnowy")
+    set_ironwolf_footer(card, guild)
     file = discord.File(_id_card_image(guild, member, application_id, answers), filename="ironwolf-ausweis.png")
     card.set_image(url="attachment://ironwolf-ausweis.png")
     return card, file
@@ -4739,7 +4749,7 @@ async def _id_card_dm_application(guild_id, user):
         embed = discord.Embed(title="🪪 Neuer Ausweisantrag", description=f"Antragsteller: {user.mention}\nAntragsnummer: {app_id}", color=discord.Color.blurple(), timestamp=datetime.now(timezone.utc))
         for answer in answers:
             embed.add_field(name=answer["question"][:256], value=answer["answer"][:1000] or "—", inline=False)
-        embed.set_footer(text="IronWolf · Created by KingSnowy")
+        set_ironwolf_footer(embed, guild)
         # Show the proposed card in the private review channel before it is approved.
         preview_member = guild.get_member(user.id) or user
         preview_file = discord.File(
@@ -4868,7 +4878,7 @@ async def ausweis_command(interaction: discord.Interaction):
         description=str(cfg.get("id_card_description", "Apply here for your digital member ID card."))[:4000] + "\n\nClick **Apply for ID card** to fill out the form.",
         color=discord.Color(int(str(cfg.get("id_card_color", "5865F2")).lstrip("#"), 16))
     )
-    embed.set_footer(text="IronWolf · Created by KingSnowy")
+    set_ironwolf_footer(embed, interaction.guild)
     await interaction.response.send_message(embed=embed, view=IDCardApplyView(interaction.guild.id))
 
 
@@ -7194,7 +7204,7 @@ async def build_bot_welcome_embeds(guild: discord.Guild):
     welcome.add_field(name="🖥️ Dashboard", value="[Open the server dashboard](https://ironwolf-bot.up.railway.app/)", inline=True)
     welcome.add_field(name="💬 Support", value="[Join the support Discord](https://discord.gg/T3AYmFmbrS)", inline=True)
     welcome.add_field(name="➕ Invite IronWolf", value="[Add the bot to another server](https://discord.com/oauth2/authorize?client_id=1558547445187743804&scope=bot%20applications.commands&permissions=8)", inline=False)
-    welcome.set_footer(text="IronWolf · Created by KingSnowy")
+    set_ironwolf_footer(welcome, guild)
 
     lines = []
     def collect(commands_list, prefix=""):
@@ -7219,7 +7229,7 @@ async def build_bot_welcome_embeds(guild: discord.Guild):
                 description="\n".join(page),
                 color=discord.Color.blurple(),
             )
-            embed.set_footer(text=f"Seite {len(embeds)} · Created by KingSnowy")
+            set_ironwolf_footer(embed, guild, f"Seite {len(embeds)}")
             embeds.append(embed)
             page, length = [], 0
         page.append(line)
@@ -7230,7 +7240,7 @@ async def build_bot_welcome_embeds(guild: discord.Guild):
             description="\n".join(page),
             color=discord.Color.blurple(),
         )
-        embed.set_footer(text="Slash-Befehle · Created by KingSnowy")
+        set_ironwolf_footer(embed, guild, "Slash-Befehle")
         embeds.append(embed)
     return embeds
 
