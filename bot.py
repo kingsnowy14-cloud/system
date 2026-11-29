@@ -6350,7 +6350,13 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
         if not opus_ready:
             try:
                 import ctypes.util
-                opus_library = ctypes.util.find_library("opus") or "libopus.so.0"
+                import glob
+                opus_library = ctypes.util.find_library("opus")
+                if not opus_library:
+                    opus_candidates = glob.glob("/nix/store/*-libopus-*/lib/libopus.so*")
+                    opus_library = next((path for path in opus_candidates if ".so." in path), None) or next(iter(opus_candidates), None)
+                if not opus_library:
+                    raise OSError("libopus was not found in the system or Nix store")
                 discord.opus.load_opus(opus_library)
                 opus_ready = discord.opus.is_loaded()
                 print(f"[VOICE SUPPORT] Loaded libopus from {opus_library}: {opus_ready}.", flush=True)
