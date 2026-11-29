@@ -230,6 +230,66 @@ async def send_voice_support_release_announcement():
     print(f"[VOICE SUPPORT] Release announcement sent: {message.jump_url}", flush=True)
 
 
+async def send_voice_support_release_announcement_en():
+    """Send the English Voice Support release announcement once."""
+    marker = data_path("voice_support_announcement_en.json")
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+        if isinstance(previous, dict) and previous.get("message_id"):
+            print("[VOICE SUPPORT] English release announcement already sent; skipping.", flush=True)
+            return
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    channel_id = 1566181537655816303
+    channel = bot.get_channel(channel_id)
+    if channel is None:
+        channel = await bot.fetch_channel(channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        raise RuntimeError("The configured Voice Support announcement channel is not a text channel.")
+
+    website_url = "https://ironwolf-bot.up.railway.app"
+    embed = discord.Embed(
+        title="🎧 IronWolf · Voice Support is now available",
+        description=(
+            "Members can request help directly from a Discord voice channel. "
+            "Support staff can claim requests with one click and move members into private support rooms."
+        ),
+        url=website_url,
+        color=discord.Color.from_rgb(74, 145, 255),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.add_field(
+        name="✨ Features",
+        value=(
+            "• Automatic waiting-room detection\n"
+            "• Audio notifications and configurable announcements\n"
+            "• One-click request claiming\n"
+            "• Private support rooms and automatic member transfers\n"
+            "• Waiting-room mute protection and automatic cleanup"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="⚙️ Setup",
+        value="In the IronWolf dashboard, open **Server → Voice Support** and configure the waiting room, notification channel, and support role before enabling the feature.",
+        inline=False,
+    )
+    embed.add_field(name="🌐 IronWolf Dashboard", value=f"[Open dashboard]({website_url})", inline=False)
+    embed.set_footer(text="IRONWOLF · VOICE SUPPORT")
+    message = await channel.send(embed=embed)
+    record = {
+        "channel_id": channel.id,
+        "message_id": message.id,
+        "message_url": message.jump_url,
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+    }
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(marker)
+    print(f"[VOICE SUPPORT] English release announcement sent: {message.jump_url}", flush=True)
+
+
 bot.activate_system_module = activate_system_module
 _current_command_guild_id = contextvars.ContextVar("ironwolf_current_command_guild_id", default=None)
 
@@ -12364,6 +12424,11 @@ async def on_ready():
         await send_voice_support_release_announcement()
     except Exception as exc:
         print(f"[VOICE SUPPORT] Could not send release announcement: {type(exc).__name__}: {exc}", flush=True)
+
+    try:
+        await send_voice_support_release_announcement_en()
+    except Exception as exc:
+        print(f"[VOICE SUPPORT] Could not send English release announcement: {type(exc).__name__}: {exc}", flush=True)
 
     try:
         # Discord allows at most 100 global slash commands. Keep economy commands
