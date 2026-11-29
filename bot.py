@@ -2936,7 +2936,7 @@ async def ticketcreat(
         "category_id": kategorie.id if kategorie else cfg.get("ticket_category"),
         "support_role_id": support_rolle.id if support_rolle else cfg.get("support_role"),
         "channel_id": kanal.id,
-        "ai_support_enabled": True,
+        "ai_support_enabled": False,
         "ask_before_open": False,
         "reason_required": True,
     }
@@ -3019,7 +3019,8 @@ async def ticket_settings(
     if not panel:
         await interaction.response.send_message("Panel ID not found. Use the ID returned by /ticket-create.", ephemeral=True)
         return
-    panel["ai_support_enabled"] = bool(ki_aktiv)
+    # Ticket replies are handled by human staff only. Keep the legacy option disabled.
+    panel["ai_support_enabled"] = False
     panel["ask_before_open"] = bool(fragen_vorher)
     panel["reason_required"] = bool(antwort_pflicht)
     save_json(CONFIG_FILE, config)
@@ -3058,7 +3059,7 @@ async def ticket_ai_status(interaction: discord.Interaction, panel_id: str):
         await interaction.response.send_message("Panel ID not found.", ephemeral=True)
         return
     checks = [
-        ("Panel AI setting", bool(panel.get("ai_support_enabled", True))),
+        ("Ticket AI replies", False),
         ("Global AI setting", bool(cfg.get("ai_enabled_global", True))),
         ("Ticket Premium entitlement", bool(guild_has_feature(cfg, "ticket"))),
         ("Gemini API key configured", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))),
@@ -6280,7 +6281,10 @@ async def honeypot_publish(interaction: discord.Interaction):
 
 
 async def _generate_ticket_ai_reply(channel, message, meta, initial_reason=None, requester=None):
-    """Generate a concise support reply with Gemini, even if history access is unavailable."""
+    """Generate public-channel AI replies only; ticket replies are always staff-only."""
+    if meta is not None:
+        print(f"[TICKET AI] Reply blocked: ticket {getattr(channel, 'id', 'unknown')} is staff-only.", flush=True)
+        return None
     api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
         print("[TICKET AI] Missing GEMINI_API_KEY/GOOGLE_API_KEY environment variable.", flush=True)
