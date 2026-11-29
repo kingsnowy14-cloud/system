@@ -836,9 +836,9 @@ def _cached_bot_translation(text, language):
     if not text:
         return text
     if language == "en" and not re.search(
-        r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
+        r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
         r"verlassen|einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich|"
-        r"du|dein|deine|für|mit|auf|einen|eine|einem)\\b",
+        r"du|dein|deine|für|mit|auf|einen|eine|einem)\b",
         text,
         re.IGNORECASE,
     ):
