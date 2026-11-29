@@ -1760,7 +1760,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Wähle einen Zielkanal und markiere die Rollen, deren Mitglieder in der Teamliste erscheinen sollen. Du kannst Rollen direkt suchen, ohne Strg oder Cmd gedrückt zu halten.": "Choose a destination channel and select the roles whose members should appear in the team list. You can search for roles directly.",
     "Zielkanal auswählen": "Select destination channel",
     "Kanal für die Teamliste": "Team list channel",
-    "Rolle suchen …": "Search roles …",
+    "Search roles…": "Search roles …",
     "Alle sichtbaren auswählen": "Select all visible",
     "Auswahl leeren": "Clear selection",
     "Zurück zur Teamliste": "Back to team list",
@@ -1861,7 +1861,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Änderungen gespeichert.": "Changes saved.",
     "Temporärer Voice-Trigger": "Temporary voice trigger",
     "Cursor-Größe": "Cursor size",
-    "0 ausgewählt": "0 selected",
+    "0 selected": "0 selected",
     "Gelöschte Rolle": "Deleted role",
     "Gelöschter Kanal": "Deleted channel",
     "Nicht verfügbar": "Unavailable",
@@ -1871,28 +1871,28 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Der Bot benötigt „Rollen verwalten“ und seine höchste Rolle muss über der ausgewählten Rolle liegen.": "The bot needs Manage Roles, and its highest role must be above the selected role.",
     "Das Steam-Konto ist gespeichert. Im Dashboard ist für diesen Server noch keine Verifizierungsrolle ausgewählt.": "The Steam account is saved. No verification role has been selected for this server in the dashboard yet.",
     "Klicke auf **Ausweis beantragen**. Das Formular wird dir privat per DM geschickt. Dein fertiger Ausweis wird als Bild im ausgewählten Kanal und zusätzlich per DM veröffentlicht.": "Click **Apply for ID card**. The form will be sent to you privately by DM. Your completed ID card will be published as an image in the selected channel and sent by DM as well.",
-    "Schaltet die darunter ausgewählten Link-Prüfungen ein.": "Enables the link checks selected below.",
-    "Entfernt discord.gg- und discord.com/invite-Links, außer bei erlaubten Rollen oder in erlaubten Kanälen.": "Removes discord.gg and discord.com/invite links except for allowed roles or channels.",
-    "Entfernt Link-Nachrichten, die von Webhooks gesendet werden. Normale Webhook-Nachrichten ohne Links bleiben erlaubt.": "Removes link messages sent by webhooks. Normal webhook messages without links remain allowed.",
-    "Blockiert gesperrte Domains und bekannte Discord-/Steam-Imitationsmuster.": "Blocks blocked domains and known Discord/Steam impersonation patterns.",
-    "Rollen, die Discord-Invites senden dürfen": "Roles allowed to send Discord invites",
-    "Nur diese Rollen umgehen den Invite-Filter, nicht den Scam- oder Webhook-Schutz.": "Only these roles bypass the invite filter, not scam or webhook protection.",
-    "Kanäle, in denen Discord-Invites erlaubt sind": "Channels where Discord invites are allowed",
-    "Nur diese Kanäle umgehen den Invite-Filter.": "Only these channels bypass the invite filter.",
-    "Eine Domain pro Zeile, z. B. fake-login.example. Maximal 100 Domains.": "One domain per line, e.g. fake-login.example. Maximum 100 domains.",
+    "Turns on the link checks selected below.": "Enables the link checks selected below.",
+    "Removes discord.gg and discord.com/invite links, except for allowed roles or channels.": "Removes discord.gg and discord.com/invite links except for allowed roles or channels.",
+    "Removes link messages sent by webhooks. Normal webhook messages without links remain allowed.": "Removes link messages sent by webhooks. Normal webhook messages without links remain allowed.",
+    "Blocks listed domains and known Discord/Steam impersonation patterns.": "Blocks blocked domains and known Discord/Steam impersonation patterns.",
+    "Roles allowed to post Discord invites": "Roles allowed to send Discord invites",
+    "Only these roles bypass the invite filter, not scam or webhook protection.": "Only these roles bypass the invite filter, not scam or webhook protection.",
+    "Channels where Discord invites are allowed": "Channels where Discord invites are allowed",
+    "Only these channels bypass the invite filter.": "Only these channels bypass the invite filter.",
+    "One domain per line, e.g. fake-login.example. Maximum 100 domains.": "One domain per line, e.g. fake-login.example. Maximum 100 domains.",
     "Die Ausnahmelisten gelten ausschließlich für Discord-Invite-Links. Scam-Erkennungen und verdächtige Links aus Webhooks werden weiterhin blockiert. Für die automatische Löschung benötigt IronWolf „Nachrichten verwalten“ im jeweiligen Kanal.": "The allowlists apply only to Discord invite links. Scam detections and suspicious webhook links are still blocked. IronWolf needs Manage Messages in the relevant channel to delete messages automatically.",
-    "Erkennt ungewöhnlich viele neue Mitglieder innerhalb eines Zeitfensters.": "Detects an unusually high number of new members within a time window.",
-    "Beitritte bis Alarm": "Joins before alert",
-    "Erkennungsfenster (Sekunden)": "Detection window (seconds)",
-    "Schutzphase (Sekunden)": "Lockdown duration (seconds)",
-    "Timeout-Dauer (Minuten)": "Timeout duration (minutes)",
-    "Accountalter-Hinweis (Tage)": "Account age threshold (days)",
-    "Reaktion während der Schutzphase": "Action during lockdown",
-    "Sicherheitshinweis: Das Accountalter ist nur ein Kontextsignal und löst allein keine Strafe aus. Im Modus „Timeout“ werden Nicht-Bot-Mitglieder, die während einer aktiven Schutzphase beitreten, für die eingestellte Dauer eingeschränkt. Benötigt „Mitglieder moderieren“ und eine passende Rollenposition.": "Security note: Account age is contextual information only and does not trigger a penalty by itself. In Timeout mode, non-bot members who join during an active lockdown are restricted for the configured duration. Requires Moderate Members and an appropriate role position.",
-    "So funktioniert die Schutzphase": "How the lockdown works",
-    "IronWolf zählt Nicht-Bot-Beitritte im konfigurierten Zeitfenster.": "IronWolf counts non-bot joins during the configured time window.",
-    "Wird die Schwelle erreicht, wird eine Schutzphase aktiviert und ein Sicherheitslog gesendet.": "When the threshold is reached, a lockdown is activated and a security log is sent.",
-    "Während der Schutzphase protokolliert der Bot Beitritte und führt – je nach gewählter Aktion – keine Moderation oder einen Timeout aus.": "During the lockdown, the bot logs joins and either takes no moderation action or applies a timeout, depending on the selected action.",
+    "Detects an unusual number of new members within a time window.": "Detects an unusually high number of new members within a time window.",
+    "Join threshold": "Joins before alert",
+    "Detection window (seconds)": "Detection window (seconds)",
+    "Protection period (seconds)": "Lockdown duration (seconds)",
+    "Timeout duration (minutes)": "Timeout duration (minutes)",
+    "Account age signal (days)": "Account age threshold (days)",
+    "Action during protection period": "Action during lockdown",
+    "Safety note: Account age is context only and does not trigger a punishment by itself. In Timeout mode, non-bot members who join during an active protection period are timed out for the configured duration. Requires Moderate Members and a suitable bot role position.": "Security note: Account age is contextual information only and does not trigger a penalty by itself. In Timeout mode, non-bot members who join during an active lockdown are restricted for the configured duration. Requires Moderate Members and an appropriate role position.",
+    "How the protection period works": "How the lockdown works",
+    "IronWolf counts non-bot joins during the configured detection window.": "IronWolf counts non-bot joins during the configured time window.",
+    "When the threshold is reached, a protection period starts and a security log is sent.": "When the threshold is reached, a lockdown is activated and a security log is sent.",
+    "During the protection period, the bot logs joins and applies the selected action to new members.": "During the lockdown, the bot logs joins and either takes no moderation action or applies a timeout, depending on the selected action.",
     "Serveraktivität im Überblick: Beitritte, Austritte und Nachrichten. Es werden nur Zähler und Zeitstempel gespeichert – keine Nachrichteninhalte.": "An overview of server activity: joins, leaves, and messages. Only counts and timestamps are stored — never message content.",
     "Letzte 24 Stunden": "Last 24 hours",
     "Letzte 7 Tage": "Last 7 days",
@@ -4982,7 +4982,7 @@ def teamlist_dashboard(guild_id):
         chosen = " selected" if str(channel.id) == selected_channel else ""
         channel_options.append(f'<option value="{channel.id}"{chosen}>#{html.escape(channel.name)}</option>')
     form += '<label for="teamlist_channel_id">Kanal für die Teamliste</label><select id="teamlist_channel_id" name="teamlist_channel_id">' + "".join(channel_options) + '</select>'
-    form += '<label for="teamlist_role_search">Teamrollen auswählen</label><div data-role-picker><div class="select-search-wrap"><input id="teamlist_role_search" data-role-search type="search" placeholder="Rolle suchen …" autocomplete="off" aria-label="Teamrollen durchsuchen"></div><div class="role-picker-tools"><button type="button" class="secondary" data-role-select-visible>Alle sichtbaren auswählen</button><button type="button" class="secondary" data-role-clear>Auswahl leeren</button><span class="selection-summary" data-role-summary>0 ausgewählt</span></div><small data-role-count class="select-search-count"></small><div class="role-picker">'
+    form += '<label for="teamlist_role_search">Teamrollen auswählen</label><div data-role-picker><div class="select-search-wrap"><input id="teamlist_role_search" data-role-search type="search" placeholder="Search roles…" autocomplete="off" aria-label="Teamrollen durchsuchen"></div><div class="role-picker-tools"><button type="button" class="secondary" data-role-select-visible>Alle sichtbaren auswählen</button><button type="button" class="secondary" data-role-clear>Auswahl leeren</button><span class="selection-summary" data-role-summary>0 selected</span></div><small data-role-count class="select-search-count"></small><div class="role-picker">'
     for role_id, role in sorted(valid_roles.items(), key=lambda item: item[1].position, reverse=True):
         chosen = " checked" if role_id in selected_roles else ""
         role_label = html.escape(role.name)
@@ -9602,19 +9602,19 @@ def guild_wolfshield(guild_id):
     )
     blocked_domains_value = html.escape("\n".join(str(value) for value in cfg.get("link_blocked_domains", [])))
     body = (
-        '<section class="card"><h1>🛡️ WolfShield · Security & Link Protection</h1>'
-        '<p class="muted">Konfiguriere Anti-Raid sowie den Schutz vor fremden Discord-Invites, verdächtigen Links und Link-Spam über Webhooks. '
-        'Änderungen werden serverbezogen gespeichert und im Dashboard-Audit protokolliert.</p>'
+        '<section class="card"><h1>🛡️ WolfShield · Link & Raid Protection</h1>'
+        '<p class="muted">Configure Anti-Raid and protection against unauthorized Discord invites, suspicious links, and webhook link spam. '
+        'Changes are saved per server and recorded in the dashboard audit log.</p>'
         + saved_notice +
         '<form method="post">' + _csrf_field() +
-        '<h2>🔗 Invite-, Webhook- & Scam-Link-Schutz</h2>'
-        '<label class="setting-row"><span><strong>Link-Schutz aktivieren</strong><small>Schaltet die darunter ausgewählten Link-Prüfungen ein.</small></span>'
+        '<h2>🔗 Invite, Webhook & Scam Link Protection</h2>'
+        '<label class="setting-row"><span><strong>Enable link protection</strong><small>Turns on the link checks selected below.</small></span>'
         '<input type="checkbox" name="link_protection_enabled" value="on"' + link_checked + '></label>'
-        '<label class="setting-row"><span><strong>Discord-Invite-Schutz</strong><small>Entfernt discord.gg- und discord.com/invite-Links, außer bei erlaubten Rollen oder in erlaubten Kanälen.</small></span>'
+        '<label class="setting-row"><span><strong>Discord invite protection</strong><small>Removes discord.gg and discord.com/invite links, except for allowed roles or channels.</small></span>'
         '<input type="checkbox" name="invite_link_protection_enabled" value="on"' + invite_checked + '></label>'
-        '<label class="setting-row"><span><strong>Webhook-Link-Schutz</strong><small>Entfernt Link-Nachrichten, die von Webhooks gesendet werden. Normale Webhook-Nachrichten ohne Links bleiben erlaubt.</small></span>'
+        '<label class="setting-row"><span><strong>Webhook link protection</strong><small>Removes link messages sent by webhooks. Normal webhook messages without links remain allowed.</small></span>'
         '<input type="checkbox" name="webhook_link_protection_enabled" value="on"' + webhook_checked + '></label>'
-        '<label class="setting-row"><span><strong>Scam-Link-Schutz</strong><small>Blockiert gesperrte Domains und bekannte Discord-/Steam-Imitationsmuster.</small></span>'
+        '<label class="setting-row"><span><strong>Scam link protection</strong><small>Blocks listed domains and known Discord/Steam impersonation patterns.</small></span>'
         '<input type="checkbox" name="scam_link_protection_enabled" value="on"' + scam_checked + '></label>'
         '<style>'
         '.link-pick{border:1px solid var(--border, #444);border-radius:12px;padding:12px;min-width:0}'
@@ -9626,41 +9626,41 @@ def guild_wolfshield(guild_id):
         '.link-pick-count{font-size:12px;color:var(--muted,#999)}'
         '</style>'
         '<div class="grid">'
-        '<div class="card link-pick"><strong>Rollen, die Discord-Invites senden dürfen</strong>'
-        '<small class="muted">Nur diese Rollen umgehen den Invite-Filter, nicht den Scam- oder Webhook-Schutz.</small>'
-        '<input class="link-pick-search" type="search" placeholder="🔎 Rolle suchen …" oninput="filterLinkPicker(this)">'
-        '<div class="link-pick-count" data-picker-count>0 ausgewählt</div><div class="link-pick-list" data-picker-list>' + role_options + '</div></div>'
-        '<div class="card link-pick"><strong>Kanäle, in denen Discord-Invites erlaubt sind</strong>'
-        '<small class="muted">Nur diese Kanäle umgehen den Invite-Filter.</small>'
-        '<input class="link-pick-search" type="search" placeholder="🔎 Kanal suchen …" oninput="filterLinkPicker(this)">'
-        '<div class="link-pick-count" data-picker-count>0 ausgewählt</div><div class="link-pick-list" data-picker-list>' + channel_options + '</div></div>'
+        '<div class="card link-pick"><strong>Roles allowed to post Discord invites</strong>'
+        '<small class="muted">Only these roles bypass the invite filter, not scam or webhook protection.</small>'
+        '<input class="link-pick-search" type="search" placeholder="🔎 Search roles…" oninput="filterLinkPicker(this)">'
+        '<div class="link-pick-count" data-picker-count>0 selected</div><div class="link-pick-list" data-picker-list>' + role_options + '</div></div>'
+        '<div class="card link-pick"><strong>Channels where Discord invites are allowed</strong>'
+        '<small class="muted">Only these channels bypass the invite filter.</small>'
+        '<input class="link-pick-search" type="search" placeholder="🔎 Search channels…" oninput="filterLinkPicker(this)">'
+        '<div class="link-pick-count" data-picker-count>0 selected</div><div class="link-pick-list" data-picker-list>' + channel_options + '</div></div>'
         '</div>'
         '<script>'
         'function filterLinkPicker(input){const card=input.closest(".link-pick");const q=input.value.trim().toLocaleLowerCase();card.querySelectorAll(".link-pick-item").forEach(item=>{item.style.display=item.dataset.search.includes(q)?"flex":"none"});}'
         'document.querySelectorAll(".link-pick").forEach(card=>{const update=()=>{const n=card.querySelectorAll("input[type=checkbox]:checked").length;card.querySelector("[data-picker-count]").textContent=n+" selected";};card.addEventListener("change",update);update();});'
         '</script>'
-        '<label class="card">Eigene Scam-Blockliste <small>Eine Domain pro Zeile, z. B. fake-login.example. Maximal 100 Domains.</small>'
+        '<label class="card">Custom scam blocklist <small>One domain per line, e.g. fake-login.example. Maximum 100 domains.</small>'
         '<textarea name="link_blocked_domains" rows="5" maxlength="3000">' + blocked_domains_value + '</textarea></label>'
-        '<p class="muted">Hinweis: Die Ausnahmelisten gelten ausschließlich für Discord-Invite-Links. Scam-Erkennungen und verdächtige Links aus Webhooks werden weiterhin blockiert. Für die automatische Löschung benötigt IronWolf „Nachrichten verwalten“ im jeweiligen Kanal.</p>'
+        '<p class="muted">Note: Allow lists apply only to Discord invite links. Scam detections and suspicious webhook links are still blocked. IronWolf needs Manage Messages in each channel to delete messages automatically.</p>'
         '<hr><h2>🛡️ Anti-Raid</h2>'
-        '<label class="setting-row"><span><strong>Anti-Raid aktivieren</strong><small>Erkennt ungewöhnlich viele neue Mitglieder innerhalb eines Zeitfensters.</small></span>'
+        '<label class="setting-row"><span><strong>Enable Anti-Raid</strong><small>Detects an unusual number of new members within a time window.</small></span>'
         '<input type="checkbox" name="anti_raid_enabled" value="on"' + checked + '></label>'
         '<div class="grid">'
-        '<label class="card">Beitritte bis Alarm <small>3–30 Mitglieder</small><input type="number" name="raid_threshold" min="3" max="30" required value="' + str(int(cfg.get("raid_threshold", 8) or 8)) + '"></label>'
-        '<label class="card">Erkennungsfenster (Sekunden) <small>5–60 Sekunden</small><input type="number" name="raid_window_seconds" min="5" max="60" required value="' + str(int(cfg.get("raid_window_seconds", 10) or 10)) + '"></label>'
-        '<label class="card">Schutzphase (Sekunden) <small>15–600 Sekunden</small><input type="number" name="raid_lockdown_seconds" min="15" max="600" required value="' + str(int(cfg.get("raid_lockdown_seconds", 60) or 60)) + '"></label>'
-        '<label class="card">Timeout-Dauer (Minuten) <small>1–1440 Minuten</small><input type="number" name="raid_timeout_minutes" min="1" max="1440 required value="' + str(int(cfg.get("raid_timeout_minutes", 10) or 10)) + '"></label>'
-        '<label class="card">Accountalter-Hinweis (Tage) <small>0 = nur protokollieren, keine Altersgrenze</small><input type="number" name="raid_min_account_age_days" min="0" max="365" required value="' + str(int(cfg.get("raid_min_account_age_days", 0) or 0)) + '"></label>'
-        '<label class="card">Reaktion während der Schutzphase <small>Kann jederzeit angepasst werden</small><select name="raid_action">' + action_options + '</select></label>'
-        '</div><p class="muted">Sicherheitshinweis: Das Accountalter ist nur ein Kontextsignal und löst allein keine Strafe aus. Im Modus „Timeout“ werden Nicht-Bot-Mitglieder, die während einer aktiven Schutzphase beitreten, für die eingestellte Dauer eingeschränkt. Benötigt „Mitglieder moderieren“ und eine passende Rollenposition.</p>'
-        '<button type="submit">💾 WolfShield speichern</button></form></section>'
-        '<section class="card"><h2>So funktioniert die Schutzphase</h2>'
-        '<ol><li>IronWolf zählt Nicht-Bot-Beitritte im konfigurierten Zeitfenster.</li>'
-        '<li>Wird die Schwelle erreicht, wird eine Schutzphase aktiviert und ein Sicherheitslog gesendet.</li>'
-        '<li>Während der Schutzphase protokolliert der Bot Beitritte und führt – je nach gewählter Aktion – keine Moderation oder einen Timeout aus.</li>'
+        '<label class="card">Join threshold <small>3–30 Mitglieder</small><input type="number" name="raid_threshold" min="3" max="30" required value="' + str(int(cfg.get("raid_threshold", 8) or 8)) + '"></label>'
+        '<label class="card">Detection window (seconds) <small>5–60 Sekunden</small><input type="number" name="raid_window_seconds" min="5" max="60" required value="' + str(int(cfg.get("raid_window_seconds", 10) or 10)) + '"></label>'
+        '<label class="card">Protection period (seconds) <small>15–600 Sekunden</small><input type="number" name="raid_lockdown_seconds" min="15" max="600" required value="' + str(int(cfg.get("raid_lockdown_seconds", 60) or 60)) + '"></label>'
+        '<label class="card">Timeout duration (minutes) <small>1–1440 Minuten</small><input type="number" name="raid_timeout_minutes" min="1" max="1440" required value="' + str(int(cfg.get("raid_timeout_minutes", 10) or 10)) + '"></label>'
+        '<label class="card">Account age signal (days) <small>0 = log only, no age threshold</small><input type="number" name="raid_min_account_age_days" min="0" max="365" required value="' + str(int(cfg.get("raid_min_account_age_days", 0) or 0)) + '"></label>'
+        '<label class="card">Action during protection period <small>Can be changed at any time</small><select name="raid_action">' + action_options + '</select></label>'
+        '</div><p class="muted">Safety note: Account age is context only and does not trigger a punishment by itself. In Timeout mode, non-bot members who join during an active protection period are timed out for the configured duration. Requires Moderate Members and a suitable bot role position.</p>'
+        '<button type="submit">💾 Save WolfShield settings</button></form></section>'
+        '<section class="card"><h2>How the protection period works</h2>'
+        '<ol><li>IronWolf counts non-bot joins during the configured detection window.</li>'
+        '<li>When the threshold is reached, a protection period starts and a security log is sent.</li>'
+        '<li>During the protection period, the bot logs joins and applies the selected action to new members.</li>'
         '</ol><p><a href="/guild/' + gid + '/wolfpulse">WolfPulse · Berechtigungen prüfen ↗</a> · <a href="/guild/' + gid + '">Zur Server-Konfiguration ↗</a></p></section>'
     )
-    return _page("WolfShield · Security & Link Protection", body)
+    return _page("WolfShield · Link & Raid Protection", body)
 
 
 
