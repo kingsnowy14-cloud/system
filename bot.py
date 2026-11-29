@@ -321,7 +321,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
         embeds[1].add_field(
             name="🔨 Moderation tools",
             value=(
-                "• Warn members and review or clear warnings: **/warn**, **/warnings**, **/clear-warnings**.\n"
+                "• Warn members and review or clear saved warnings.\n"
                 "• Timeout, kick, ban, untimeout and unban members.\n"
                 "• Bulk-delete messages, configure slowmode, and lock or unlock channels.\n"
                 "• Review moderation cases and their history."
@@ -419,7 +419,7 @@ def build_ironwolf_feature_overview_embeds(language="en"):
         embeds[1].add_field(
             name="🔨 Moderation",
             value=(
-                "• Mitglieder verwarnen und Warnungen ansehen oder löschen: **/warn**, **/warnings**, **/clear-warnings**.\n"
+                "• Mitglieder verwarnen und gespeicherte Warnungen ansehen oder löschen.\n"
                 "• Mitglieder timeouten, kicken oder bannen; Timeouts und Banns aufheben.\n"
                 "• Nachrichten löschen, Slowmode einstellen sowie Kanäle sperren und entsperren.\n"
                 "• Moderationsfälle und ihren Verlauf nachvollziehen."
