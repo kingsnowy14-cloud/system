@@ -2056,7 +2056,13 @@ def _translate_dashboard(value, language):
     if language == "en":
         # Apply local, deterministic phrase replacements for legacy German labels.
         for source, translated in _DASHBOARD_ENGLISH_TRANSLATIONS:
-            value = value.replace(source, translated)
+            # Match whole words/phrases only; avoid corrupting German compounds such as
+            # "Mitglieder" when translating the standalone label "Mitglied".
+            value = re.sub(
+                r"(?<!\\w)" + re.escape(source) + r"(?!\\w)",
+                lambda _match, replacement=translated: replacement,
+                value,
+            )
         return value
     if language == "de":
         # Prefer exact local translations, then translate remaining visible HTML text
