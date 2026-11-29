@@ -6232,6 +6232,13 @@ def _voice_support_soundboard_reference(source):
 
 def _voice_support_resolve_stream(source):
     """Resolve supported media pages to a real audio stream and its HTTP headers."""
+    from pathlib import Path
+    local_source = Path(str(source))
+    if local_source.is_file():
+        if local_source.stat().st_size <= 0:
+            raise RuntimeError("The uploaded audio file is empty.")
+        print(f"[VOICE SUPPORT] Using uploaded local audio file: {local_source} ({local_source.stat().st_size} bytes).", flush=True)
+        return str(local_source), {}
     try:
         from yt_dlp import YoutubeDL
         options = {
@@ -6359,8 +6366,10 @@ async def _run_voice_support_audio(guild, channel, requester_id, source):
                     before_options=before_options if stream_url.startswith("https://") else "-nostdin",
                     options="-vn -loglevel warning",
                 )
+                if voice_client.is_playing():
+                    voice_client.stop()
                 voice_client.play(audio, after=_after_play)
-                print(f"[VOICE SUPPORT] Audio playback started in guild {guild.id}, channel {channel.id}.", flush=True)
+                print(f"[VOICE SUPPORT] AUDIO_PLAY_STARTED guild={guild.id} channel={channel.id} ffmpeg=available opus_loaded={discord.opus.is_loaded()} stream_host={urlparse(stream_url).hostname or 'local-file'}.", flush=True)
                 await finished.wait()
                 print(f"[VOICE SUPPORT] Audio playback finished in guild {guild.id}, channel {channel.id}.", flush=True)
                 if playback_error["value"]:
@@ -6755,8 +6764,17 @@ async def voice_support_waiting_room(member, before, after):
             view=ClaimVoiceSupportView(claim_label),
             allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
         )
-        _voice_support_request_messages[(member.guild.id, member.id, after.channel.id)] = request_message.id
+        request_key = (member.guild.id, member.id, after.channel.id)
+        _voice_support_request_messages[request_key] = request_message.id
         print(f"[VOICE SUPPORT] Request created in guild {member.guild.id}: message={request_message.id}, notification_channel={notification.id}, requester={member.id}, waiting_room={after.channel.id}, bot_language={cfg.get('bot_language', 'auto')!r}, resolved_language={server_language(member.guild.id)!r}.", flush=True)
+        # A member can leave while Discord is creating the notification message.
+        # Re-check after send so that a very fast leave cannot leave an active claim button behind.
+        if member.voice is None or member.voice.channel is None or member.voice.channel.id != after.channel.id:
+            await _voice_support_expire_request_message(request_message, member.guild.id)
+            _voice_support_request_messages.pop(request_key, None)
+            _support_pending.discard(key)
+            print(f"[VOICE SUPPORT] Request {request_message.id} expired immediately because requester {member.id} had already left waiting room {after.channel.id}.", flush=True)
+            return
         voice_client = member.guild.voice_client
         if voice_client is None or not voice_client.is_connected():
             await after.channel.connect()
