@@ -5910,7 +5910,7 @@ async def security_log(guild: discord.Guild, title: str, description: str, color
     if isinstance(channel, discord.TextChannel):
         try:
             embed = create_embed(title=title, description=description, color=color,
-                                  timestamp=datetime.now(timezone.utc))
+                                  timestamp=datetime.now(timezone.utc), guild=guild)
             await channel.send(embed=embed)
         except discord.HTTPException:
             pass
@@ -6588,6 +6588,7 @@ async def ai_knowledge_command(interaction: discord.Interaction):
 
 @bot.event
 async def on_message(message: discord.Message):
+    _current_command_guild_id.set(message.guild.id if message.guild else None)
     # Webhook messages are bot-authored and do not enter the regular member path.
     if message.guild and message.webhook_id:
         webhook_cfg = guild_config(message.guild.id)
@@ -7101,6 +7102,7 @@ async def on_voice_state_update(
     after: discord.VoiceState,
 ):
     """Track voice time and manage configured temporary voice channels."""
+    _current_command_guild_id.set(member.guild.id)
     cfg = guild_config(member.guild.id)
     trigger_id = cfg.get("tempvoice_trigger")
     try:
@@ -7628,6 +7630,7 @@ async def ensure_private_roles_for_existing_guilds():
 
 @bot.event
 async def on_guild_join(guild: discord.Guild):
+    _current_command_guild_id.set(guild.id)
     # New servers start with every available command disabled. Existing server
     # configurations are never overwritten when the bot rejoins.
     guild_key = str(guild.id)
@@ -7856,6 +7859,7 @@ async def refresh_invite_leaderboard(guild: discord.Guild):
 
 @bot.event
 async def on_member_join(member: discord.Member):
+    _current_command_guild_id.set(member.guild.id)
     if not member.bot:
         if guild_has_feature(guild_config(member.guild.id), "wolfanalytics"):
             wolfanalytics_record(member.guild.id, "join")
@@ -8085,6 +8089,7 @@ async def on_member_ban(guild: discord.Guild, user: discord.User):
 
 @bot.event
 async def on_member_remove(member: discord.Member):
+    _current_command_guild_id.set(member.guild.id)
     if not member.bot:
         if guild_has_feature(guild_config(member.guild.id), "wolfanalytics"):
             wolfanalytics_record(member.guild.id, "leave")
