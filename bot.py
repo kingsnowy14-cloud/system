@@ -11493,14 +11493,15 @@ async def _send_rp_panel(guild_id, channel_id, role_id, title, description, star
 bot.send_rp_panel = _send_rp_panel
 
 
-# Rotate IronWolf's public Discord presence every minute.
+# Rotate IronWolf's public Discord presence; briefly highlight deployments with code changes.
 _PRESENCE_ROTATION_TASK = None
+_PRESENCE_CHANGE_NOTICE = False
 _IRONWOLF_SUPPORT_URL = "https://discord.gg/T3AYmFmbrS"
 _IRONWOLF_WEBSITE_URL = "https://king-snowy-at.base44.app/"
 
 
 async def ironwolf_presence_rotation():
-    """Cycle through public bot statistics and useful links once per minute."""
+    """Show a short website-update notice after code changes, then resume normal rotation."""
     activities = (
         lambda: f"Servers: {len(bot.guilds):,}",
         lambda: f"Members: {sum((guild.member_count or len(guild.members)) for guild in bot.guilds):,}",
@@ -11509,27 +11510,37 @@ async def ironwolf_presence_rotation():
         lambda: f"Dashboard: https://ironwolf-bot.up.railway.app/",
     )
     index = 0
+    notice_until = time.monotonic() + 180 if _PRESENCE_CHANGE_NOTICE else 0
     while not bot.is_closed():
         try:
+            if notice_until and time.monotonic() < notice_until:
+                activity_name = "Website changes · Updates"
+                delay = min(30, max(1, int(notice_until - time.monotonic())))
+            else:
+                activity_name = activities[index]()
+                delay = 55 if index in (3, 4) else 30
+                index = (index + 1) % len(activities)
             await bot.change_presence(
                 status=discord.Status.dnd,
                 activity=discord.Activity(
                     type=discord.ActivityType.watching,
-                    name=activities[index](),
+                    name=activity_name,
                 ),
             )
-            print(f"[PRESENCE] Updated activity: {activities[index]()}", flush=True)
+            print(f"[PRESENCE] Updated activity: {activity_name}", flush=True)
         except discord.HTTPException as exc:
             print(f"[PRESENCE] Could not update activity: {type(exc).__name__}: {exc}", flush=True)
-        # Keep statistics/help visible for 30 seconds; links stay visible for 55 seconds.
-        delay = 55 if index in (3, 4) else 30
-        index = (index + 1) % len(activities)
         await asyncio.sleep(delay)
 
 
 @bot.event
 async def on_ready():
 
+    global _PRESENCE_CHANGE_NOTICE
+    startup_changes = record_module_changes()
+    _PRESENCE_CHANGE_NOTICE = any(
+        entry.get("change") != "Initial setup" for entry in startup_changes
+    )
     migrate_all_guild_configs()
     # Restore persistent temporary-voice owner panels after bot restarts.
     for channel_id, metadata in list(data.get("temp_voice_channels", {}).items()):
