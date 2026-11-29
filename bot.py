@@ -631,6 +631,15 @@ DEFAULT_GUILD_CONFIG = {
     "scam_link_protection_enabled": False,
     "allowed_invite_role_ids": [],
     "allowed_invite_channel_ids": [],
+    "protection_links_allowed_role_ids": [],
+    "protection_links_allowed_channel_ids": [],
+    "protection_invites_allowed_role_ids": [],
+    "protection_invites_allowed_channel_ids": [],
+    "protection_webhooks_allowed_role_ids": [],
+    "protection_webhooks_allowed_channel_ids": [],
+    "protection_scams_allowed_role_ids": [],
+    "protection_scams_allowed_channel_ids": [],
+    "anti_raid_exempt_role_ids": [],
     "link_blocked_domains": [],
     "honeypot_channel": None,
     "honeypot_enabled": False,
@@ -5756,13 +5765,29 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
 
     member = message.author if isinstance(message.author, discord.Member) else None
     role_ids = {role.id for role in getattr(member, "roles", [])}
-    allowed_roles = {int(value) for value in cfg.get("allowed_invite_role_ids", []) if str(value).isdigit()}
-    allowed_channels = {int(value) for value in cfg.get("allowed_invite_channel_ids", []) if str(value).isdigit()}
-    invite_allowed = bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
-    # The configured allow-list is a global exemption for this message,
-    # including scam-domain and webhook-link checks (not just Discord invites).
-    if invite_allowed:
+    def module_allowed(module, legacy_roles=(), legacy_channels=()):
+        roles = cfg.get("protection_" + module + "_allowed_role_ids", legacy_roles)
+        channels = cfg.get("protection_" + module + "_allowed_channel_ids", legacy_channels)
+        allowed_roles = {int(value) for value in roles if str(value).isdigit()}
+        allowed_channels = {int(value) for value in channels if str(value).isdigit()}
+        return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
+
+    # General link exceptions bypass all link submodules. Otherwise every
+    # submodule evaluates only its own independent allow-list.
+    if module_allowed("links"):
         return findings
+    invite_allowed = module_allowed(
+        "invites", cfg.get("allowed_invite_role_ids", []), cfg.get("allowed_invite_channel_ids", [])
+    )
+    webhook_allowed = module_allowed("webhooks")
+    scam_allowed = module_allowed("scams")
+    if has_scam and cfg.get("scam_link_protection_enabled", False) and not scam_allowed:
+        findings.append("Verdächtiger bzw. gesperrter Scam-Link")
+    if has_invite and cfg.get("invite_link_protection_enabled", False) and not invite_allowed:
+        findings.append("Nicht erlaubter Discord-Invite-Link")
+    if message.webhook_id and cfg.get("webhook_link_protection_enabled", False) and not webhook_allowed and (has_invite or has_scam or bool(urls)):
+        findings.append("Link in einer Webhook-Nachricht")
+    return findings
     if has_scam and cfg.get("scam_link_protection_enabled", False):
         findings.append("Verdächtiger bzw. gesperrter Scam-Link")
     if has_invite and cfg.get("invite_link_protection_enabled", False) and not invite_allowed:
@@ -8051,8 +8076,15 @@ async def on_member_join(member: discord.Member):
             await member.add_roles(unverified_role, reason="Neue Mitglieder müssen sich verifizieren")
         except (discord.Forbidden, discord.HTTPException) as exc:
             print(f"[VERIFY] Could not assign unverified role: {type(exc).__name__}: {exc}")
-    # Preserve the existing anti-raid behavior: bot joins do not count as member raids.
+    # Preserve the existing anti-raid behavior: bots and explicitly trusted
+    # roles are excluded from raid counting and protection actions.
     if member.bot or not cfg.get("anti_raid_enabled", False):
+        return
+    exempt_roles = {
+        int(value) for value in cfg.get("anti_raid_exempt_role_ids", [])
+        if str(value).isdigit()
+    }
+    if any(role.id in exempt_roles for role in member.roles):
         return
 
     now = time.monotonic()
