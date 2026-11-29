@@ -117,7 +117,7 @@ def register():
             + (" checked" if ch.id in configured_ids else "") + ' style="width:auto;margin:0;">'
             + '<span>' + html.escape(ch.name) + '</span></label>' for ch in guild.voice_channels
         )
-        waiting_limit_note = ('<div class="notice">⭐ Premium Voice Support: bis zu 5 Warteräume.</div>' if premium_voice else '<div class="notice">Free: 1 Warteraum. Premium ermöglicht bis zu 5.</div>')
+        waiting_limit_note = ('<div class="notice">⭐ Premium: up to 5 waiting rooms.</div>' if premium_voice else '<div class="notice">Free plan: 1 waiting room. Premium unlocks up to 5.</div>')
         notification_opts = options(guild.text_channels, cfg.get("voice_support_notification_channel"), "— Select a notification channel —")
         role_opts = options([r for r in guild.roles if not r.is_default() and not r.managed], cfg.get("voice_support_role"), "— Select a support role —")
         category_opts = options(guild.categories, cfg.get("voice_support_category"), "— Automatically create a private support category —")
@@ -236,7 +236,7 @@ def register():
             + '<p class="muted">IronWolf joins the waiting room when a request is posted, moves into the support room when a request is claimed, and leaves when the requester disconnects.</p>'
             + '<p><a class="button secondary" href="/guild/' + gid + '">← Back to server dashboard</a></p>'
         )
-        return d._render(guild.name + " · Sprach-Support", body)
+        return d._render(guild.name + " · Voice Support", body)
 
 
     @d.app.route("/guild/<guild_id>/security-center", methods=["GET"])
