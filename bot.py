@@ -6135,13 +6135,8 @@ def _voice_support_text(guild_id, english, german):
     return german if server_language(guild_id) == "de" else english
 
 
-def _voice_support_text(guild_id, english, german):
-    """Return one deterministic language variant; never mix both in a server message."""
-    return german if server_language(guild_id) == "de" else english
-
-
 def _voice_support_configured_text(guild_id, value, english, german):
-    if not value or value in {english, german, "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."}:
+    if not value or value in {english, german, "🎧 Voice-Support benötigt", "Ein Mitglied benötigt Hilfe. Klicke auf den Button, um den Support zu übernehmen."}:
         return _voice_support_text(guild_id, english, german)
     return bot_text(guild_id, str(value))
 
