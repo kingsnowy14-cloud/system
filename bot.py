@@ -5579,7 +5579,11 @@ async def _apply_protection_action(member: discord.Member, action: str, reason: 
             records.append({"reason": reason, "timestamp": datetime.now(timezone.utc).isoformat()})
             del records[:-50]
             save_json(DATA_FILE, data)
-            return True, "Verwarnung gespeichert."
+            try:
+                await member.send(f"⚠️ Du hast auf **{member.guild.name}** eine Verwarnung von IronWolf erhalten. Grund: {reason}")
+                return True, "Verwarnung gespeichert und per DM gesendet."
+            except (discord.Forbidden, discord.HTTPException):
+                return True, "Verwarnung gespeichert; Direktnachricht konnte nicht zugestellt werden."
         if action == "timeout":
             minutes = max(1, min(1440, int(timeout_minutes or 2)))
             await member.timeout(datetime.now(timezone.utc) + timedelta(minutes=minutes), reason=reason)
@@ -5591,6 +5595,10 @@ async def _apply_protection_action(member: discord.Member, action: str, reason: 
         return True, "Mitglied gebannt."
     except (discord.Forbidden, discord.HTTPException, TypeError, ValueError) as exc:
         return False, f"Aktion {action.upper()} fehlgeschlagen ({type(exc).__name__})."
+
+
+bot._apply_protection_action = _apply_protection_action
+bot._guild_config = guild_config
 
 
 async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
@@ -5857,7 +5865,10 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
             if banned:
                 dm_text = f"Du wurdest von **{message.guild.name}** durch den Link-Schutz gebannt. Grund: {', '.join(findings)}."
             elif configured_action in {"warn", "timeout", "kick", "ban"}:
-                dm_text = f"Deine Nachricht auf **{message.guild.name}** wurde durch den Link-Schutz entfernt. Grund: {', '.join(findings)}. Aktion: {punishment_note}"
+                if configured_action == "warn":
+                    dm_text = None
+                else:
+                    dm_text = f"Deine Nachricht auf **{message.guild.name}** wurde durch den Link-Schutz entfernt. Grund: {', '.join(findings)}. Aktion: {punishment_note}"
             elif warning_count is not None and warning_count >= 3:
                 dm_text = (
                     f"Du hast auf **{message.guild.name}** bereits 3/3 Verwarnungen erreicht. "
@@ -5873,7 +5884,8 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
                     f"Deine Nachricht auf **{message.guild.name}** wurde wegen des Link-Schutzes "
                     f"entfernt. Grund: {', '.join(findings)}."
                 )
-            await author.send(dm_text)
+            if dm_text:
+                await author.send(dm_text)
         except (discord.Forbidden, discord.HTTPException):
             pass
     return True
@@ -7979,7 +7991,7 @@ async def on_member_join(member: discord.Member):
     except (TypeError, ValueError):
         threshold = 8
     try:
-        timeout_minutes = max(1, min(60, int(cfg.get("raid_timeout_minutes", 10) or 10)))
+        timeout_minutes = max(1, min(1440, int(cfg.get("raid_timeout_minutes", 10) or 10)))
     except (TypeError, ValueError):
         timeout_minutes = 10
     try:
