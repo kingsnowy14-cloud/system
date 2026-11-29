@@ -1707,6 +1707,7 @@ def _module_navigation():
         ("roles", "🎖️ Roles & Rewards", "?section=roles#settings-panel"),
         ("verification", "🔐 Member Verification", "/verification"),
         ("verified-accounts", "🎮 Gaming Account Verification", "/verified-accounts"),
+        ("invite-tracker", "📨 Invite Tracker (Free)", "?section=general#settings-panel"),
 
         ("__ai_category__", "⚙️ SERVER & ROLEPLAY", ""),
         ("channels", "📡 Channels & Logs", "?section=channels#settings-panel"),
@@ -1753,10 +1754,7 @@ def _module_navigation():
         ("premium-custom-bot", "🤖 Custom Bot Profile Pro", "/custom-bot"),
         ("premium-security", "🛡️ Security Pro", "/commands"),
         ("premium-automation", "📣 Automation Pro", "/automation"),
-        ("premium-invite", "📨 Invite Tracker Pro", "?section=general#settings-panel"),
-        ("premium-boost", "🚀 Server Boost System Pro", "/server-boost"),
         ("premium-applications", "📝 Applications Pro", "/applications"),
-        ("premium-shifts", "⏱️ Shift Tracker Pro", "/shifts"),
         ("premium-analytics", "📊 WolfAnalytics", "/wolfanalytics"),
     )
     links = []
@@ -2053,7 +2051,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Belohnungsrolle für Level": "Reward role for level",
     "Discord-Rolle erstellt. Du kannst sie jetzt im Nachrichten-Editor für einen Rollen-Button auswählen.": "Discord role created. You can now select it for a role button in the message editor.",
     "Wähle den Sprachkanal, über den Nutzer temporäre Räume erstellen, und die Zielkategorie.": "Choose the voice channel members use to create temporary rooms and the destination category.",
-    "Invite-Tracker aktivieren (Premium erforderlich)": "Enable Invite Tracker (Premium required)",
+    "Invite-Tracker aktivieren (Premium erforderlich)": "Enable Invite Tracker (Free)",
     "Log-, Level-Up-, Ticket-, Vorschlags- und Verifizierungskanäle": "Log, level-up, ticket, suggestion, and verification channels",
     "Trigger und Zielkategorie für temporäre Räume": "Trigger and destination category for temporary channels",
     "Befehle & Slash-Commands ansehen": "View commands and slash commands",
@@ -6250,6 +6248,7 @@ def guild_page(guild_id):
             ("📝", "Applications", "Manage member and staff applications", "/applications"),
             ("🎟️", "Support Tickets", "Ticket panels and support teams", "/tickets"),
             ("🆘", "Quick Support", "Automatic support-team pings in tickets", "/quick-support"),
+            ("📨", "Invite Tracker (Free)", "Track member invitations and rewards", "?section=general#settings-panel"),
         ]),
         ("🎭 Roles & Member Access", [
             ("🎭", "AutoRole", "Assign roles automatically to new members", "/auto-role"),
@@ -6303,7 +6302,6 @@ def guild_page(guild_id):
             ("✨", "Premium Overview", "View premium features and availability", "/premium"),
             ("🎟️", "Ticket System Pro", "Advanced ticket-system features", "/tickets"),
             ("🛡️", "Security Pro", "Premium security command controls", "/commands"),
-            ("📨", "Invite Tracker", "Track member invitations", "?section=general#settings-panel"),
             ("📊", "WolfAnalytics", "Advanced server analytics", "/wolfanalytics"),
         ]),
     ]
@@ -6315,7 +6313,6 @@ def guild_page(guild_id):
                 "/ai": "ticket", "/tickets": "ticket", "/branding": "branding",
                 "/custom-bot": "custom_bot",
                 "/automation": "automation", "/applications": "applications",
-                "/shifts": "shift_tracker",
                 "/wolfanalytics": "wolfanalytics",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
@@ -7999,9 +7996,7 @@ def guild_shifts(guild_id):
             log_channel = guild.get_channel(int(log_channel_id)) if log_channel_id.isdigit() else None
             if not isinstance(channel, discord.TextChannel) or not isinstance(log_channel, discord.TextChannel):
                 abort(400, "Bitte gültige Textkanäle für Panel und Protokoll auswählen.")
-            from bot import guild_config
-            premium = guild_has_feature(guild_config(guild.id), "shift_tracker")
-            limit = 5 if premium else 2
+            limit = 5
             if len(guild_data["panels"]) >= limit:
                 abort(403, f"Das {('Premium' if premium else 'Free')}-Limit von {limit} Schicht-Panels ist erreicht.")
             cog = _bot.get_cog("ShiftTracker") if _bot else None
@@ -8123,9 +8118,7 @@ def guild_shifts(guild_id):
     from datetime import datetime as _dt
     panels = guild_data["panels"]
     shifts = guild_data["shifts"]
-    from bot import guild_config
-    premium = guild_has_feature(guild_config(guild.id), "shift_tracker")
-    limit = 5 if premium else 2
+    limit = 5
     channels = [item for item in guild.text_channels]
     channel_options = '<option value="">Kanal auswählen …</option>' + ''.join(
         '<option value="' + str(item.id) + '">' + html.escape(item.name) + '</option>' for item in channels
