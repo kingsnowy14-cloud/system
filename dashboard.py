@@ -1480,6 +1480,34 @@ main{{position:relative!important;z-index:1!important;}}
 .module-nav-list{{min-height:0!important;}}
 .module-nav{{scroll-padding-block:16px!important;}}
 
+
+/* IRONWOLF // GALACTIC WOLF COMMAND UI */
+:root{{--bg:#050912;--panel:#0b1422;--panel2:#101e31;--text:#eaf5ff;--muted:#91a9c2;--accent:#69e5ff;--accent2:#c3f6ff;--border:rgba(91,190,224,.22);--shadow:0 24px 70px rgba(0,0,0,.52);--glow:rgba(25,168,218,.18);}}
+body{{background:radial-gradient(ellipse at 50% -18%,rgba(19,87,132,.35),transparent 42%),radial-gradient(ellipse at 0% 50%,rgba(0,188,212,.10),transparent 34%),linear-gradient(180deg,#050912 0%,#080f1c 48%,#03060d 100%)!important;background-attachment:fixed!important;}}
+body::before{{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;background-image:linear-gradient(rgba(99,201,235,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(99,201,235,.07) 1px,transparent 1px);background-size:54px 54px;mask-image:linear-gradient(to bottom,black,transparent 85%);}}
+.top-nav{{background:linear-gradient(100deg,rgba(3,8,16,.98),rgba(8,21,36,.97),rgba(3,8,16,.98))!important;border-bottom:1px solid rgba(89,221,255,.32)!important;box-shadow:0 8px 36px rgba(0,0,0,.55),0 1px 0 rgba(79,213,255,.1)!important;}}
+.top-nav .brand-mark{{color:#eafaff!important;letter-spacing:2px!important;text-shadow:0 0 16px rgba(70,219,255,.4)!important;}}
+.top-nav .brand-mark::first-letter{{color:#72edff!important;}}
+nav a.nav-server,.top-nav a.nav-server{{background:linear-gradient(120deg,rgba(16,87,120,.35),rgba(17,37,66,.65))!important;border-color:rgba(88,207,239,.28)!important;color:#c9f5ff!important;}}
+.card{{background:linear-gradient(145deg,rgba(12,25,42,.96),rgba(6,14,26,.98))!important;border:1px solid rgba(89,190,224,.2)!important;border-radius:15px!important;box-shadow:0 18px 48px rgba(0,0,0,.42),inset 0 1px rgba(178,239,255,.035)!important;backdrop-filter:blur(16px)!important;}}
+.card::before{{height:2px!important;background:linear-gradient(90deg,#67edff,#287ebc 48%,transparent)!important;box-shadow:0 0 16px rgba(77,221,255,.5)!important;}}
+.card::after{{background:rgba(31,163,205,.12)!important;}}
+h1,h2{{color:#effaff!important;text-shadow:0 0 24px rgba(73,196,231,.12);}}
+h3{{color:#7feaff!important;letter-spacing:1.5px!important;}}
+a{{color:#83eaff;}}
+button,.button{{background:linear-gradient(120deg,#8af1ff,#319bc8 55%,#23608e)!important;color:#04111c!important;border:1px solid rgba(149,241,255,.48)!important;box-shadow:0 7px 22px rgba(20,166,210,.16)!important;text-transform:uppercase;letter-spacing:.35px;}}
+button.secondary,.button.secondary{{background:linear-gradient(120deg,rgba(22,51,75,.9),rgba(10,24,41,.95))!important;color:#d9f7ff!important;border-color:rgba(92,191,224,.27)!important;}}
+input[type=text],input[type=password],input[type=search],select,textarea{{background:rgba(3,10,19,.9)!important;border-color:rgba(88,190,223,.27)!important;color:#e8faff!important;}}
+input:focus,select:focus,textarea:focus{{border-color:#65e8ff!important;box-shadow:0 0 0 3px rgba(69,211,243,.13),0 0 18px rgba(53,195,231,.1)!important;}}
+.pill{{background:rgba(36,159,192,.13)!important;border-color:rgba(89,218,244,.35)!important;color:#a8f3ff!important;}}
+.module-nav{{background:linear-gradient(180deg,rgba(5,14,25,.98),rgba(4,9,18,.98))!important;border-right:1px solid rgba(77,194,225,.2)!important;}}
+.module-nav-link{{border:1px solid transparent!important;color:#b9cede!important;}}
+.module-nav-link:hover{{background:rgba(38,148,185,.15)!important;border-color:rgba(79,213,245,.25)!important;color:#e4fbff!important;}}
+.module-nav-link.is-active,.module-nav-link.active,.module-nav-link[aria-current="page"]{{background:linear-gradient(90deg,rgba(28,154,192,.23),rgba(18,47,75,.32))!important;border-color:rgba(95,222,248,.38)!important;color:#bdf7ff!important;box-shadow:inset 3px 0 #67eaff,0 0 18px rgba(44,190,225,.08)!important;}}
+.dashboard-metric{{background:linear-gradient(145deg,rgba(10,28,46,.95),rgba(5,13,24,.96))!important;border-color:rgba(85,188,222,.2)!important;}}
+::selection{{background:rgba(75,215,244,.32);color:#fff;}}
+@media(prefers-reduced-motion:no-preference){{.card,.dashboard-card,button,.button{{transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(94,224,255,.48)!important;box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 22px rgba(45,193,228,.08)!important;}}}}
+
 {home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>Powered by IronWolf Studios</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
