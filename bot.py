@@ -170,6 +170,66 @@ async def load_published_system_modules():
             print(f"[SYSTEM MODULE] Could not restore {record.get('name', module_id)}: {type(exc).__name__}: {exc}", flush=True)
 
 
+async def send_voice_support_release_announcement():
+    """Send the one-time Voice Support release announcement to the IronWolf news channel."""
+    marker = data_path("voice_support_announcement.json")
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+        if isinstance(previous, dict) and previous.get("message_id"):
+            print("[VOICE SUPPORT] Release announcement already sent; skipping.", flush=True)
+            return
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    channel_id = 1566181537655816303
+    channel = bot.get_channel(channel_id)
+    if channel is None:
+        channel = await bot.fetch_channel(channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        raise RuntimeError("Der konfigurierte Voice-Support-Ankündigungskanal ist kein Textkanal.")
+
+    website_url = "https://ironwolf-bot.up.railway.app"
+    embed = discord.Embed(
+        title="🎧 IronWolf · Voice Support ist verfügbar",
+        description=(
+            "Mit dem Voice Support können Mitglieder direkt über einen Discord-Sprachkanal Hilfe anfordern. "
+            "Das Support-Team kann Anfragen mit einem Klick übernehmen und Mitglieder in private Support-Räume verschieben."
+        ),
+        url=website_url,
+        color=discord.Color.from_rgb(74, 145, 255),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.add_field(
+        name="✨ Funktionen",
+        value=(
+            "• Automatische Erkennung im Warteraum\n"
+            "• Audio-Hinweise und konfigurierbare Ansagen\n"
+            "• Anfrage mit einem Klick übernehmen\n"
+            "• Private Support-Räume und automatischer Wechsel\n"
+            "• Warteraum-Mute und automatische Bereinigung"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="⚙️ Einrichtung",
+        value="Im IronWolf-Dashboard unter **Server → Voice Support** Warteraum, Benachrichtigungskanal und Support-Rolle festlegen und das Modul aktivieren.",
+        inline=False,
+    )
+    embed.add_field(name="🌐 IronWolf Dashboard", value=f"[Dashboard öffnen]({website_url})", inline=False)
+    embed.set_footer(text="IRONWOLF · VOICE SUPPORT")
+    message = await channel.send(embed=embed)
+    record = {
+        "channel_id": channel.id,
+        "message_id": message.id,
+        "message_url": message.jump_url,
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+    }
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(marker)
+    print(f"[VOICE SUPPORT] Release announcement sent: {message.jump_url}", flush=True)
+
+
 bot.activate_system_module = activate_system_module
 _current_command_guild_id = contextvars.ContextVar("ironwolf_current_command_guild_id", default=None)
 
@@ -12299,6 +12359,11 @@ async def on_ready():
         await load_published_system_modules()
     except Exception as exc:
         print(f"[SYSTEM MODULE] Startup restoration failed: {type(exc).__name__}: {exc}", flush=True)
+
+    try:
+        await send_voice_support_release_announcement()
+    except Exception as exc:
+        print(f"[VOICE SUPPORT] Could not send release announcement: {type(exc).__name__}: {exc}", flush=True)
 
     try:
         # Discord allows at most 100 global slash commands. Keep economy commands
