@@ -12075,9 +12075,9 @@ async def deleteserver(ctx, bestaetigung: str = ""):
     """Deletes every channel and category after an explicit confirmation."""
     if bestaetigung.casefold() != "bestätigen":
         await ctx.reply(
-            "⚠️ **Achtung: Dieser Befehl löscht alle Kanäle und Kategorien dieses Servers.** "
-            "Rollen und Mitglieder bleiben bestehen. Wenn du sicher bist, tippe "
-            "`.deleteserver BESTÄTIGEN`. Der Vorgang kann nicht rückgängig gemacht werden.",
+            "⚠️ **Warning: This command will delete all channels and categories on this server.** "
+            "Roles and members will remain. If you are sure, type "
+            "`.deleteserver BESTÄTIGEN`. This action cannot be undone.",
             mention_author=False,
         )
         return
@@ -12086,8 +12086,8 @@ async def deleteserver(ctx, bestaetigung: str = ""):
     # Notify the administrator privately because the command's channel will be deleted too.
     try:
         await ctx.author.send(
-            f"🧨 Der Löschvorgang für **{guild.name}** wurde gestartet. "
-            "Alle Serverkanäle und Kategorien werden entfernt."
+            f"🧨 The deletion process for **{guild.name}**  has started. "
+            "All server channels and categories will be deleted."
         )
     except discord.HTTPException:
         pass
@@ -12108,8 +12108,8 @@ async def deleteserver(ctx, bestaetigung: str = ""):
 
     try:
         await ctx.author.send(
-            f"✅ Löschvorgang für **{guild.name}** beendet. "
-            f"Gelöscht: **{deleted}** Kanäle/Kategorien. Fehlgeschlagen: **{failed}**."
+            f"✅ Deletion process for **{guild.name}**  has finished. "
+            f"Deleted: **{deleted}** channels/categories. Failed: **{failed}**."
         )
     except discord.HTTPException:
         pass
