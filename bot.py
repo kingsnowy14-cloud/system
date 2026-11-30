@@ -1927,6 +1927,7 @@ class DecemberPremiumGermanButtonView(discord.ui.View):
 
     def __init__(self):
         super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(label="Open IronWolf Website", emoji="🌐", style=discord.ButtonStyle.link, url="https://ironwolf-bot.up.railway.app"))
 
     @discord.ui.button(
         label="Deutsch",
