@@ -5692,12 +5692,19 @@ def teamlist_dashboard(guild_id):
             matching.sort(key=lambda item: (item[0].display_name or item[0].name).casefold())
             members_html += f'<p class="muted">{len(matching)} Mitglied(er) mit ausgewählten Rollen gefunden.</p>'
             if matching:
-                members_html += '<div class="table-wrap"><table><thead><tr><th>Mitglied</th><th>Discord-ID</th><th>Ausgewählte Rolle(n)</th></tr></thead><tbody>'
+                members_html += '<div class="table-wrap"><table><thead><tr><th>Mitglied</th><th>Status</th><th>Discord-ID</th><th>Ausgewählte Rolle(n)</th></tr></thead><tbody>'
+                status_labels = {
+                    discord.Status.online: ("🟢", "Online"),
+                    discord.Status.idle: ("🌙", "Abwesend"),
+                    discord.Status.dnd: ("⛔", "Bitte nicht stören"),
+                    discord.Status.offline: ("⚫", "Offline"),
+                }
                 for member, member_roles in matching[:1000]:
                     display = html.escape(member.display_name or member.name)
                     username = html.escape(str(member))
+                    status_emoji, status_label = status_labels.get(getattr(member, "status", discord.Status.offline), ("⚫", "Offline"))
                     role_names = ", ".join(html.escape(role.name) for role in member_roles)
-                    members_html += f'<tr><td>{display}<br><small class="muted">@{username}</small></td><td><code>{member.id}</code></td><td>{role_names}</td></tr>'
+                    members_html += f'<tr><td>{display}<br><small class="muted">@{username}</small></td><td>{status_emoji} {status_label}</td><td><code>{member.id}</code></td><td>{role_names}</td></tr>'
                 members_html += '</tbody></table></div>'
                 if len(matching) > 1000:
                     members_html += '<p class="muted">Aus Gründen der Ladezeit werden maximal 1.000 Einträge angezeigt.</p>'
@@ -5707,7 +5714,7 @@ def teamlist_dashboard(guild_id):
             print(f"[DASHBOARD] Teamliste konnte Mitglieder für Guild {gid} nicht abrufen: {type(exc).__name__}: {exc}", flush=True)
             members_html += '<div class="notice">Die Mitgliederliste konnte nicht geladen werden. Prüfe, ob der Bot online ist und der privilegierte „Server Members Intent“ im Discord Developer Portal aktiviert ist.</div>'
     members_html += '</section>'
-    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und kann in einen Kanal gesendet werden.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html
+    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 5 Minuten.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html + '<script>window.setTimeout(function(){ window.location.reload(); }, 300000);</script>'
     return _render("Teamliste", body)
 
 @app.route("/guild/<guild_id>/verified-accounts", methods=["GET", "POST"])
