@@ -1084,7 +1084,7 @@ async def serverbackup_command(interaction: discord.Interaction, code: str):
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
         from server_backup_manager import restore_backup
-        result = await restore_backup(bot, interaction.guild, normalized, config, save_json)
+        result = await restore_backup(bot, interaction.guild, normalized, config, save_json, invoking_user_id=interaction.user.id)
     except ValueError as exc:
         await interaction.followup.send(f"❌ {exc}", ephemeral=True)
         return
@@ -1100,27 +1100,27 @@ async def serverbackup_command(interaction: discord.Interaction, code: str):
         )
         return
     embed = discord.Embed(
-        title="🛡️ IronWolf · Server-Backup erfolgreich wiederhergestellt",
-        description=f"**Backup-Code:** `{normalized}`\nDie Wiederherstellung wurde erfolgreich abgeschlossen.",
+        title="🛡️ IronWolf · Server Backup Successfully Restored",
+        description=f"**Backup Code:** `{normalized}`\nThe server backup has been successfully restored.",
         color=discord.Color.green(),
         timestamp=datetime.now(timezone.utc),
     )
-    embed.add_field(name="📦 Wiederherstellung", value=(
-        f"**Rollen erstellt:** {result.get('roles', 0)}\n"
-        f"**Kanäle erstellt:** {result.get('channels', 0)}\n"
-        f"**Mitglieder mit Rollen:** {result.get('members', 0)}"
+    embed.add_field(name="📦 Restoration Summary", value=(
+        f"**Roles created:** {result.get('roles', 0)}\n"
+        f"**Channels created:** {result.get('channels', 0)}\n"
+        f"**Members with roles restored:** {result.get('members', 0)}"
     ), inline=False)
-    embed.add_field(name="🤖 Rückkehr & Nachrichten", value=(
-        f"**Einladungen per DM:** {result.get('invites', 0)}\n"
-        f"**Bot-Nachrichten erneut gepostet:** {result.get('messages', 0)}"
+    embed.add_field(name="🤖 Rejoin & Messages", value=(
+        f"**Member rejoin DMs sent:** {result.get('invites', 0)}\n"
+        f"**Bot messages reposted:** {result.get('messages', 0)}"
     ), inline=False)
     suspects = result.get("suspects", [])
     embed.add_field(
-        name="⚠️ Verdächtige Accounts (keine Rollen/Einladung)",
-        value="\n".join(f"`{uid}`" for uid in suspects) if suspects else "Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.",
+        name="⚠️ Suspicious Accounts (no roles or rejoin DM)",
+        value="\n".join(f"`{uid}`" for uid in suspects) if suspects else "No suspicious audit-log actors detected. Check the bot’s View Audit Log permission if this seems incorrect.",
         inline=False,
     )
-    embed.set_footer(text="Powered by IronWolf · Backup-Code ist jetzt als verwendet markiert")
+    embed.set_footer(text="Powered by IronWolf · This backup code has now been redeemed")
     await interaction.followup.send(embed=embed, ephemeral=True)
 
 
