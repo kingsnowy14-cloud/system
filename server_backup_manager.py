@@ -397,29 +397,47 @@ async def restore_backup(bot, guild, code, global_config, save_config):
                 if joined_at.tzinfo is None:
                     joined_at = joined_at.replace(tzinfo=timezone.utc)
             except (TypeError, ValueError):
-                too_new_bots.append(uid)
+                if uid.isdigit():
+                    too_new_bots.append(uid)
                 continue
             if uid.isdigit() and joined_at <= bot_cutoff:
                 eligible_bots.append(row)
             elif uid.isdigit():
                 too_new_bots.append(uid)
+
+        bot_invite_links = 0
+        bot_invite_failed = []
         if eligible_bots:
             invite_lines = []
             for row in eligible_bots:
                 uid = str(row["id"])
-                label = str(row.get("name") or uid).replace("@", "@")[:70]
+                label = str(row.get("name") or uid)[:70]
                 invite_url = f"https://discord.com/oauth2/authorize?client_id={uid}&scope=bot%20applications.commands&permissions=0"
-                invite_lines.append(f"• **{label}** — [Bot einladen]({invite_url})")
+                invite_lines.append((uid, f"• **{label}** — [Bot einladen]({invite_url})"))
             for page_start in range(0, len(invite_lines), 8):
                 page = invite_lines[page_start:page_start + 8]
-                await log_channel.send(
-                    "**🤖 Wiederherstellbare Bots** (waren beim Backup bereits mindestens 30 Tage auf dem Quellserver):\n"
-                    + "\n".join(page)
-                )
-        if too_new_bots:
+                try:
+                    await log_channel.send(
+                        "**🤖 Wiederherstellbare Bots** (waren beim Backup bereits mindestens 30 Tage auf dem Quellserver):\\n"
+                        + "\\n".join(line for _uid, line in page)
+                    )
+                    bot_invite_links += len(page)
+                except (discord.Forbidden, discord.HTTPException):
+                    bot_invite_failed.extend(uid for uid, _line in page)
+
+        unable_bot_ids = list(dict.fromkeys(too_new_bots + bot_invite_failed))
+        embed.add_field(
+            name="🤖 Bot-Einladungen",
+            value=(
+                f"**Einladungslinks bereitgestellt:** {bot_invite_links}\\n"
+                f"**Nicht eingeladen / kein Link möglich:** {len(unable_bot_ids)}"
+            ),
+            inline=False,
+        )
+        if unable_bot_ids:
             embed.add_field(
-                name="Bots nicht eingeladen (unter 30 Tage oder Beitrittsdatum fehlt)",
-                value="\n".join(f"`{uid}`" for uid in too_new_bots[:30])[:1024],
+                name="🚫 Diese Bots konnten nicht eingeladen werden",
+                value="\\n".join(f"`{uid}`" for uid in unable_bot_ids[:30])[:1024],
                 inline=False,
             )
         if suspects:
