@@ -5539,7 +5539,7 @@ def _build_teamlist_embeds(guild, matching, cfg):
         discord.Status.offline: ("⚫", "Offline"),
     }
     lines = [
-        "Automatically updated every 5 minutes. Member online statuses are shown.",
+        "Automatically updated every 2 minutes. Live Discord presence is shown.",
         "",
     ]
     unique_members = {member.id: member for member, _ in matching}
@@ -5589,7 +5589,7 @@ def _build_teamlist_embeds(guild, matching, cfg):
     return embeds
 
 async def _teamlist_refresh_loop():
-    """Keep published team-list embeds synchronized with Discord roles every five minutes."""
+    """Keep the existing published team-list messages synchronized every two minutes."""
     await _bot.wait_until_ready()
     while not _bot.is_closed():
         for guild in list(_bot.guilds):
@@ -5615,7 +5615,7 @@ async def _teamlist_refresh_loop():
                                 continue
                             if any(
                                 embed.title and "team list" in embed.title.casefold()
-                                and "bloodfang" in embed.title.casefold()
+                                
                                 for embed in old_message.embeds
                             ):
                                 legacy_messages.append(old_message)
@@ -5635,7 +5635,12 @@ async def _teamlist_refresh_loop():
                             f"in guild {guild.id}; applying the current layout.",
                             flush=True,
                         )
-                members = [member async for member in guild.fetch_members(limit=None)]
+                # REST fetch_members() omits live presence data. Use the gateway cache instead.
+                # It is populated with presence updates when Discord's privileged
+                # Members and Presence intents are enabled.
+                if not guild.chunked:
+                    await guild.chunk(cache=True)
+                members = list(guild.members)
                 matching = []
                 for member in members:
                     member_roles = [role for role in member.roles if str(role.id) in role_ids]
@@ -5816,7 +5821,7 @@ def teamlist_dashboard(guild_id):
             print(f"[DASHBOARD] Teamliste konnte Mitglieder für Guild {gid} nicht abrufen: {type(exc).__name__}: {exc}", flush=True)
             members_html += '<div class="notice">Die Mitgliederliste konnte nicht geladen werden. Prüfe, ob der Bot online ist und der privilegierte „Server Members Intent“ im Discord Developer Portal aktiviert ist.</div>'
     members_html += '</section>'
-    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 5 Minuten.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html + '<script>window.setTimeout(function(){ window.location.reload(); }, 120000);</script>'
+    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 2 Minuten.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html + '<script>window.setTimeout(function(){ window.location.reload(); }, 120000);</script>'
     return _render("Teamliste", body)
 
 @app.route("/guild/<guild_id>/verified-accounts", methods=["GET", "POST"])
