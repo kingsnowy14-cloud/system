@@ -5437,7 +5437,7 @@ def _build_teamlist_embeds(guild, matching, cfg):
         discord.Status.offline: ("⚫", "Offline"),
     }
     lines = [
-        "Automatically updated every 10 seconds. Member online statuses are shown.",
+        "Automatically updated every 5 minutes. Member online statuses are shown.",
         "",
     ]
     unique_members = {member.id: member for member, _ in matching}
@@ -5458,7 +5458,7 @@ def _build_teamlist_embeds(guild, matching, cfg):
                 lines.append(f"{emoji} **{label}** {member.mention}")
         lines.append("")
 
-    lines.append(f"**{len(unique_members)} unique team members** • BloodFang Bot • Powered by KingSnowy")
+    lines.append(f"**{len(unique_members)} unique team members** • {guild.name}")
 
     # Split only between lines so every Discord embed stays within the description limit.
     chunks = []
@@ -5476,21 +5476,20 @@ def _build_teamlist_embeds(guild, matching, cfg):
     embeds = []
     for page_index, description in enumerate(chunks, start=1):
         embed = discord.Embed(
-            title="👥 🔺 BLOODFANG 🔺 • Team List" if page_index == 1 else f"👥 BLOODFANG • Team List · {page_index}",
+            title=f"👥 {guild.name} • Team List" if page_index == 1 else f"👥 {guild.name} • Team List · {page_index}",
             description=description,
             color=discord.Color.blurple(),
             timestamp=datetime.now(timezone.utc),
         )
-        footer = (guild.name + " · Team List · Page " if premium_server else "BloodFang Bot · Team List · Page ")
+        footer = guild.name + " · Team List · Page "
         embed.set_footer(text=(footer + str(page_index) + "/" + str(len(chunks)))[:2048])
         embeds.append(embed)
     return embeds
 
 async def _teamlist_refresh_loop():
-    """Keep published team-list embeds synchronized with Discord roles every 10 seconds."""
+    """Keep published team-list embeds synchronized with Discord roles every five minutes."""
     await _bot.wait_until_ready()
     while not _bot.is_closed():
-        await asyncio.sleep(10)
         for guild in list(_bot.guilds):
             try:
                 cfg = _guild_config(guild.id)
@@ -5564,6 +5563,7 @@ async def _teamlist_refresh_loop():
                     _save_json(data_path("config.json"), _config)
             except Exception as exc:
                 print("[TEAMLIST] Auto-refresh failed for guild {}: {}: {}".format(guild.id, type(exc).__name__, exc), flush=True)
+        await asyncio.sleep(300)
 
 async def _ensure_teamlist_refresh_task():
     global _teamlist_refresh_task
