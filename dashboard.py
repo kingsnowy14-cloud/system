@@ -3173,10 +3173,10 @@ def _largest_server_category_html(guilds, ready):
                 continue
             humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
             candidates.append((humans, str(getattr(guild, "name", "Discord-Server"))))
-    largest_count, largest_name = max(candidates, default=(0, "Noch kein Server verfügbar"))
+    largest_count, largest_name = max(candidates, default=(0, "No server available yet"))
 
     trend_arrow = "→"
-    trend_label = "Warte auf Vergleichsmessung"
+    trend_label = "Waiting for comparison data"
     trend_class = "neutral"
     try:
         with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=1.0) as conn:
@@ -3209,11 +3209,11 @@ def _largest_server_category_html(guilds, ready):
         if len(history) >= 2:
             previous = int(history[1][0] or 0)
             if largest_count > previous:
-                trend_arrow, trend_label, trend_class = "↗", "Mitgliederzahl steigt", "up"
+                trend_arrow, trend_label, trend_class = "↗", "Member count is rising", "up"
             elif largest_count < previous:
-                trend_arrow, trend_label, trend_class = "↘", "Mitgliederzahl sinkt", "down"
+                trend_arrow, trend_label, trend_class = "↘", "Member count is falling", "down"
             else:
-                trend_arrow, trend_label, trend_class = "→", "Mitgliederzahl stabil", "neutral"
+                trend_arrow, trend_label, trend_class = "→", "Member count is stable", "neutral"
     except sqlite3.Error as exc:
         print(f"[WEBSITE STATS] Largest admin server history unavailable: {type(exc).__name__}", flush=True)
 
@@ -3221,18 +3221,18 @@ def _largest_server_category_html(guilds, ready):
     return (
         '<section id="iw-largest-server-department" aria-labelledby="iw-largest-server-heading">'
         '<div class="iw-dept-top"><span class="iw-dept-eyebrow">IRONWOLF // SERVER INTELLIGENCE</span>'
-        '<span class="iw-dept-live"><i></i> LIVE STATISTIK</span></div>'
+        '<span class="iw-dept-live"><i></i> LIVE STATISTICS</span></div>'
         '<div class="iw-dept-main"><div class="iw-dept-copy">'
         '<span class="iw-dept-index">01 / SERVER RANKING</span>'
-        '<h2 id="iw-largest-server-heading">Größter Server mit Admin-Rechten</h2>'
-        '<p>Der größte Discord-Server, auf dem IronWolf Administratorrechte besitzt. Gezählt werden ausschließlich echte Mitglieder – Bots bleiben außen vor.</p>'
+        '<h2 id="iw-largest-server-heading">Largest Server with Admin Permissions</h2>'
+        '<p>The largest Discord server where IronWolf has Administrator permissions. Only human members are counted — bots are excluded.</p>'
         '<div class="iw-dept-server-name">' + safe_name + '</div>'
-        '<div class="iw-dept-trend ' + trend_class + '">' + trend_arrow + ' ' + trend_label + '</div>'
-        '</div><div class="iw-dept-count-wrap"><span class="iw-dept-count-label">ECHTE MITGLIEDER</span>'
+        '<div class="iw-dept-trend ' + trend_class + '"><span class="iw-trend-arrow" aria-hidden="true">' + trend_arrow + '</span> ' + trend_label + '</div>'
+        '</div><div class="iw-dept-count-wrap"><span class="iw-dept-count-label">HUMAN MEMBERS</span>'
         '<strong class="iw-dept-count" data-count="' + str(largest_count) + '">' + f'{largest_count:,}' + '</strong>'
-        '<span class="iw-dept-count-foot">Aktueller Mitgliederstand</span></div></div>'
-        '<div class="iw-dept-bottom"><span>Automatische Aktualisierung bei Seitenaufruf</span>'
-        '<span>Verlaufsmessung alle 5 Minuten</span></div></section>'
+        '<span class="iw-dept-count-foot">Current member count</span></div></div>'
+        '<div class="iw-dept-bottom"><span>Automatically refreshed when the page loads</span>'
+        '<span>Trend history measured every 5 minutes</span></div></section>'
     )
 
 
@@ -3287,6 +3287,12 @@ def _public_status_panel():
         '#iw-largest-server-department .iw-dept-server-name{margin-top:16px;color:#8ee9ff;font-weight:850;font-size:14px}'
         '#iw-largest-server-department .iw-dept-trend{margin-top:12px;font-size:12px;font-weight:900}'
         '#iw-largest-server-department .iw-dept-trend.up{color:#62efb7}#iw-largest-server-department .iw-dept-trend.down{color:#ff879b}#iw-largest-server-department .iw-dept-trend.neutral{color:#a7bad0}'
+        '#iw-largest-server-department .iw-trend-arrow{display:inline-block;font-size:23px;vertical-align:-2px;margin-right:5px}'
+        '#iw-largest-server-department .iw-dept-trend.up .iw-trend-arrow{animation:iw-arrow-rise 1.15s cubic-bezier(.2,.8,.2,1) both}'
+        '#iw-largest-server-department .iw-dept-count-wrap{opacity:.82;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}'
+        '#iw-largest-server-department.is-visible .iw-dept-count-wrap{opacity:1;transform:translateY(0)}'
+        '#iw-largest-server-department .iw-dept-chart{display:inline-block;width:15px;height:15px;margin-right:7px;vertical-align:-3px;color:#75e5ff}'
+        '@keyframes iw-arrow-rise{0%{opacity:0;transform:translateY(12px) scale(.8)}65%{opacity:1;transform:translateY(-5px) scale(1.12)}100%{opacity:1;transform:translateY(0) scale(1)}}'
         '#iw-largest-server-department .iw-dept-count-wrap{min-width:220px;padding:23px;border:1px solid rgba(103,211,255,.25);border-radius:18px;text-align:center;'
         'background:rgba(3,13,30,.42);box-shadow:inset 0 1px rgba(255,255,255,.06)}'
         '#iw-largest-server-department .iw-dept-count-label{display:block;color:#91cce4;font-size:10px;letter-spacing:1.8px;font-weight:950}'
@@ -3315,11 +3321,17 @@ def _public_status_panel():
         '<p class="iw-note">SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.</p>'
         '<script>(function(){var root=document.getElementById("ironwolf-status");if(!root||root.dataset.counted)return;root.dataset.counted="1";'
         'var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;'
-        'root.querySelectorAll("[data-count]").forEach(function(el){var target=Number(el.getAttribute("data-count"))||0;'
-        'if(reduce||target===0){el.textContent=target.toLocaleString("de-DE");return;}'
+        'root.querySelectorAll(".iw-metric [data-count]").forEach(function(el){var target=Number(el.getAttribute("data-count"))||0;'
+        'if(reduce||target===0){el.textContent=target.toLocaleString("en-US");return;}'
         'var start=performance.now(),duration=1050;function tick(now){var p=Math.min(1,(now-start)/duration);'
-        'var eased=1-Math.pow(1-p,3);el.textContent=Math.round(target*eased).toLocaleString("de-DE");'
-        'if(p<1)requestAnimationFrame(tick);}requestAnimationFrame(tick);});})();</script>'
+        'var eased=1-Math.pow(1-p,3);el.textContent=Math.round(target*eased).toLocaleString("en-US");'
+        'if(p<1)requestAnimationFrame(tick);}requestAnimationFrame(tick);});'
+        'var dept=document.getElementById("iw-largest-server-department");'
+        'if(dept){var stat=dept.querySelector(".iw-dept-count");var played=false;function reveal(){if(played||!stat)return;played=true;dept.classList.add("is-visible");'
+        'var target=Number(stat.getAttribute("data-count"))||0;if(reduce||target===0){stat.textContent=target.toLocaleString("en-US");return;}'
+        'var start=performance.now(),duration=1500;function rise(now){var p=Math.min(1,(now-start)/duration);var eased=1-Math.pow(1-p,4);'
+        'stat.textContent=Math.floor(target*eased).toLocaleString("en-US");if(p<1)requestAnimationFrame(rise);else stat.textContent=target.toLocaleString("en-US");}requestAnimationFrame(rise);}'
+        'if("IntersectionObserver" in window){var observer=new IntersectionObserver(function(entries){entries.forEach(function(entry){if(entry.isIntersecting){reveal();observer.disconnect();}});},{threshold:.35});observer.observe(dept);}else{reveal();}}})();</script>'
         '</section>'
     )
 
