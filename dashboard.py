@@ -3158,13 +3158,90 @@ def security_headers(response):
     return response
 
 
+def _largest_server_category_html(guilds, ready):
+    """Render a dedicated homepage department for the largest admin-managed server."""
+    candidates = []
+    if ready:
+        for guild in guilds:
+            bot_member = getattr(guild, "me", None)
+            if bot_member is None and _bot and getattr(_bot, "user", None):
+                bot_member = guild.get_member(_bot.user.id)
+            permissions = getattr(bot_member, "guild_permissions", None)
+            if not getattr(permissions, "administrator", False):
+                continue
+            if not getattr(guild, "chunked", False):
+                continue
+            humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
+            candidates.append((humans, str(getattr(guild, "name", "Discord-Server"))))
+    largest_count, largest_name = max(candidates, default=(0, "Noch kein Server verfügbar"))
+
+    trend_arrow = "→"
+    trend_label = "Warte auf Vergleichsmessung"
+    trend_class = "neutral"
+    try:
+        with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=1.0) as conn:
+            conn.execute("PRAGMA busy_timeout=1000")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS website_largest_admin_server_history "
+                "(recorded_at TEXT NOT NULL, human_count INTEGER NOT NULL)"
+            )
+            latest = conn.execute(
+                "SELECT recorded_at FROM website_largest_admin_server_history ORDER BY recorded_at DESC LIMIT 1"
+            ).fetchone()
+            now_utc = datetime.now(timezone.utc)
+            should_record = not latest
+            if latest:
+                try:
+                    last_at = datetime.fromisoformat(latest[0])
+                    if last_at.tzinfo is None:
+                        last_at = last_at.replace(tzinfo=timezone.utc)
+                    should_record = (now_utc - last_at).total_seconds() >= 300
+                except (TypeError, ValueError):
+                    should_record = True
+            if should_record and ready:
+                conn.execute(
+                    "INSERT INTO website_largest_admin_server_history(recorded_at,human_count) VALUES(?,?)",
+                    (now_utc.isoformat(timespec="seconds"), largest_count),
+                )
+            history = conn.execute(
+                "SELECT human_count FROM website_largest_admin_server_history ORDER BY recorded_at DESC LIMIT 2"
+            ).fetchall()
+        if len(history) >= 2:
+            previous = int(history[1][0] or 0)
+            if largest_count > previous:
+                trend_arrow, trend_label, trend_class = "↗", "Mitgliederzahl steigt", "up"
+            elif largest_count < previous:
+                trend_arrow, trend_label, trend_class = "↘", "Mitgliederzahl sinkt", "down"
+            else:
+                trend_arrow, trend_label, trend_class = "→", "Mitgliederzahl stabil", "neutral"
+    except sqlite3.Error as exc:
+        print(f"[WEBSITE STATS] Largest admin server history unavailable: {type(exc).__name__}", flush=True)
+
+    safe_name = html.escape(largest_name)
+    return (
+        '<section id="iw-largest-server-department" aria-labelledby="iw-largest-server-heading">'
+        '<div class="iw-dept-top"><span class="iw-dept-eyebrow">IRONWOLF // SERVER INTELLIGENCE</span>'
+        '<span class="iw-dept-live"><i></i> LIVE STATISTIK</span></div>'
+        '<div class="iw-dept-main"><div class="iw-dept-copy">'
+        '<span class="iw-dept-index">01 / SERVER RANKING</span>'
+        '<h2 id="iw-largest-server-heading">Größter Server mit Admin-Rechten</h2>'
+        '<p>Der größte Discord-Server, auf dem IronWolf Administratorrechte besitzt. Gezählt werden ausschließlich echte Mitglieder – Bots bleiben außen vor.</p>'
+        '<div class="iw-dept-server-name">' + safe_name + '</div>'
+        '<div class="iw-dept-trend ' + trend_class + '">' + trend_arrow + ' ' + trend_label + '</div>'
+        '</div><div class="iw-dept-count-wrap"><span class="iw-dept-count-label">ECHTE MITGLIEDER</span>'
+        '<strong class="iw-dept-count" data-count="' + str(largest_count) + '">' + f'{largest_count:,}' + '</strong>'
+        '<span class="iw-dept-count-foot">Aktueller Mitgliederstand</span></div></div>'
+        '<div class="iw-dept-bottom"><span>Automatische Aktualisierung bei Seitenaufruf</span>'
+        '<span>Verlaufsmessung alle 5 Minuten</span></div></section>'
+    )
+
+
 def _public_status_panel():
-    """Render a futuristic live status panel with animated, real process counters."""
+    """Render live system status and a visually separate largest-server department."""
     ready = bool(_bot and getattr(_bot, "is_ready", lambda: False)())
     guilds = list(getattr(_bot, "guilds", []) or []) if _bot else []
     guild_count = len(guilds) if ready else 0
     member_count = sum(int(getattr(guild, "member_count", 0) or 0) for guild in guilds) if ready else 0
-    largest_human_server = max((sum(1 for member in guild.members if not member.bot) for guild in guilds if getattr(guild, "chunked", False)), default=0) if ready else 0
     prefix_count = sum(1 for command in getattr(_bot, "commands", []) if not getattr(command, "hidden", False)) if ready else 0
     slash_count = sum(1 for command in _bot.tree.walk_commands() if not isinstance(command, app_commands.Group)) if ready else 0
     command_count = prefix_count + slash_count
@@ -3172,6 +3249,7 @@ def _public_status_panel():
     status_label = "ONLINE" if ready else "OFFLINE"
     status_class = "is-online" if ready else "is-offline"
     invite_url = "https://discord.com/oauth2/authorize?client_id=1558547445187743804&scope=bot%20applications.commands&permissions=0"
+    largest_department = _largest_server_category_html(guilds, ready)
     return (
         '<style>'
         '#ironwolf-status{padding:clamp(22px,3vw,38px);border:1px solid rgba(89,190,255,.3);'
@@ -3179,50 +3257,59 @@ def _public_status_panel():
         'radial-gradient(ellipse at 100% 100%,rgba(109,86,255,.13),transparent 42%),'
         'linear-gradient(145deg,rgba(10,25,43,.98),rgba(8,14,29,.98));'
         'box-shadow:0 0 0 1px rgba(57,171,255,.06),0 24px 80px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.05)}'
-        '#ironwolf-status:before{height:2px;background:linear-gradient(90deg,transparent,#28d7ff 18%,#8d75ff 62%,transparent);'
-        'box-shadow:0 0 18px rgba(40,215,255,.75)}'
-        '#ironwolf-status .iw-status-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}'
         '#ironwolf-status .iw-kicker{display:inline-flex;align-items:center;gap:9px;padding:7px 12px;border:1px solid rgba(73,199,255,.32);'
         'border-radius:999px;background:rgba(20,139,205,.12);color:#9ee8ff;font-size:11px;font-weight:950;letter-spacing:1.6px}'
-        '#ironwolf-status .iw-kicker:before{content:"";width:7px;height:7px;border-radius:50%;background:#38d9ff;box-shadow:0 0 12px #38d9ff}'
-        '#ironwolf-status .iw-live{display:inline-flex;align-items:center;gap:10px;font-size:clamp(23px,3vw,30px);font-weight:1000;letter-spacing:1px;margin:18px 0 4px}'
+        '#ironwolf-status .iw-live{display:inline-flex;align-items:center;gap:10px;font-size:clamp(23px,3vw,30px);font-weight:1000;margin:18px 0 4px}'
         '#ironwolf-status .iw-dot{width:11px;height:11px;border-radius:50%;background:#ff718b;box-shadow:0 0 15px currentColor}'
         '#ironwolf-status .is-online .iw-dot{background:#45f0b0;color:#45f0b0;animation:iw-pulse 1.8s infinite}'
         '#ironwolf-status .is-offline .iw-dot{background:#ff718b;color:#ff718b}'
         '#ironwolf-status .is-online .iw-live{color:#62f2c0}#ironwolf-status .is-offline .iw-live{color:#ff879b}'
         '#ironwolf-status .iw-subtitle{margin:0;color:#9eb4ca;font-size:13px}'
-        '#ironwolf-status .iw-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:28px 0 26px}'
-        '#ironwolf-status .iw-metric{position:relative;overflow:hidden;min-height:126px;padding:20px;border-radius:16px;'
-        'border:1px solid rgba(92,185,235,.25);background:linear-gradient(145deg,rgba(21,48,70,.76),rgba(12,25,43,.82));'
-        'box-shadow:inset 0 1px rgba(255,255,255,.04);transition:transform .22s,border-color .22s,box-shadow .22s}'
-        '#ironwolf-status .iw-metric:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(180deg,#34dcff,#8c75ff);'
-        'box-shadow:0 0 14px rgba(52,220,255,.55)}'
-        '#ironwolf-status .iw-metric:after{content:"";position:absolute;right:-34px;bottom:-58px;width:120px;height:120px;border-radius:50%;'
-        'background:rgba(44,190,255,.09);filter:blur(15px)}'
-        '#ironwolf-status .iw-metric:hover{transform:translateY(-4px);border-color:rgba(76,214,255,.58);box-shadow:0 12px 30px rgba(0,0,0,.22),0 0 22px rgba(42,185,255,.09)}'
+        '#ironwolf-status .iw-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:28px 0 26px}'
+        '#ironwolf-status .iw-metric{position:relative;overflow:hidden;min-height:126px;padding:20px;border-radius:16px;border:1px solid rgba(92,185,235,.25);'
+        'background:linear-gradient(145deg,rgba(21,48,70,.76),rgba(12,25,43,.82));box-shadow:inset 0 1px rgba(255,255,255,.04)}'
         '#ironwolf-status .iw-metric-label{display:block;color:#a8bed2;font-size:12px;font-weight:750;letter-spacing:.35px}'
-        '#ironwolf-status .iw-number{display:block;margin:8px 0 2px;color:#f1faff;font-size:clamp(29px,3.3vw,38px);'
-        'font-weight:1000;line-height:1.1;letter-spacing:-1.3px;font-variant-numeric:tabular-nums;text-shadow:0 0 22px rgba(69,199,255,.2)}'
+        '#ironwolf-status .iw-number{display:block;margin:8px 0 2px;color:#f1faff;font-size:clamp(29px,3.3vw,38px);font-weight:1000;line-height:1.1;font-variant-numeric:tabular-nums}'
         '#ironwolf-status .iw-detail{display:block;color:#87a5bd;font-size:11px;margin-top:8px}'
-        '#ironwolf-status .iw-actions{display:flex;gap:10px;flex-wrap:wrap}'
-        '#ironwolf-status .iw-actions .button{margin-top:0}'
-        '#ironwolf-status .iw-actions .button:first-child{background:linear-gradient(110deg,#16c8f4,#438cff);color:#031421;border:1px solid rgba(131,231,255,.65);'
-        'box-shadow:0 7px 26px rgba(25,168,255,.2)}'
+        '#iw-largest-server-department{position:relative;overflow:hidden;margin:26px 0;padding:clamp(22px,3.4vw,36px);border-radius:22px;'
+        'border:1px solid rgba(64,209,255,.42);background:radial-gradient(ellipse at 85% 15%,rgba(105,83,255,.22),transparent 35%),'
+        'radial-gradient(ellipse at 0% 100%,rgba(0,203,255,.17),transparent 45%),linear-gradient(135deg,#0b2035 0%,#10152c 55%,#111b36 100%);'
+        'box-shadow:0 20px 60px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.09)}'
+        '#iw-largest-server-department:before{content:"";position:absolute;left:0;top:0;width:100%;height:3px;background:linear-gradient(90deg,#35dcff,#8e79ff,#35dcff)}'
+        '#iw-largest-server-department .iw-dept-top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}'
+        '#iw-largest-server-department .iw-dept-eyebrow{font-size:11px;letter-spacing:2px;font-weight:950;color:#91e8ff}'
+        '#iw-largest-server-department .iw-dept-live{font-size:10px;letter-spacing:1px;color:#6df0c0;font-weight:900}'
+        '#iw-largest-server-department .iw-dept-live i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#55efb9;margin-right:7px;box-shadow:0 0 12px #55efb9}'
+        '#iw-largest-server-department .iw-dept-main{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;margin:26px 0}'
+        '#iw-largest-server-department .iw-dept-index{font-size:10px;color:#849db8;letter-spacing:1.5px;font-weight:850}'
+        '#iw-largest-server-department h2{margin:9px 0;color:#f4fbff;font-size:clamp(22px,3vw,31px);font-weight:950;letter-spacing:-.7px}'
+        '#iw-largest-server-department p{max-width:620px;margin:0;color:#a9bfd3;font-size:13px;line-height:1.65}'
+        '#iw-largest-server-department .iw-dept-server-name{margin-top:16px;color:#8ee9ff;font-weight:850;font-size:14px}'
+        '#iw-largest-server-department .iw-dept-trend{margin-top:12px;font-size:12px;font-weight:900}'
+        '#iw-largest-server-department .iw-dept-trend.up{color:#62efb7}#iw-largest-server-department .iw-dept-trend.down{color:#ff879b}#iw-largest-server-department .iw-dept-trend.neutral{color:#a7bad0}'
+        '#iw-largest-server-department .iw-dept-count-wrap{min-width:220px;padding:23px;border:1px solid rgba(103,211,255,.25);border-radius:18px;text-align:center;'
+        'background:rgba(3,13,30,.42);box-shadow:inset 0 1px rgba(255,255,255,.06)}'
+        '#iw-largest-server-department .iw-dept-count-label{display:block;color:#91cce4;font-size:10px;letter-spacing:1.8px;font-weight:950}'
+        '#iw-largest-server-department .iw-dept-count{display:block;margin:10px 0;color:#fff;font-size:clamp(40px,6vw,58px);line-height:1;font-weight:1000;letter-spacing:-2px;text-shadow:0 0 28px rgba(53,214,255,.25);font-variant-numeric:tabular-nums}'
+        '#iw-largest-server-department .iw-dept-count-foot{font-size:11px;color:#8ea8c0}'
+        '#iw-largest-server-department .iw-dept-bottom{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:15px;border-top:1px solid rgba(117,192,226,.16);color:#819bb5;font-size:10px}'
+        '#ironwolf-status .iw-actions{display:flex;gap:10px;flex-wrap:wrap}#ironwolf-status .iw-actions .button{margin-top:0}'
+        '#ironwolf-status .iw-actions .button:first-child{background:linear-gradient(110deg,#16c8f4,#438cff);color:#031421;border:1px solid rgba(131,231,255,.65)}'
         '#ironwolf-status .iw-note{font-size:11px;margin:17px 0 0;color:#819ab1}'
         '@keyframes iw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(69,240,176,.45),0 0 14px #45f0b0}50%{box-shadow:0 0 0 7px rgba(69,240,176,0),0 0 20px #45f0b0}}'
-        '@media(max-width:720px){#ironwolf-status .iw-metrics{grid-template-columns:1fr;gap:10px}#ironwolf-status .iw-metric{min-height:108px;padding:17px}}'
-        '@media(prefers-reduced-motion:reduce){#ironwolf-status *,#ironwolf-status *:before{animation:none!important;transition:none!important}}'
+        '@media(max-width:720px){#ironwolf-status .iw-metrics{grid-template-columns:1fr;gap:10px}#iw-largest-server-department .iw-dept-main{grid-template-columns:1fr}#iw-largest-server-department .iw-dept-count-wrap{min-width:0}}'
+        '@media(prefers-reduced-motion:reduce){#ironwolf-status *,#iw-largest-server-department *{animation:none!important;transition:none!important}}'
         '</style>'
         '<section class="card" id="ironwolf-status">'
-        '<div class="iw-status-head"><span class="iw-kicker">IRONWOLF // LIVE SYSTEM STATUS</span></div>'
+        '<span class="iw-kicker">IRONWOLF // LIVE SYSTEM STATUS</span>'
         '<div class="' + status_class + '"><h2 class="iw-live"><span class="iw-dot"></span>' + status_label + '</h2></div>'
         '<p class="iw-subtitle">Live system telemetry · Status direkt aus dem laufenden Bot-Prozess</p>'
         '<div class="iw-metrics">'
         '<div class="iw-metric"><span class="iw-metric-label">DISCORD SERVERS</span><strong class="iw-number" data-count="' + str(guild_count) + '">' + f'{guild_count:,}' + '</strong><span class="iw-detail">Aktive Serververbindungen</span></div>'
         '<div class="iw-metric"><span class="iw-metric-label">TRACKED MEMBERS</span><strong class="iw-number" data-count="' + str(member_count) + '">' + f'{member_count:,}' + '</strong><span class="iw-detail">Mitglieder über alle Server</span></div>'
-        '<div class="iw-metric"><span class="iw-metric-label">LARGEST SERVER · HUMANS</span><strong class="iw-number" data-count="' + str(largest_human_server) + '">' + f'{largest_human_server:,}' + '</strong><span class="iw-detail">Größter IronWolf-Server, Bots ausgeschlossen</span></div>'
         '<div class="iw-metric"><span class="iw-metric-label">AVAILABLE COMMANDS</span><strong class="iw-number" data-count="' + str(command_count) + '">' + f'{command_count:,}' + '</strong><span class="iw-detail">' + str(prefix_count) + ' Prefix <span aria-hidden="true">/</span> ' + str(slash_count) + ' Slash</span></div>'
         '</div>'
+        + largest_department +
         '<div class="iw-actions"><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a>'
         '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></div>'
         '<p class="iw-note">SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.</p>'
