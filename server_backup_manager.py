@@ -171,12 +171,17 @@ async def capture_guild(guild, config):
             if not channel.permissions_for(me).read_message_history:
                 continue
             try:
-                async for message in channel.history(limit=30):
+                channel_bot_messages = []
+                async for message in channel.history(limit=None, oldest_first=False):
                     if message.author.id == me.id and (message.content or message.embeds):
-                        bot_messages.append({
-                            "channel_id": str(channel.id), "content": message.content[:1900],
-                            "embeds": [e.to_dict() for e in message.embeds[:5]],
-                        })
+                        channel_bot_messages.append(message)
+                        if len(channel_bot_messages) >= 5:
+                            break
+                for message in reversed(channel_bot_messages):
+                    bot_messages.append({
+                        "channel_id": str(channel.id), "content": message.content[:1900],
+                        "embeds": [e.to_dict() for e in message.embeds[:5]],
+                    })
             except (discord.Forbidden, discord.HTTPException):
                 continue
 
