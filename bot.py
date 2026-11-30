@@ -12859,7 +12859,7 @@ async def large_server_premium_worker():
                 if guild_cfg.get("ironwolf_large_server_premium_granted_at"):
                     continue
                 # Never overwrite a manually granted Premium server or an active trial.
-                if guild_cfg.get("premium_server_override") in {"premium", "premium_plus"} or guild_cfg.get("premium_trial_used"):
+                if guild_cfg.get("premium_server_override") in {"premium", "premium_plus"} or guild_has_feature(guild_cfg, "ticket"):
                     continue
                 now = datetime.now(timezone.utc)
                 guild_cfg["ironwolf_large_server_premium_granted_at"] = now.isoformat()
