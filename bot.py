@@ -72,6 +72,7 @@ class GuildGateBot(commands.Bot):
 
 bot = GuildGateBot(command_prefix=("!", "."), intents=intents, case_insensitive=True, context_class=LocalizedContext)
 
+_large_server_premium_task = None
 _SYSTEM_MODULES_FILE = data_path("system_modules.json")
 _SYSTEM_MODULE_DIR = data_path("created_modules")
 _SYSTEM_MODULES_LOADED = {}
@@ -12837,15 +12838,50 @@ async def ironwolf_presence_rotation():
             print(f"[PRESENCE] Could not update activity: {type(exc).__name__}: {exc}", flush=True)
         await asyncio.sleep(delay)
 
+
+
+async def large_server_premium_worker():
+    """Grant one year of server-scoped Premium to IronWolf guilds with >10,000 human members."""
+    while not bot.is_closed():
+        for guild in list(bot.guilds):
+            try:
+                # Fetch the complete member list so bot accounts can be excluded accurately.
+                if not guild.chunked:
+                    await guild.chunk(cache=True)
+                members = list(guild.members)
+                if not guild.chunked or not members:
+                    print(f"[LARGE SERVER PREMIUM] Member list incomplete for {guild.id}; skipped.", flush=True)
+                    continue
+                human_count = sum(1 for member in members if not member.bot)
+                if human_count <= 10000:
+                    continue
+                guild_cfg = config.setdefault(str(guild.id), {})
+                if guild_cfg.get("ironwolf_large_server_premium_granted_at"):
+                    continue
+                # Never overwrite a manually granted Premium server or an active trial.
+                if guild_cfg.get("premium_server_override") in {"premium", "premium_plus"} or guild_cfg.get("premium_trial_used"):
+                    continue
+                now = datetime.now(timezone.utc)
+                guild_cfg["ironwolf_large_server_premium_granted_at"] = now.isoformat()
+                guild_cfg["ironwolf_large_server_premium_expires_at"] = (now + timedelta(days=365)).isoformat()
+                guild_cfg["ironwolf_large_server_premium_human_count"] = human_count
+                save_json(CONFIG_FILE, config)
+                print(f"[LARGE SERVER PREMIUM] Granted 365 days to {guild.name} ({guild.id}) with {human_count} human members.", flush=True)
+            except (discord.HTTPException, OSError, TypeError, ValueError) as exc:
+                print(f"[LARGE SERVER PREMIUM] Could not check {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+        await asyncio.sleep(6 * 60 * 60)
+
 @bot.event
 async def on_ready():
 
-    global _PRESENCE_CHANGE_NOTICE
+    global _PRESENCE_CHANGE_NOTICE, _large_server_premium_task
     startup_changes = record_module_changes()
     _PRESENCE_CHANGE_NOTICE = any(
         entry.get("change") != "Initial setup" for entry in startup_changes
     )
     migrate_all_guild_configs()
+    if _large_server_premium_task is None or _large_server_premium_task.done():
+        _large_server_premium_task = asyncio.create_task(large_server_premium_worker(), name="large-server-premium-worker")
     # Restore persistent temporary-voice owner panels after bot restarts.
     for channel_id, metadata in list(data.get("temp_voice_channels", {}).items()):
         if not isinstance(metadata, dict):
