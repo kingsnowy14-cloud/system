@@ -8246,9 +8246,9 @@ def guild_server_backups(guild_id):
             '<div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1">'
             '<strong><code>' + code + '</code></strong> · ' + html.escape(kind) + '<br>'
             '<small>' + source_name + ' · ID ' + source_id + ' · ' + created + ' UTC</small><br>'
-            '<small>' + str(item.get("channel_count", 0)) + ' Kanäle · ' + str(item.get("role_count", 0))
+            + '<small>' + str(item.get("channel_count", 0)) + ' Kanäle · ' + str(item.get("role_count", 0))
             + ' Rollen · ' + str(item.get("member_count", 0)) + ' Mitglieder · ' + str(item.get("bot_count", 0)) + ' Bots</small></div>'
-            '<form method="post" style="margin:0">' + _csrf_field()
+            + '<form method="post" style="margin:0">' + _csrf_field()
             + '<input type="hidden" name="action" value="delete"><input type="hidden" name="backup_code" value="' + code + '">'
             + '<button type="submit" class="danger secondary">Code löschen</button></form></div>'
         )
@@ -8263,18 +8263,18 @@ def guild_server_backups(guild_id):
         + ('Premium: bis zu 10 Backups · automatische Sicherung alle 6 Stunden' if premium else 'Free: bis zu 5 Backups · manuelle Sicherung')
         + '</small></div><div class="notice"><small>Gespeicherte Codes</small><h2>' + str(len(own_records)) + '</h2><small>Codes sind global für Web-Admins verfügbar.</small></div></div>'
         + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="create">'
-        '<button type="submit">＋ Backup für ' + html.escape(guild.name) + ' erstellen</button></form>'
-        '<h2>Gespeicherte Backup-Codes</h2>' + rows
+        + '<button type="submit">＋ Backup für ' + html.escape(guild.name) + ' erstellen</button></form>'
+        + '<h2>Gespeicherte Backup-Codes</h2>' + rows
         + '<h2>Backup wiederherstellen</h2><form method="post">' + _csrf_field()
         + '<input type="hidden" name="action" value="restore">'
         + '<label for="backup_code">Backup-Code</label><input id="backup_code" name="backup_code" maxlength="8" pattern="[A-Fa-f0-9]{8}" required placeholder="z. B. A1B2C3D4">'
-        '<label for="confirm_restore">Zur Bestätigung WIEDERHERSTELLEN eingeben</label>'
-        '<input id="confirm_restore" name="confirm_restore" required autocomplete="off">'
+        + '<label for="confirm_restore">Zur Bestätigung WIEDERHERSTELLEN eingeben</label>'
+        + '<input id="confirm_restore" name="confirm_restore" required autocomplete="off">'
         + '<p class="notice">Die Wiederherstellung erstellt Rollen und Kanäle zusätzlich. Sie löscht keine vorhandenen Kanäle. Höchste Berechtigungen können nur wiederhergestellt werden, wenn IronWolf über der jeweiligen Rolle steht.</p>'
-        '<button type="submit" class="danger">Backup in diesem Server wiederherstellen</button></form>'
-        '<p class="muted">Gesichert werden Rollen und Berechtigungen, Kategorien, Text-/Voice-Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie bis zu acht aktuelle IronWolf-Nachrichten pro Textkanal. Nachrichtenverläufe, fremde Bot-Integrationen und interaktive Komponenten können nicht vollständig geklont werden. '
-        'Beim Wiederherstellen werden die drei auffälligsten Akteure im verfügbaren Audit-Log ausgeschlossen und mit IDs protokolliert. Prüfe sie mit /id USER_ID.</p>'
-        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serverübersicht</a></p></section>'
+        + '<button type="submit" class="danger">Backup in diesem Server wiederherstellen</button></form>'
+        + '<p class="muted">Gesichert werden Rollen und Berechtigungen, Kategorien, Text-/Voice-Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie bis zu acht aktuelle IronWolf-Nachrichten pro Textkanal. Nachrichtenverläufe, fremde Bot-Integrationen und interaktive Komponenten können nicht vollständig geklont werden. '
+        + 'Beim Wiederherstellen werden die drei auffälligsten Akteure im verfügbaren Audit-Log ausgeschlossen und mit IDs protokolliert. Prüfe sie mit /id USER_ID.</p>'
+        + '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serverübersicht</a></p></section>'
     )
     return _render(guild.name + " · Server Backups", body)
 
