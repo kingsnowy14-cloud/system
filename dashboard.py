@@ -1515,7 +1515,41 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
 @media(prefers-reduced-motion:no-preference){{.card,.dashboard-card,button,.button{{transition:transform .24s ease,border-color .24s ease,box-shadow .24s ease!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(180,237,255,.62)!important;box-shadow:0 24px 60px rgba(2,9,25,.38),0 0 24px rgba(126,210,255,.14)!important;}}}}
 @media(prefers-reduced-motion:reduce){{body::before,body::after{{animation:none!important;}}}}
  
-{home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>Powered by IronWolf Studios</small></p></main>{_selection_menu_script()}
+{home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}</main>
+<aside class="iw-site-corner" aria-label="IronWolf website information">
+  <div class="iw-copyright" id="iw-copyright" data-en="© IronWolf Studios. All rights reserved." data-de="© IronWolf Studios. Alle Rechte vorbehalten.">© IronWolf Studios. All rights reserved.</div>
+  <button class="iw-corner-language" id="iw-language-toggle" type="button" aria-label="Switch website language to German">🇩🇪 Deutsch</button>
+  <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
+</aside>
+<style>
+.iw-site-corner{position:fixed;right:18px;bottom:18px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:7px;width:min(270px,calc(100vw - 28px));padding:12px;border:1px solid rgba(139,157,255,.32);border-radius:15px;background:rgba(10,16,31,.94);box-shadow:0 12px 38px rgba(0,0,0,.42),0 0 22px rgba(91,141,255,.12);backdrop-filter:blur(16px)}
+.iw-copyright{padding:1px 3px 4px;color:#cbd5e1;font-size:11px;line-height:1.45;text-align:center}
+.iw-site-corner button,.iw-site-corner a{display:flex;justify-content:center;align-items:center;gap:7px;width:100%;min-height:35px;margin:0;padding:8px 11px;border:1px solid rgba(139,157,255,.28);border-radius:9px;font-size:12px;font-weight:850;text-decoration:none;cursor:pointer}
+.iw-site-corner .iw-corner-language{background:#1b263d;color:#e5e7eb}
+.iw-site-corner .iw-corner-invite{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}
+.iw-site-corner button:hover,.iw-site-corner a:hover{transform:translateY(-1px);filter:brightness(1.12)}
+@media(max-width:600px){.iw-site-corner{right:10px;bottom:10px;width:205px;padding:9px}.iw-copyright{font-size:10px}}
+</style>
+<script>
+(function(){
+ const toggle=document.getElementById('iw-language-toggle');
+ const copyright=document.getElementById('iw-copyright');
+ if(!toggle||!copyright)return;
+ const german=document.cookie.split(';').some(v=>v.trim()==='iw_site_language=de');
+ function paint(isGerman){
+   toggle.textContent=isGerman?'🇬🇧 English':'🇩🇪 Deutsch';
+   toggle.setAttribute('aria-label',isGerman?'Switch website language to English':'Switch website language to German');
+   copyright.textContent=isGerman?copyright.dataset.de:copyright.dataset.en;
+ }
+ paint(german);
+ toggle.addEventListener('click',function(){
+   const nextGerman=!document.cookie.split(';').some(v=>v.trim()==='iw_site_language=de');
+   document.cookie='iw_site_language='+(nextGerman?'de':'en')+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure';
+   window.location.reload();
+ });
+})();
+</script>
+{_selection_menu_script()}
 <script>
 (function(){{
  const picker=document.getElementById('iw-cursor-choice');if(!picker)return;
@@ -2356,8 +2390,8 @@ def _translate_german_html(value):
 
 
 def _dashboard_language():
-    """The website dashboard UI is always English; bot language is configured separately."""
-    return "en"
+    """Use the visitor-selected website language; bot language is configured separately."""
+    return "de" if request.cookies.get("iw_site_language") == "de" else "en"
 
 
 def _render(title, body, status=200):
