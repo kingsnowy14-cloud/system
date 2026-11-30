@@ -6182,6 +6182,57 @@ def guild_page(guild_id):
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         action = request.form.get("action", "")
+        if action in {"notruf_hamburg_save", "notruf_hamburg_test"}:
+            actor = guild.get_member(int(session.get("user_id", "0")))
+            if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
+                abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
+            notruf_cfg = cfg.get("notruf_hamburg") if isinstance(cfg.get("notruf_hamburg"), dict) else {}
+            if action == "notruf_hamburg_test":
+                webhook_url = str(notruf_cfg.get("webhook_url", "")).strip()
+                selected_channel = str(notruf_cfg.get("channel_id") or "")
+            else:
+                webhook_url = request.form.get("notruf_webhook_url", "").strip()
+                selected_channel = request.form.get("notruf_channel_id", "").strip()
+                if request.form.get("remove_notruf_webhook") == "on":
+                    cfg.pop("notruf_hamburg", None)
+                    _save_json(data_path("config.json"), _config)
+                    _audit_dashboard_change(guild.id, "Notruf Hamburg", session.get("user_id"), "Webhook-Konfiguration entfernt")
+                    return redirect(url_for("guild_page", guild_id=gid, section="channels", saved="notruf_removed") + "#notruf-hamburg")
+                if not webhook_url:
+                    webhook_url = str(notruf_cfg.get("webhook_url", "")).strip()
+            if not webhook_url:
+                abort(400, "Bitte füge zuerst den Notruf-Hamburg-Discord-Webhook ein.")
+            parsed_webhook = urlparse(webhook_url)
+            if (parsed_webhook.scheme != "https" or parsed_webhook.hostname not in {"discord.com", "www.discord.com", "discordapp.com", "www.discordapp.com"}
+                    or not re.fullmatch(r"/api/webhooks/\\d+/[A-Za-z0-9._-]+", parsed_webhook.path)
+                    or parsed_webhook.query or parsed_webhook.fragment):
+                abort(400, "Bitte füge eine gültige Discord-Webhook-URL ein.")
+            if not selected_channel:
+                abort(400, "Bitte wähle den Zielkanal aus.")
+            target_channel = guild.get_channel(int(selected_channel)) if selected_channel.isdigit() else None
+            if not isinstance(target_channel, discord.TextChannel):
+                abort(400, "Bitte wähle einen gültigen Textkanal dieses Servers.")
+            try:
+                webhook_response = requests.get(webhook_url, timeout=8)
+                webhook_response.raise_for_status()
+                webhook_data = webhook_response.json()
+            except (requests.RequestException, ValueError):
+                abort(400, "Der Discord-Webhook ist ungültig oder momentan nicht erreichbar.")
+            if str(webhook_data.get("guild_id") or "") != gid:
+                abort(400, "Dieser Webhook gehört nicht zu diesem Discord-Server.")
+            if str(webhook_data.get("channel_id") or "") != str(target_channel.id):
+                abort(400, "Der ausgewählte Kanal stimmt nicht mit dem Kanal überein, an den dieser Discord-Webhook gebunden ist. Wähle den zugehörigen Kanal.")
+            if action == "notruf_hamburg_test":
+                try:
+                    test_response = requests.post(webhook_url, json={"content": "✅ **IronWolf · Notruf Hamburg** – Webhook-Verbindung erfolgreich getestet.", "allowed_mentions": {"parse": []}}, timeout=8)
+                    test_response.raise_for_status()
+                except requests.RequestException:
+                    abort(502, "Der Test konnte nicht über den Discord-Webhook gesendet werden.")
+                return redirect(url_for("guild_page", guild_id=gid, section="channels", saved="notruf_test") + "#notruf-hamburg")
+            cfg["notruf_hamburg"] = {"enabled": True, "webhook_url": webhook_url, "channel_id": target_channel.id, "webhook_name": str(webhook_data.get("name") or "Notruf Hamburg")[:100]}
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(guild.id, "Notruf Hamburg", session.get("user_id"), "Discord-Webhook und Zielkanal gespeichert")
+            return redirect(url_for("guild_page", guild_id=gid, section="channels", saved="notruf_saved") + "#notruf-hamburg")
         if action == "server_logs_simple":
             actor = guild.get_member(int(session.get("user_id", "0")))
             if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
@@ -6629,6 +6680,24 @@ def guild_page(guild_id):
             )
             if request.args.get("saved") == "1":
                 settings_html += '<div class="notice">✅ Log-Einstellungen gespeichert.</div>'
+            notruf_saved = cfg.get("notruf_hamburg") if isinstance(cfg.get("notruf_hamburg"), dict) else {}
+            notruf_channel_options = options(channels, notruf_saved.get("channel_id"))
+            notruf_status = '<div class="notice">✅ Ein Discord-Webhook ist gespeichert.</div>' if notruf_saved.get("webhook_url") else '<p class="muted">Noch kein Webhook hinterlegt.</p>'
+            saved_notice = {"notruf_saved": "✅ Notruf-Hamburg-Webhook und Zielkanal gespeichert.", "notruf_test": "✅ Testnachricht wurde über den Webhook gesendet.", "notruf_removed": "✅ Notruf-Hamburg-Webhook entfernt."}.get(request.args.get("saved"), "")
+            settings_html += (
+                '<section class="card" id="notruf-hamburg" style="margin-top:22px">'
+                '<span class="pill">NOTRUF HAMBURG</span><h2>🚨 Notruf Hamburg · Discord-Webhook</h2>'
+                '<p class="muted">Füge den Discord-Webhook ein, den du beim Kauf des Notruf-Hamburg-Pakets erhalten hast, und wähle den zugehörigen Zielkanal. Discord-Webhooks sind fest an einen Kanal gebunden; der ausgewählte Kanal muss deshalb zum Webhook passen.</p>'
+                + notruf_status + (('<div class="notice">' + saved_notice + '</div>') if saved_notice else '') +
+                '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="notruf_hamburg_save">'
+                '<label for="notruf_webhook_url">Notruf-Hamburg-Webhook-URL</label>'
+                '<input id="notruf_webhook_url" name="notruf_webhook_url" type="password" autocomplete="new-password" placeholder="' + ('Gespeicherter Webhook bleibt unverändert, wenn das Feld leer bleibt' if notruf_saved.get("webhook_url") else 'https://discord.com/api/webhooks/...') + '">'
+                '<label for="notruf_channel_id">Discord-Zielkanal</label><select id="notruf_channel_id" name="notruf_channel_id" required>' + notruf_channel_options + '</select>'
+                '<div class="check"><input type="checkbox" id="remove_notruf_webhook" name="remove_notruf_webhook"><label for="remove_notruf_webhook">Gespeicherten Webhook entfernen</label></div>'
+                '<button type="submit">💾 Notruf-Einstellungen speichern</button></form>'
+                + ('<form method="post" style="margin-top:10px">' + _csrf_field() + '<input type="hidden" name="action" value="notruf_hamburg_test"><button class="secondary" type="submit">🧪 Testnachricht senden</button></form>' if notruf_saved.get("webhook_url") else '')
+                + '<p class="muted">Die Webhook-URL wird vertraulich gespeichert und auf der Website nicht wieder angezeigt. Der Test prüft die Verbindung und sendet eine Testnachricht.</p></section>'
+            )
         if section == "roles":
             settings_html += '<section class="card"><h3>＋ Create Discord role</h3><p class="muted">Creates a Discord role on your server. You can then select it as a role button in the Message Builder.</p><form method="post" action="/guild/' + gid + '/roles/create">' + _csrf_field() + '<label for="role_name">Role name</label><input id="role_name" name="role_name" maxlength="100" required placeholder="z. B. Gaming, Ankündigungen oder Verifiziert"><label for="role_color">Role color</label><input id="role_color" name="role_color" type="color" value="#5865F2" style="height:48px;padding:5px"><button type="submit">🎭 Create Discord role</button></form></section>'
     module_records = _module_records(guild.id)
