@@ -374,7 +374,55 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         except (discord.Forbidden, discord.HTTPException, TypeError, ValueError):
             continue
 
+    # Reapply saved role ordering after all roles have been recreated.
+    for row in sorted(snap.get("roles", []), key=lambda x: x.get("position", 0)):
+        new_id = role_map.get(str(row.get("id")))
+        role = guild.get_role(int(new_id)) if new_id else None
+        if role and not role.is_default() and not role.managed:
+            try:
+                await role.edit(position=min(max(1, int(row.get("position", 1))), max(1, guild.me.top_role.position - 1)), reason=f"IronWolf backup {code} role order")
+            except (discord.Forbidden, discord.HTTPException, ValueError):
+                pass
+
+    # Recreate custom emojis and stickers where the bot has permission and capacity.
+    assets = snap.get("assets", {})
+    for row in assets.get("emojis", []):
+        try:
+            image = base64.b64decode(row.get("image", ""))
+            await guild.create_custom_emoji(name=str(row.get("name", "restored"))[:32], image=image, reason=f"IronWolf backup {code}")
+        except (discord.Forbidden, discord.HTTPException, ValueError):
+            continue
+    for row in assets.get("stickers", []):
+        try:
+            image = base64.b64decode(row.get("image", ""))
+            fmt = discord.StickerFormatType(int(row.get("format", 1)))
+            await guild.create_sticker(name=str(row.get("name", "restored"))[:30], description=str(row.get("description") or "Restored sticker")[:100], tags=str(row.get("tags") or "wolf")[: tags.__len__()] if False else str(row.get("tags") or "wolf")[:30], file=discord.File(io.BytesIO(image), filename="restore.png"), reason=f"IronWolf backup {code}")
+        except (AttributeError, discord.Forbidden, discord.HTTPException, ValueError):
+            continue
+
     id_map = {**role_map, **channel_map}
+    restored_settings = _remap(settings, id_map)
+    try:
+        ref_args = {}
+        for key, arg in (("system_channel_id", "system_channel"), ("rules_channel_id", "rules_channel"), ("public_updates_channel_id", "public_updates_channel"), ("afk_channel_id", "afk_channel")):
+            raw_id = restored_settings.get(key)
+            if raw_id and str(raw_id).isdigit():
+                ref_args[arg] = guild.get_channel(int(raw_id))
+        await guild.edit(reason=f"IronWolf restore channel references {code}", **ref_args)
+    except (AttributeError, TypeError, discord.Forbidden, discord.HTTPException):
+        pass
+    welcome = settings.get("welcome_screen")
+    if welcome:
+        try:
+            welcome_channels = []
+            for item in welcome.get("welcome_channels", []):
+                new_channel = channel_map.get(str(item.get("channel_id")))
+                channel_obj = guild.get_channel(int(new_channel)) if new_channel else None
+                if channel_obj:
+                    welcome_channels.append(discord.WelcomeScreenChannel(channel=channel_obj, description=str(item.get("description", ""))[:50], emoji_name=item.get("emoji_name")))
+            await guild.edit_welcome_screen(enabled=bool(welcome.get("enabled")), welcome_channels=welcome_channels, description=welcome.get("description"), reason=f"IronWolf backup {code}")
+        except (AttributeError, TypeError, discord.Forbidden, discord.HTTPException, ValueError):
+            pass
     restored_config = _remap(snap.get("config", {}), id_map)
     if isinstance(restored_config, dict):
         global_config[str(guild.id)] = restored_config
