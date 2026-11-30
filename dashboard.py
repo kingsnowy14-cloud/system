@@ -8214,15 +8214,27 @@ def guild_server_backups(guild_id):
         cfg = _guild_config(guild.id)
 
     records = list_backups(guild.id)
+    # Premium servers automatically purge redeemed/expired codes; Free servers keep
+    # them visible so an administrator can delete them manually.
+    if premium:
+        for expired in records:
+            if expired.get("used_at"):
+                delete_backup(expired.get("code"), guild_id=guild.id)
+        records = list_backups(guild.id)
     auto_enabled = bool(premium and cfg.get("server_backup_auto_enabled", False))
     rows = ""
     for item in records:
         code = html.escape(str(item.get("code", "")))
         created = html.escape(str(item.get("created_at", "")[:19].replace("T", " ")))
         kind = "Automatic" if item.get("automatic") else "Manual"
+        expired = bool(item.get("used_at"))
+        status = '<br><strong style="color:#d97706">Expired · already redeemed</strong>' if expired else ''
+        used_target = html.escape(str(item.get("used_in_guild_name") or item.get("used_in_guild_id") or "unknown server"))
+        if expired and item.get("used_at"):
+            status += '<br><small>Redeemed in: ' + used_target + '</small>'
         rows += (
             '<div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1">'
-            '<strong><code>' + code + '</code></strong> · ' + kind + '<br>'
+            '<strong><code>' + code + '</code></strong> · ' + kind + status + '<br>'
             '<small>' + created + ' UTC · ' + str(item.get("channel_count", 0)) + ' channels · '
             + str(item.get("role_count", 0)) + ' roles · ' + str(item.get("member_count", 0))
             + ' members</small></div>'
@@ -8259,7 +8271,7 @@ def guild_server_backups(guild_id):
         + '<button type="submit">＋ Create backup code</button></form>'
         + auto_section
         + '<h2>Backup codes for this server</h2>' + rows
-        + '<p class="muted">Backup codes can only be created and deleted here in the dashboard. To redeem a code, open Discord in the destination server, run <code>/serverbackup</code> and enter the code.</p>'
+        + '<p class="muted">Backup codes can only be created and deleted here in the dashboard. After a successful <code>/serverbackup</code> redemption, the code is marked as expired. Free servers delete expired codes manually; Premium servers have expired codes removed automatically.</p>'
         + '<section class="notice"><h2>How to use Server Backups</h2>'
         + '<ol><li>Click <strong>Create backup code</strong> to save the current server structure and settings.</li>'
         + '<li>Keep the generated code safe. Each code belongs to this server and is visible only to its server managers.</li>'
