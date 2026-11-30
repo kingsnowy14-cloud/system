@@ -8193,22 +8193,22 @@ def guild_server_backups(guild_id):
             except Exception as exc:
                 print(f"[SERVER BACKUP] Dashboard create failed for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
                 abort(500, "Backup konnte nicht erstellt werden. Prüfe Bot-Berechtigungen und Logs.")
-            notice = "Neuer Backup-Code: " + html.escape(str(new_code))
-            _audit_dashboard_change(guild.id, "Server-Backup-Code erstellt", session.get("user_id"), "Code " + str(new_code))
+            notice = "New backup code: " + html.escape(str(new_code))
+            _audit_dashboard_change(guild.id, "Server backup code created", session.get("user_id"), "Code " + str(new_code))
         elif action == "delete":
             if not code or not delete_backup(code, guild_id=guild.id):
-                abort(404, "Backup-Code für diesen Server nicht gefunden.")
-            notice = "Backup-Code " + html.escape(code) + " wurde gelöscht. Der Speicherplatz ist wieder frei."
-            _audit_dashboard_change(guild.id, "Server-Backup-Code gelöscht", session.get("user_id"), "Code " + code)
+                abort(404, "Backup code for this server was not found.")
+            notice = "Backup code " + html.escape(code) + " was deleted. The slot is now free."
+            _audit_dashboard_change(guild.id, "Server backup code deleted", session.get("user_id"), "Code " + code)
         elif action == "toggle_auto":
             enabled = request.form.get("auto_enabled") == "on"
             if enabled and not premium:
-                abort(403, "Automatische Server-Backups sind nur mit Premium verfügbar.")
+                abort(403, "Automatic server backups require Premium.")
             cfg["server_backup_auto_enabled"] = bool(enabled)
             _save_json(data_path("config.json"), _config)
-            notice = ("Automatische Backups sind aktiviert. Ein neuer Code wird alle 6 Stunden erstellt."
-                      if enabled else "Automatische Backups sind deaktiviert.")
-            _audit_dashboard_change(guild.id, "Automatische Server-Backups geändert", session.get("user_id"), str(enabled))
+            notice = ("Automatic backups are enabled. A new code will be created every 6 hours."
+                      if enabled else "Automatic backups are disabled.")
+            _audit_dashboard_change(guild.id, "Automatic server backups changed", session.get("user_id"), str(enabled))
         else:
             abort(400, "Unbekannte Backup-Aktion.")
         cfg = _guild_config(guild.id)
@@ -8219,7 +8219,7 @@ def guild_server_backups(guild_id):
     for item in records:
         code = html.escape(str(item.get("code", "")))
         created = html.escape(str(item.get("created_at", "")[:19].replace("T", " ")))
-        kind = "Automatisch" if item.get("automatic") else "Manuell"
+        kind = "Automatic" if item.get("automatic") else "Manual"
         rows += (
             '<div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1">'
             '<strong><code>' + code + '</code></strong> · ' + kind + '<br>'
@@ -8229,39 +8229,45 @@ def guild_server_backups(guild_id):
             + '<form method="post" style="margin:0">' + _csrf_field()
             + '<input type="hidden" name="action" value="delete">'
             + '<input type="hidden" name="backup_code" value="' + code + '">'
-            + '<button type="submit" class="danger secondary">Code löschen</button></form></div>'
+            + '<button type="submit" class="danger secondary">Delete code</button></form></div>'
         )
     if not rows:
-        rows = '<p class="muted">Dieser Server hat noch keine Backup-Codes. Starte mit 0 von ' + str(limit) + ' Codes.</p>'
+        rows = '<p class="muted">This server has no backup codes yet. Start with 0 of ' + str(limit) + ' codes.</p>'
     notice_html = '<div class="notice">' + notice + '</div>' if notice else ""
     auto_section = ""
     if premium:
         auto_section = (
-            '<section class="notice"><h2>⏱️ Automatische Backups</h2>'
-            '<p>Wenn aktiviert, erstellt IronWolf alle 6 Stunden einen neuen Backup-Code. '
-            'Sobald das Limit erreicht ist, wird der älteste Code dieses Servers automatisch ersetzt.</p>'
+            '<section class="notice"><h2>⏱️ Automatic Backups</h2>'
+            '<p>When enabled, IronWolf creates a new backup code every 6 hours. '
+            'When the limit is reached, the oldest code for this server is automatically replaced.</p>'
             '<form method="post">' + _csrf_field()
             + '<input type="hidden" name="action" value="toggle_auto">'
             + '<label><input type="checkbox" name="auto_enabled"'
-            + (' checked' if auto_enabled else '') + '> Automatische Backups aktivieren</label>'
-            '<button type="submit">Einstellung speichern</button></form></section>'
+            + (' checked' if auto_enabled else '') + '> Automatic Backups aktivieren</label>'
+            '<button type="submit">Save settings</button></form></section>'
         )
     else:
-        auto_section = '<section class="notice"><h2>⏱️ Automatische Backups</h2><p>Nur mit Premium verfügbar. Free-Server können manuelle Backup-Codes erstellen.</p></section>'
+        auto_section = '<section class="notice"><h2>⏱️ Automatic Backups</h2><p>Available with Premium only. Free servers can create backup codes manually.</p></section>'
     body = (
         '<section class="card"><h1>🗄️ Server Backups</h1>'
-        '<p>Backup-Codes für <strong>' + html.escape(guild.name) + '</strong>. Nur Mitglieder mit „Server verwalten“ oder Administrator-Recht sehen die Codes dieses Servers.</p>'
+        '<p>Backup codes for <strong>' + html.escape(guild.name) + '</strong>. Only members with Manage Server or Administrator permissions can view this server’s codes.</p>'
         + notice_html
-        + '<div class="grid"><div class="notice"><small>Maximale Codes</small><h2>' + str(limit) + '</h2><small>'
+        + '<div class="grid"><div class="notice"><small>Maximum codes</small><h2>' + str(limit) + '</h2><small>'
         + ('Premium' if premium else 'Free') + '</small></div>'
-        '<div class="notice"><small>Belegte Plätze</small><h2>' + str(len(records)) + ' / ' + str(limit) + '</h2><small>Nur dieser Server</small></div></div>'
+        '<div class="notice"><small>Used slots</small><h2>' + str(len(records)) + ' / ' + str(limit) + '</h2><small>This server only</small></div></div>'
         + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="create">'
-        + '<button type="submit">＋ Backup-Code erstellen</button></form>'
+        + '<button type="submit">＋ Create backup code</button></form>'
         + auto_section
-        + '<h2>Backup-Codes dieses Servers</h2>' + rows
-        + '<p class="muted">Codes werden ausschließlich hier im Dashboard erstellt und gelöscht. Zum Einlösen im Zielserver in Discord <code>/serverbackup</code> und den Code eingeben.</p>'
-        + '<p>Gesichert werden Rollen und Berechtigungen, Kategorien, Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie aktuelle IronWolf-Nachrichten. Discord- und Bot-Berechtigungen begrenzen die Wiederherstellung einzelner Elemente.</p>'
-        + '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serverübersicht</a></p></section>'
+        + '<h2>Backup codes for this server</h2>' + rows
+        + '<p class="muted">Backup codes can only be created and deleted here in the dashboard. To redeem a code, open Discord in the destination server, run <code>/serverbackup</code> and enter the code.</p>'
+        + '<section class="notice"><h2>How to use Server Backups</h2>'
+        + '<ol><li>Click <strong>Create backup code</strong> to save the current server structure and settings.</li>'
+        + '<li>Keep the generated code safe. Each code belongs to this server and is visible only to its server managers.</li>'
+        + '<li>On the destination Discord server, run <code>/serverbackup</code> and enter the code. You need Manage Server or Administrator permission.</li>'
+        + '<li>Review the restoration log after the process finishes. Some Discord items may require additional permissions or manual setup.</li></ol>'
+        + '<h3>Bot eligibility</h3><p>Only bots that had already been in the source server for at least 30 days when the backup code was created are listed for re-inviting. Newer bots, or bots with no recorded join date, are excluded. Discord requires an authorized user to confirm each bot invitation; IronWolf cannot add other bots automatically.</p>'
+        + '<h3>Backup limits</h3><p>Free servers can keep up to 5 codes. Premium servers can keep up to 10 codes. Premium automatic backups run every 6 hours when enabled; when the limit is reached, the oldest code is replaced.</p></section>'
+        + '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Back to server overview</a></p></section>'
     )
     return _render(guild.name + " · Server Backups", body)
 
