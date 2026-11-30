@@ -30,7 +30,7 @@ def _guild_id(owner, bot):
 
 async def _server_footer(bot, guild_id, translate):
     # Brand attribution is language-independent and identical on every server.
-    return "Power by IronWolf"
+    return "Powered by IronWolf"
 
 
 def _add_embed_server_footer(embed, footer_text):
