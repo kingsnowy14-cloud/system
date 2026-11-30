@@ -8180,7 +8180,7 @@ def guild_server_backups(guild_id):
     notice = ""
     if request.method == "POST":
         if not _csrf_ok():
-            abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
+            abort(400, "CSRF validation failed. Please reload the page.")
         action = request.form.get("action", "")
         code = request.form.get("backup_code", "").strip().upper()
         if action == "create":
@@ -8192,7 +8192,7 @@ def guild_server_backups(guild_id):
                 abort(400, str(exc))
             except Exception as exc:
                 print(f"[SERVER BACKUP] Dashboard create failed for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
-                abort(500, "Backup konnte nicht erstellt werden. Prüfe Bot-Berechtigungen und Logs.")
+                abort(500, "Could not create the backup. Check bot permissions and logs.")
             notice = "New backup code: " + html.escape(str(new_code))
             _audit_dashboard_change(guild.id, "Server backup code created", session.get("user_id"), "Code " + str(new_code))
         elif action == "delete":
@@ -8210,7 +8210,7 @@ def guild_server_backups(guild_id):
                       if enabled else "Automatic backups are disabled.")
             _audit_dashboard_change(guild.id, "Automatic server backups changed", session.get("user_id"), str(enabled))
         else:
-            abort(400, "Unbekannte Backup-Aktion.")
+            abort(400, "Unknown backup action.")
         cfg = _guild_config(guild.id)
 
     records = list_backups(guild.id)
@@ -8223,9 +8223,9 @@ def guild_server_backups(guild_id):
         rows += (
             '<div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1">'
             '<strong><code>' + code + '</code></strong> · ' + kind + '<br>'
-            '<small>' + created + ' UTC · ' + str(item.get("channel_count", 0)) + ' Kanäle · '
-            + str(item.get("role_count", 0)) + ' Rollen · ' + str(item.get("member_count", 0))
-            + ' Mitglieder</small></div>'
+            '<small>' + created + ' UTC · ' + str(item.get("channel_count", 0)) + ' channels · '
+            + str(item.get("role_count", 0)) + ' roles · ' + str(item.get("member_count", 0))
+            + ' members</small></div>'
             + '<form method="post" style="margin:0">' + _csrf_field()
             + '<input type="hidden" name="action" value="delete">'
             + '<input type="hidden" name="backup_code" value="' + code + '">'
