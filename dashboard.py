@@ -8254,7 +8254,7 @@ def guild_server_backups(guild_id):
         + notice_html
         + '<div class="grid"><div class="notice"><small>Maximale Codes</small><h2>' + str(limit) + '</h2><small>'
         + ('Premium' if premium else 'Free') + '</small></div>'
-        '<div class="notice"><small>Belegte Plätze</small><h2>' + str(len(records)) + ' / ' + str(limit) + '</h2><small>Dieser Server בלבד</small></div></div>'
+        '<div class="notice"><small>Belegte Plätze</small><h2>' + str(len(records)) + ' / ' + str(limit) + '</h2><small>Nur dieser Server</small></div></div>'
         + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="create">'
         + '<button type="submit">＋ Backup-Code erstellen</button></form>'
         + auto_section
