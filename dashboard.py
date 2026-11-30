@@ -6607,7 +6607,7 @@ def guild_page(guild_id):
                 '<label for="server-logs-enabled-simple">Gesamtes Log-System aktivieren</label></div>'
                 '<label for="server-logs-channel-simple">Zielkanal für Logs</label>'
                 '<select id="server-logs-channel-simple" name="channel_id">' + log_channel + '</select>'
-                '<h3 style="margin-top:18px">Log-Kategorien</h3>' + category_html
+                '<h3 style="margin-top:18px">Log-Kategorien</h3>' + category_html +
                 '<button type="submit" style="margin-top:16px">💾 Log-Einstellungen speichern</button></form></section>'
             )
             if request.args.get("saved") == "1":
