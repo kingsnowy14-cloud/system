@@ -310,8 +310,10 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
             "explicit_content_filter": discord.ContentFilter(int(settings.get("explicit_content_filter", 0))),
             "afk_timeout": int(settings.get("afk_timeout", 300)),
         }
-        if settings.get("description") is not None:
-            edit_args["description"] = str(settings["description"])[:120]
+        # Mark servers restored from a backup with IronWolf attribution.
+        attribution = " • Powered by IronWolf"
+        original_description = str(settings.get("description") or "").strip()
+        edit_args["description"] = (original_description[:max(0, 120 - len(attribution))] + attribution)
         await guild.edit(reason=f"IronWolf server backup {code}", **edit_args)
     except (AttributeError, TypeError, ValueError, discord.Forbidden, discord.HTTPException):
         pass
@@ -490,6 +492,10 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
             try:
                 user = await bot.fetch_user(int(uid))
                 server_name = str(snap.get("source_guild_name") or guild.name)
+                bot_invite_url = (
+                    f"https://discord.com/oauth2/authorize?client_id={bot.user.id}"
+                    "&scope=bot%20applications.commands&permissions=0"
+                ) if bot.user else "https://discord.com"
                 message = (
                     f"🐺 **You’re invited back to {server_name}!**\n\n"
                     "We’ve brought the server back and would love to see you again. "
@@ -498,7 +504,11 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
                     f"👉 **[CLICK HERE TO REJOIN]({invite_url})**\n"
                     "This is a permanent invite link, so you can use it whenever you’re ready.\n\n"
                     "Hope to see you soon! ❤️\n"
-                    "— The server team"
+                    "— The server team\n\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "**Powered by IronWolf**\n"
+                    f"🤖 [Add IronWolf to your server]({bot_invite_url})\n"
+                    "🌐 [IronWolf Website](https://ironwolf-bot.up.railway.app/)"
                 )
                 await user.send(message)
                 dm_sent += 1
