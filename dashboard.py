@@ -3169,65 +3169,6 @@ def _public_status_panel():
     slash_count = sum(1 for command in _bot.tree.walk_commands() if not isinstance(command, app_commands.Group)) if ready else 0
     command_count = prefix_count + slash_count
 
-    # Keep a lightweight history so the homepage can show the real direction
-    # of the largest IronWolf server instead of inventing a trend.
-    server_history = []
-    try:
-        with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=1.0) as conn:
-            conn.execute("PRAGMA busy_timeout=1000")
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS website_largest_server_history "
-                "(recorded_at TEXT NOT NULL, human_count INTEGER NOT NULL)"
-            )
-            latest = conn.execute(
-                "SELECT recorded_at FROM website_largest_server_history ORDER BY recorded_at DESC LIMIT 1"
-            ).fetchone()
-            now_utc = datetime.now(timezone.utc)
-            should_record = not latest
-            if latest:
-                try:
-                    last_at = datetime.fromisoformat(latest[0])
-                    if last_at.tzinfo is None:
-                        last_at = last_at.replace(tzinfo=timezone.utc)
-                    should_record = (now_utc - last_at).total_seconds() >= 300
-                except (TypeError, ValueError):
-                    should_record = True
-            if should_record and ready:
-                conn.execute(
-                    "INSERT INTO website_largest_server_history(recorded_at,human_count) VALUES(?,?)",
-                    (now_utc.isoformat(timespec="seconds"), largest_human_server),
-                )
-            server_history = conn.execute(
-                "SELECT human_count FROM website_largest_server_history "
-                "ORDER BY recorded_at DESC LIMIT 24"
-            ).fetchall()
-            server_history = [int(row[0] or 0) for row in reversed(server_history)]
-    except sqlite3.Error as exc:
-        print(f"[WEBSITE STATS] Could not update largest-server history: {type(exc).__name__}", flush=True)
-
-    previous_largest = server_history[-2] if len(server_history) >= 2 else None
-    if previous_largest is None:
-        trend_arrow, trend_label, trend_class, trend_delta = "→", "Noch keine Vergleichsdaten", "neutral", 0
-    elif largest_human_server > previous_largest:
-        trend_arrow, trend_label, trend_class = "↗", "Mitgliederzahl steigt", "up"
-        trend_delta = largest_human_server - previous_largest
-    elif largest_human_server < previous_largest:
-        trend_arrow, trend_label, trend_class = "↘", "Mitgliederzahl sinkt", "down"
-        trend_delta = previous_largest - largest_human_server
-    else:
-        trend_arrow, trend_label, trend_class, trend_delta = "→", "Mitgliederzahl stabil", "neutral", 0
-
-    sparkline = ""
-    if server_history:
-        low, high = min(server_history), max(server_history)
-        spread = max(1, high - low)
-        coords = []
-        for index, value in enumerate(server_history):
-            x = 4 + (index * 192 / max(1, len(server_history) - 1))
-            y = 42 - ((value - low) / spread * 34)
-            coords.append(f"{x:.1f},{y:.1f}")
-        sparkline = '<svg class="iw-server-sparkline" viewBox="0 0 200 48" role="img" aria-label="Verlauf der größten Servergröße"><polyline points="' + " ".join(coords) + '" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-
     status_label = "ONLINE" if ready else "OFFLINE"
     status_class = "is-online" if ready else "is-offline"
     invite_url = "https://discord.com/oauth2/authorize?client_id=1558547445187743804&scope=bot%20applications.commands&permissions=0"
@@ -3268,19 +3209,6 @@ def _public_status_panel():
         '#ironwolf-status .iw-actions .button:first-child{background:linear-gradient(110deg,#16c8f4,#438cff);color:#031421;border:1px solid rgba(131,231,255,.65);'
         'box-shadow:0 7px 26px rgba(25,168,255,.2)}'
         '#ironwolf-status .iw-note{font-size:11px;margin:17px 0 0;color:#819ab1}'
-        '#iw-largest-server-stat{margin-top:18px;border:1px solid rgba(89,190,255,.3);border-radius:18px;overflow:hidden;background:radial-gradient(ellipse at 10% 0%,rgba(0,195,255,.13),transparent 48%),linear-gradient(145deg,rgba(10,25,43,.98),rgba(8,14,29,.98));box-shadow:0 16px 48px rgba(0,0,0,.24)}'
-        '#iw-largest-server-stat summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr auto;align-items:center;gap:14px;padding:22px}'
-        '#iw-largest-server-stat summary::-webkit-details-marker{display:none}'
-        '#iw-largest-server-stat .iw-stat-kicker{display:block;color:#9ee8ff;font-size:11px;font-weight:900;letter-spacing:1.5px}'
-        '#iw-largest-server-stat .iw-stat-title{display:block;color:#f1faff;font-size:20px;font-weight:950;margin-top:6px}'
-        '#iw-largest-server-stat .iw-stat-sub{display:block;color:#91abc2;font-size:12px;margin-top:5px}'
-        '#iw-largest-server-stat .iw-stat-value{font-size:clamp(30px,5vw,46px);font-weight:1000;color:#f1faff;font-variant-numeric:tabular-nums}'
-        '#iw-largest-server-stat .iw-trend{display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;font-weight:850}'
-        '#iw-largest-server-stat .iw-trend.up{color:#52efb4}#iw-largest-server-stat .iw-trend.down{color:#ff879b}#iw-largest-server-stat .iw-trend.neutral{color:#9eb4ca}'
-        '#iw-largest-server-stat .iw-stat-detail{border-top:1px solid rgba(92,185,235,.2);padding:18px 22px 22px;color:#a9bfd3;font-size:13px}'
-        '#iw-largest-server-stat .iw-server-sparkline{display:block;width:100%;max-width:520px;height:72px;margin:12px 0;color:#45d9ff;overflow:visible}'
-        '#iw-largest-server-stat .iw-stat-meta{display:flex;gap:18px;flex-wrap:wrap;color:#87a5bd;font-size:11px}'
-        '@media(max-width:520px){#iw-largest-server-stat summary{padding:17px}#iw-largest-server-stat .iw-stat-title{font-size:17px}}'
         '@keyframes iw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(69,240,176,.45),0 0 14px #45f0b0}50%{box-shadow:0 0 0 7px rgba(69,240,176,0),0 0 20px #45f0b0}}'
         '@media(max-width:720px){#ironwolf-status .iw-metrics{grid-template-columns:1fr;gap:10px}#ironwolf-status .iw-metric{min-height:108px;padding:17px}}'
         '@media(prefers-reduced-motion:reduce){#ironwolf-status *,#ironwolf-status *:before{animation:none!important;transition:none!important}}'
@@ -3295,15 +3223,6 @@ def _public_status_panel():
         '<div class="iw-metric"><span class="iw-metric-label">LARGEST SERVER · HUMANS</span><strong class="iw-number" data-count="' + str(largest_human_server) + '">' + f'{largest_human_server:,}' + '</strong><span class="iw-detail">Größter IronWolf-Server, Bots ausgeschlossen</span></div>'
         '<div class="iw-metric"><span class="iw-metric-label">AVAILABLE COMMANDS</span><strong class="iw-number" data-count="' + str(command_count) + '">' + f'{command_count:,}' + '</strong><span class="iw-detail">' + str(prefix_count) + ' Prefix <span aria-hidden="true">/</span> ' + str(slash_count) + ' Slash</span></div>'
         '</div>'
-        '<details id="iw-largest-server-stat">'
-        '<summary><span><span class="iw-stat-kicker">SERVER RANKING // LIVE STATISTICS</span><span class="iw-stat-title">Größter IronWolf-Server</span><span class="iw-stat-sub">Echte Mitglieder · Bots werden nicht gezählt · Zum Öffnen klicken</span><span class="iw-trend ' + trend_class + '">' + trend_arrow + ' ' + trend_label + '</span></span>'
-        '<strong class="iw-stat-value">' + f'{largest_human_server:,}' + '</strong></summary>'
-        '<div class="iw-stat-detail"><strong>Mitgliederentwicklung</strong>' + sparkline
-        '<div class="iw-stat-meta"><span>Aktueller Stand: ' + f'{largest_human_server:,}' + '</span>'
-        '<span>Veränderung seit letzter Messung: ' + (("+" if trend_class == "up" else "−") + f'{trend_delta:,}' if trend_delta else "±0") + '</span>'
-        '<span>Messintervall: 5 Minuten</span></div>'
-        '<p>Der Pfeil zeigt die tatsächliche Veränderung gegenüber der vorherigen gespeicherten Messung. Der Verlauf baut sich mit der Zeit auf.</p></div>'
-        '</details>'
         '<div class="iw-actions"><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a>'
         '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></div>'
         '<p class="iw-note">SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.</p>'
