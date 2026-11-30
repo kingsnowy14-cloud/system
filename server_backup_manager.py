@@ -1,0 +1,386 @@
+"""Admin-only server backup snapshots and safe structure restoration."""
+import asyncio
+import json
+import secrets
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+import discord
+from storage import data_path
+
+ROOT = data_path("server_backups")
+ROOT.mkdir(parents=True, exist_ok=True)
+INDEX = ROOT / "index.json"
+PENDING = data_path("server_backup_pending_roles.json")
+_LOCK = threading.RLock()
+
+
+def _read(path, fallback):
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value
+    except (OSError, json.JSONDecodeError):
+        return fallback
+
+
+def _write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def list_backups():
+    with _LOCK:
+        index = _read(INDEX, {})
+        return sorted(
+            [dict(v, code=k) for k, v in index.items() if isinstance(v, dict)],
+            key=lambda item: item.get("created_at", ""),
+            reverse=True,
+        )
+
+
+def get_backup(code):
+    code = str(code or "").strip().upper()
+    with _LOCK:
+        item = _read(INDEX, {}).get(code)
+        if not isinstance(item, dict):
+            raise ValueError("Backup-Code nicht gefunden.")
+        path = ROOT / (code + ".json")
+        snapshot = _read(path, None)
+        if not isinstance(snapshot, dict):
+            raise ValueError("Die Backup-Datei fehlt oder ist beschädigt.")
+        return item, snapshot
+
+
+def delete_backup(code):
+    code = str(code or "").strip().upper()
+    with _LOCK:
+        index = _read(INDEX, {})
+        item = index.pop(code, None)
+        if not isinstance(item, dict):
+            return False
+        (ROOT / (code + ".json")).unlink(missing_ok=True)
+        _write(INDEX, index)
+        return True
+
+
+def _overwrite_dump(channel):
+    rows = []
+    for target, overwrite in channel.overwrites.items():
+        kind = "role" if isinstance(target, discord.Role) else "member"
+        allow, deny = overwrite.pair()
+        rows.append({"kind": kind, "id": str(target.id), "allow": allow.value, "deny": deny.value})
+    return rows
+
+
+async def capture_guild(guild, config):
+    roles = []
+    for role in sorted(guild.roles, key=lambda x: x.position):
+        roles.append({
+            "id": str(role.id), "name": role.name, "permissions": role.permissions.value,
+            "color": role.color.value, "hoist": role.hoist, "mentionable": role.mentionable,
+            "position": role.position, "managed": role.managed, "default": role.is_default(),
+        })
+    channels = []
+    for channel in sorted(guild.channels, key=lambda x: (getattr(x, "position", 0), x.id)):
+        kind = "category" if isinstance(channel, discord.CategoryChannel) else (
+            "voice" if isinstance(channel, (discord.VoiceChannel, discord.StageChannel)) else
+            "text" if isinstance(channel, discord.TextChannel) else None
+        )
+        if not kind:
+            continue
+        row = {
+            "id": str(channel.id), "name": channel.name, "kind": kind,
+            "position": channel.position, "category_id": str(channel.category_id) if channel.category_id else None,
+            "overwrites": _overwrite_dump(channel),
+        }
+        if kind == "text":
+            row.update({"topic": channel.topic, "nsfw": channel.nsfw, "slowmode": channel.slowmode_delay})
+        if kind == "voice":
+            row.update({"bitrate": channel.bitrate, "user_limit": channel.user_limit})
+        channels.append(row)
+
+    members, bots = [], []
+    for member in list(guild.members):
+        record = {"id": str(member.id), "name": str(member), "display_name": member.display_name,
+                  "role_ids": [str(r.id) for r in member.roles if not r.is_default() and not r.managed]}
+        (bots if member.bot else members).append(record)
+
+    bot_messages = []
+    me = guild.me
+    if me:
+        for channel in guild.text_channels[:80]:
+            if not channel.permissions_for(me).read_message_history:
+                continue
+            try:
+                async for message in channel.history(limit=8):
+                    if message.author.id == me.id and (message.content or message.embeds):
+                        bot_messages.append({
+                            "channel_id": str(channel.id), "content": message.content[:1900],
+                            "embeds": [e.to_dict() for e in message.embeds[:5]],
+                        })
+            except (discord.Forbidden, discord.HTTPException):
+                continue
+
+    return {
+        "schema": 1, "source_guild_id": str(guild.id), "source_guild_name": guild.name,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "roles": roles, "channels": channels, "members": members, "bots": bots,
+        "bot_messages": bot_messages, "config": config if isinstance(config, dict) else {},
+    }
+
+
+async def create_backup(guild, config, limit=5, automatic=False):
+    snapshot = await capture_guild(guild, config)
+    with _LOCK:
+        index = _read(INDEX, {})
+        own = [(k, v) for k, v in index.items() if str(v.get("source_guild_id")) == str(guild.id)]
+        if len(own) >= limit:
+            if automatic:
+                old_auto = sorted(
+                    [(k, v) for k, v in own if v.get("automatic")],
+                    key=lambda pair: pair[1].get("created_at", ""),
+                )
+                if not old_auto:
+                    return None
+                old_code = old_auto[0][0]
+                (ROOT / (old_code + ".json")).unlink(missing_ok=True)
+                index.pop(old_code, None)
+            else:
+                raise ValueError(f"Maximal {limit} Backups für diesen Server. Lösche zuerst einen alten Backup-Code.")
+        code = secrets.token_hex(4).upper()
+        while code in index:
+            code = secrets.token_hex(4).upper()
+        path = ROOT / (code + ".json")
+        _write(path, snapshot)
+        index[code] = {
+            "source_guild_id": str(guild.id), "source_guild_name": guild.name,
+            "created_at": snapshot["created_at"], "automatic": bool(automatic),
+            "member_count": len(snapshot["members"]), "role_count": len(snapshot["roles"]),
+            "channel_count": len(snapshot["channels"]),
+        }
+        _write(INDEX, index)
+    return code
+
+
+def _remap(value, mapping):
+    if isinstance(value, dict):
+        return {k: _remap(v, mapping) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_remap(v, mapping) for v in value]
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    return value
+
+
+async def _suspects_from_audit(guild, bot_user_id):
+    scores = {}
+    actions = {}
+    try:
+        async for entry in guild.audit_logs(limit=150):
+            actor = getattr(entry, "user", None)
+            if actor is None or actor.bot or actor.id == bot_user_id:
+                continue
+            action = str(getattr(entry, "action", ""))
+            weight = 5 if any(x in action for x in ("channel_delete", "role_delete", "ban", "kick", "webhook_delete")) else 1
+            scores[actor.id] = scores.get(actor.id, 0) + weight
+            actions.setdefault(actor.id, set()).add(action)
+    except (discord.Forbidden, discord.HTTPException):
+        pass
+    ranked = sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
+    return [(uid, score, sorted(actions.get(uid, set()))) for uid, score in ranked[:3] if score > 0]
+
+
+async def restore_backup(bot, guild, code, global_config, save_config):
+    meta, snap = get_backup(code)
+    if snap.get("schema") != 1:
+        raise ValueError("Diese Backup-Version wird nicht unterstützt.")
+    suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0)
+    suspect_ids = {str(uid) for uid, _score, _actions in suspects}
+    role_map, channel_map = {}, {}
+
+    # Recreate ordinary roles first; managed and @everyone roles are controlled by Discord.
+    for row in sorted(snap.get("roles", []), key=lambda x: x.get("position", 0)):
+        if row.get("default") or row.get("managed"):
+            continue
+        try:
+            role = await guild.create_role(
+                name=str(row.get("name", "Restored role"))[:100],
+                permissions=discord.Permissions(int(row.get("permissions", 0))),
+                colour=discord.Colour(int(row.get("color", 0))),
+                hoist=bool(row.get("hoist")), mentionable=bool(row.get("mentionable")),
+                reason=f"IronWolf server backup {code}",
+            )
+            role_map[str(row["id"])] = str(role.id)
+        except (discord.Forbidden, discord.HTTPException):
+            continue
+
+    def make_overwrites(rows):
+        result = {}
+        for row in rows:
+            target = None
+            if row.get("kind") == "role":
+                rid = role_map.get(str(row.get("id")))
+                target = guild.get_role(int(rid)) if rid else None
+            else:
+                member = guild.get_member(int(row.get("id", 0))) if str(row.get("id", "")).isdigit() else None
+                target = member
+            if target is None:
+                continue
+            allow = discord.Permissions(int(row.get("allow", 0)))
+            deny = discord.Permissions(int(row.get("deny", 0)))
+            result[target] = discord.PermissionOverwrite.from_pair(allow, deny)
+        return result
+
+    # Categories before their child channels.
+    rows = sorted(snap.get("channels", []), key=lambda x: (0 if x.get("kind") == "category" else 1, x.get("position", 0)))
+    for row in rows:
+        try:
+            overwrites = make_overwrites(row.get("overwrites", []))
+            if row.get("kind") == "category":
+                channel = await guild.create_category(str(row.get("name", "Restored category"))[:100], overwrites=overwrites, reason=f"IronWolf backup {code}")
+            else:
+                category_id = channel_map.get(str(row.get("category_id")))
+                category = guild.get_channel(int(category_id)) if category_id else None
+                if row.get("kind") == "text":
+                    channel = await guild.create_text_channel(
+                        str(row.get("name", "restored-channel"))[:100], category=category, overwrites=overwrites,
+                        topic=(row.get("topic") or None), nsfw=bool(row.get("nsfw")),
+                        slowmode_delay=min(21600, max(0, int(row.get("slowmode", 0) or 0))),
+                        reason=f"IronWolf backup {code}",
+                    )
+                else:
+                    channel = await guild.create_voice_channel(
+                        str(row.get("name", "restored-voice"))[:100], category=category, overwrites=overwrites,
+                        bitrate=min(guild.bitrate_limit, max(8000, int(row.get("bitrate", 64000) or 64000))),
+                        user_limit=min(99, max(0, int(row.get("user_limit", 0) or 0))),
+                        reason=f"IronWolf backup {code}",
+                    )
+            channel_map[str(row["id"])] = str(channel.id)
+        except (discord.Forbidden, discord.HTTPException, TypeError, ValueError):
+            continue
+
+    id_map = {**role_map, **channel_map}
+    restored_config = _remap(snap.get("config", {}), id_map)
+    if isinstance(restored_config, dict):
+        global_config[str(guild.id)] = restored_config
+        save_config(data_path("config.json"), global_config)
+
+    # Existing members regain saved roles; future re-joins are handled by on_member_join.
+    pending = _read(PENDING, {})
+    target_pending = {}
+    restored_members = 0
+    for row in snap.get("members", []):
+        uid = str(row.get("id", ""))
+        if not uid.isdigit() or uid in suspect_ids:
+            continue
+        new_roles = [role_map[rid] for rid in row.get("role_ids", []) if rid in role_map]
+        member = guild.get_member(int(uid))
+        if member:
+            assign = [guild.get_role(int(rid)) for rid in new_roles]
+            assign = [r for r in assign if r and r < guild.me.top_role and r not in member.roles]
+            if assign:
+                try:
+                    await member.add_roles(*assign, reason=f"IronWolf backup {code} member restoration")
+                    restored_members += 1
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+        elif new_roles:
+            target_pending[uid] = new_roles
+    pending[str(guild.id)] = target_pending
+    _write(PENDING, pending)
+
+    # Re-post saved bot-authored text and embeds where their channels were recreated.
+    reposted = 0
+    for row in snap.get("bot_messages", []):
+        new_channel_id = channel_map.get(str(row.get("channel_id")))
+        channel = guild.get_channel(int(new_channel_id)) if new_channel_id else None
+        if not isinstance(channel, discord.TextChannel):
+            continue
+        try:
+            embeds = [discord.Embed.from_dict(e) for e in row.get("embeds", [])[:5]]
+            await channel.send(content=(row.get("content") or None), embeds=embeds)
+            reposted += 1
+        except (discord.Forbidden, discord.HTTPException, ValueError):
+            continue
+
+    invite_url = None
+    invite_channel = next((guild.get_channel(int(cid)) for cid in channel_map.values()
+                           if isinstance(guild.get_channel(int(cid)), discord.TextChannel)), None)
+    if invite_channel and invite_channel.permissions_for(guild.me).create_instant_invite:
+        try:
+            invite_url = (await invite_channel.create_invite(max_age=604800, max_uses=0, unique=True, reason=f"IronWolf backup {code} member return")).url
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+
+    dm_sent = 0
+    if invite_url:
+        for row in snap.get("members", []):
+            uid = str(row.get("id", ""))
+            if not uid.isdigit() or uid in suspect_ids or guild.get_member(int(uid)):
+                continue
+            try:
+                user = await bot.fetch_user(int(uid))
+                await user.send(f"Du warst zuvor auf **{snap.get('source_guild_name', 'unserem Server')}**. Der Server wurde wiederhergestellt. Hier kannst du erneut beitreten: {invite_url}")
+                dm_sent += 1
+            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+                continue
+
+    log_channel = next((guild.get_channel(int(cid)) for cid in channel_map.values()
+                        if isinstance(guild.get_channel(int(cid)), discord.TextChannel)), None)
+    if log_channel:
+        embed = discord.Embed(title="🛡️ IronWolf · Server-Backup wiederhergestellt", color=discord.Color.orange(), timestamp=datetime.now(timezone.utc))
+        embed.add_field(name="Backup-Code", value=f"`{code}`", inline=True)
+        embed.add_field(name="Quellserver-ID", value=str(snap.get("source_guild_id")), inline=True)
+        embed.add_field(name="Mitglieder mit Rollen", value=str(restored_members), inline=True)
+        embed.add_field(name="Einladungen per DM", value=str(dm_sent), inline=True)
+        embed.add_field(name="Bot-Nachrichten erneut gepostet", value=str(reposted), inline=True)
+        if suspects:
+            lines = [f"• `{uid}` — Score {score} ({', '.join(actions)[:120]})" for uid, score, actions in suspects]
+            embed.add_field(name="⚠️ Verdächtige Accounts – keine Einladung/keine Rollen", value="\n".join(lines)[:1024] + "\nMit `/id USER_ID` prüfen.", inline=False)
+        else:
+            embed.add_field(name="Verdächtige Accounts", value="Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.", inline=False)
+        await log_channel.send(embed=embed)
+
+    return {"roles": len(role_map), "channels": len(channel_map), "members": restored_members,
+            "invites": dm_sent, "messages": reposted, "suspects": [x[0] for x in suspects]}
+
+
+async def apply_pending_member_roles(member):
+    pending = _read(PENDING, {})
+    server = pending.get(str(member.guild.id), {})
+    role_ids = server.pop(str(member.id), [])
+    if not role_ids:
+        return
+    pending[str(member.guild.id)] = server
+    _write(PENDING, pending)
+    roles = [member.guild.get_role(int(rid)) for rid in role_ids if str(rid).isdigit()]
+    roles = [role for role in roles if role and role < member.guild.me.top_role]
+    if roles:
+        try:
+            await member.add_roles(*roles, reason="IronWolf server backup: restore member roles after rejoin")
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+
+
+async def automatic_backup_worker(bot, config, has_premium):
+    last_run = {}
+    while not bot.is_closed():
+        for guild in list(bot.guilds):
+            try:
+                cfg = config.get(str(guild.id), {}) if isinstance(config, dict) else {}
+                if not has_premium(cfg):
+                    continue
+                now = datetime.now(timezone.utc)
+                previous = last_run.get(guild.id)
+                if previous and (now - previous).total_seconds() < 21600:
+                    continue
+                code = await create_backup(guild, cfg, limit=10, automatic=True)
+                if code:
+                    last_run[guild.id] = now
+                    print(f"[SERVER BACKUP] Automatic backup created for guild {guild.id}: {code}", flush=True)
+            except Exception as exc:
+                print(f"[SERVER BACKUP] Automatic backup failed for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+        await asyncio.sleep(900)
