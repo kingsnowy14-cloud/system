@@ -539,8 +539,28 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
             except (discord.Forbidden, discord.NotFound, discord.HTTPException):
                 continue
 
-    log_channel = next((guild.get_channel(int(cid)) for cid in channel_map.values()
-                        if isinstance(guild.get_channel(int(cid)), discord.TextChannel)), None)
+    # Keep all restore reports and bot invitation links in one dedicated channel.
+    log_channel = discord.utils.get(guild.text_channels, name="serverbackup-log")
+    if log_channel is None and guild.me:
+        try:
+            log_overwrites = {
+                guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                guild.me: discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, read_message_history=True,
+                    embed_links=True,
+                ),
+            }
+            log_channel = await guild.create_text_channel(
+                "serverbackup-log",
+                topic="IronWolf server backup restoration reports, bot invitations and recovery details.",
+                overwrites=log_overwrites,
+                reason=f"IronWolf backup {code}: create dedicated backup log",
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log_channel = None
+    if log_channel is None:
+        log_channel = next((guild.get_channel(int(cid)) for cid in channel_map.values()
+                            if isinstance(guild.get_channel(int(cid)), discord.TextChannel)), None)
     if log_channel is None and guild.me:
         log_channel = next((channel for channel in guild.text_channels
                             if channel.permissions_for(guild.me).send_messages), None)
