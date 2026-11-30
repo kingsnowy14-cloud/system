@@ -5563,7 +5563,7 @@ async def _teamlist_refresh_loop():
                     _save_json(data_path("config.json"), _config)
             except Exception as exc:
                 print("[TEAMLIST] Auto-refresh failed for guild {}: {}: {}".format(guild.id, type(exc).__name__, exc), flush=True)
-        await asyncio.sleep(300)
+        await asyncio.sleep(120)
 
 async def _ensure_teamlist_refresh_task():
     global _teamlist_refresh_task
@@ -5714,7 +5714,7 @@ def teamlist_dashboard(guild_id):
             print(f"[DASHBOARD] Teamliste konnte Mitglieder für Guild {gid} nicht abrufen: {type(exc).__name__}: {exc}", flush=True)
             members_html += '<div class="notice">Die Mitgliederliste konnte nicht geladen werden. Prüfe, ob der Bot online ist und der privilegierte „Server Members Intent“ im Discord Developer Portal aktiviert ist.</div>'
     members_html += '</section>'
-    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 5 Minuten.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html + '<script>window.setTimeout(function(){ window.location.reload(); }, 300000);</script>'
+    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 5 Minuten.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html + '<script>window.setTimeout(function(){ window.location.reload(); }, 120000);</script>'
     return _render("Teamliste", body)
 
 @app.route("/guild/<guild_id>/verified-accounts", methods=["GET", "POST"])
