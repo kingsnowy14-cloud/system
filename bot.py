@@ -1099,21 +1099,27 @@ async def serverbackup_command(interaction: discord.Interaction, code: str):
         )
         return
     embed = discord.Embed(
-        title="🛡️ Server-Backup wiederhergestellt",
-        description=f"Backup-Code: `{normalized}`",
+        title="🛡️ IronWolf · Server-Backup erfolgreich wiederhergestellt",
+        description=f"**Backup-Code:** `{normalized}`\\nDie Wiederherstellung wurde erfolgreich abgeschlossen.",
         color=discord.Color.green(),
+        timestamp=datetime.now(timezone.utc),
     )
-    embed.add_field(name="Rollen", value=str(result.get("roles", 0)), inline=True)
-    embed.add_field(name="Kanäle", value=str(result.get("channels", 0)), inline=True)
-    embed.add_field(name="Mitglieder-Rollen", value=str(result.get("members", 0)), inline=True)
-    embed.add_field(name="Einladungen per DM", value=str(result.get("invites", 0)), inline=True)
-    embed.add_field(name="Erneut gepostete Nachrichten", value=str(result.get("messages", 0)), inline=True)
+    embed.add_field(name="📦 Wiederherstellung", value=(
+        f"**Rollen erstellt:** {result.get('roles', 0)}\\n"
+        f"**Kanäle erstellt:** {result.get('channels', 0)}\\n"
+        f"**Mitglieder mit Rollen:** {result.get('members', 0)}"
+    ), inline=False)
+    embed.add_field(name="🤖 Rückkehr & Nachrichten", value=(
+        f"**Einladungen per DM:** {result.get('invites', 0)}\\n"
+        f"**Bot-Nachrichten erneut gepostet:** {result.get('messages', 0)}"
+    ), inline=False)
     suspects = result.get("suspects", [])
     embed.add_field(
-        name="Ausgeschlossene verdächtige IDs",
-        value="\n".join(f"`{uid}`" for uid in suspects) if suspects else "Keine erkannt",
+        name="⚠️ Verdächtige Accounts (keine Rollen/Einladung)",
+        value="\\n".join(f"`{uid}`" for uid in suspects) if suspects else "Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.",
         inline=False,
     )
+    embed.set_footer(text="Powered by IronWolf · Backup-Code ist jetzt als verwendet markiert")
     await interaction.followup.send(embed=embed, ephemeral=True)
 
 
