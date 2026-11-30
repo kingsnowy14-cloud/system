@@ -158,8 +158,8 @@ async def create_backup(guild, config, limit=5, automatic=False):
         index[code] = {
             "source_guild_id": str(guild.id), "source_guild_name": guild.name,
             "created_at": snapshot["created_at"], "automatic": bool(automatic),
-            "member_count": len(snapshot["members"]), "role_count": len(snapshot["roles"]),
-            "channel_count": len(snapshot["channels"]),
+            "member_count": len(snapshot["members"]), "bot_count": len(snapshot["bots"]),
+            "role_count": len(snapshot["roles"]), "channel_count": len(snapshot["channels"]),
         }
         _write(INDEX, index)
     return code
@@ -172,14 +172,26 @@ def _remap(value, mapping):
         return [_remap(v, mapping) for v in value]
     if isinstance(value, str):
         return mapping.get(value, value)
+    if isinstance(value, int):
+        return int(mapping.get(str(value), value))
     return value
 
 
-async def _suspects_from_audit(guild, bot_user_id):
+async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None):
     scores = {}
     actions = {}
     try:
+        cutoff = None
+        if backup_created_at:
+            try:
+                cutoff = datetime.fromisoformat(str(backup_created_at).replace("Z", "+00:00"))
+                if cutoff.tzinfo is None:
+                    cutoff = cutoff.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                cutoff = None
         async for entry in guild.audit_logs(limit=150):
+            if cutoff and getattr(entry, "created_at", None) and entry.created_at < cutoff:
+                continue
             actor = getattr(entry, "user", None)
             if actor is None or actor.bot or actor.id == bot_user_id:
                 continue
@@ -197,7 +209,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
     meta, snap = get_backup(code)
     if snap.get("schema") != 1:
         raise ValueError("Diese Backup-Version wird nicht unterstützt.")
-    suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0)
+    suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0, snap.get("created_at"))
     suspect_ids = {str(uid) for uid, _score, _actions in suspects}
     role_map, channel_map = {}, {}
 
@@ -366,7 +378,6 @@ async def apply_pending_member_roles(member):
 
 
 async def automatic_backup_worker(bot, config, has_premium):
-    last_run = {}
     while not bot.is_closed():
         for guild in list(bot.guilds):
             try:
@@ -374,12 +385,19 @@ async def automatic_backup_worker(bot, config, has_premium):
                 if not has_premium(cfg):
                     continue
                 now = datetime.now(timezone.utc)
-                previous = last_run.get(guild.id)
-                if previous and (now - previous).total_seconds() < 21600:
-                    continue
+                previous = next((item for item in list_backups()
+                                  if str(item.get("source_guild_id")) == str(guild.id) and item.get("automatic")), None)
+                if previous:
+                    try:
+                        previous_at = datetime.fromisoformat(str(previous.get("created_at")).replace("Z", "+00:00"))
+                        if previous_at.tzinfo is None:
+                            previous_at = previous_at.replace(tzinfo=timezone.utc)
+                        if (now - previous_at).total_seconds() < 21600:
+                            continue
+                    except (TypeError, ValueError):
+                        pass
                 code = await create_backup(guild, cfg, limit=10, automatic=True)
                 if code:
-                    last_run[guild.id] = now
                     print(f"[SERVER BACKUP] Automatic backup created for guild {guild.id}: {code}", flush=True)
             except Exception as exc:
                 print(f"[SERVER BACKUP] Automatic backup failed for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
