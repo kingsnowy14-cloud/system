@@ -3862,7 +3862,7 @@ async def wolfanalytics_command(interaction: discord.Interaction, period: app_co
         ("🪪 Member ID Cards", "/ausweis"), ("📈 Live Statistics", "/stats"),
         ("⌘ Commands", "/commands"), ("📋 System-Logs", "/server-logs"),
         ("⌘ Command Log", "/command-log"), ("📜 Audit Log", "/audit-log"),
-        ("🩺 System Health", "/health"), ("🗄️ Backup & Restore", "/backup"),
+        ("🩺 System Health", "/health"),
         ("🧩 Module Manager", "?section=modules"), ("🛠️ Module Template", "?section=template"),
     ]
     module_lines = [f"[{name}]({dashboard_base}/guild/{interaction.guild.id}{path})" for name, path in module_links]
@@ -5009,25 +5009,6 @@ async def birthday_worker():
             if changed:
                 save_json(CONFIG_FILE, config)
         await asyncio.sleep(3600)
-
-# ----------------------------- BACKUP -----------------------------
-
-@bot.tree.command(name="backup", description="Create a ZIP backup of the bot configuration and data files")
-@app_commands.checks.has_permissions(administrator=True)
-async def backup_command(interaction: discord.Interaction):
-    await interaction.response.defer(ephemeral=True, thinking=True)
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for filename in (CONFIG_FILE, DATA_FILE):
-            path = Path(filename)
-            if path.exists():
-                archive.write(path, arcname=path.name)
-    buffer.seek(0)
-    try:
-        await interaction.followup.send("Here is your backup of `config.json` and `data.json`.", file=discord.File(buffer, filename=f"bot-backup-{interaction.guild_id}.zip"), ephemeral=True)
-    except discord.HTTPException:
-        await interaction.followup.send("The backup could not be sent. Check the file size and bot connection.", ephemeral=True)
-
 
 # ----------------------------- GIVEAWAY -----------------------------
 
