@@ -10787,24 +10787,36 @@ async def start_auto_role_nickname_monitor():
                                 "AutoNickname: 10-second role and nickname sync",
                             )
                         else:
-                            # Only clear a nickname that this feature previously generated;
-                            # never overwrite an unrelated/custom nickname.
-                            nickname_rules = cfg.get("auto_nickname_rules")
-                            if not isinstance(nickname_rules, list):
-                                legacy_role = cfg.get("auto_nickname_role_id")
-                                legacy_prefix = str(cfg.get("auto_nickname_value") or "").strip()
-                                nickname_rules = ([{"role_id": legacy_role, "nickname": legacy_prefix}]
-                                                  if legacy_role and legacy_prefix else [])
-                            generated_nicks = {
-                                f"{str(rule.get('nickname') or '').strip()} {str(getattr(member, 'global_name', None) or member.name).strip()}"[:32]
-                                for rule in nickname_rules
-                                if isinstance(rule, dict) and str(rule.get("nickname") or "").strip()
-                            }
-                            if member.nick and member.nick in generated_nicks:
+                            # Restore every member with a saved original nickname as soon
+                            # as no configured trigger role is active. This also repairs
+                            # members whose username/global name changed since the tag
+                            # was generated, and never overwrites unrelated nicknames.
+                            original_key = _auto_nickname_original_key(member)
+                            originals = data.setdefault("auto_nickname_originals", {})
+                            if original_key in originals:
                                 await restore_auto_nickname(
                                     member,
-                                    "AutoNickname: trigger role is no longer the highest role",
+                                    "AutoNickname: trigger role removed; restore original nickname",
                                 )
+                            else:
+                                # Backward-compatible cleanup for old generated nicknames
+                                # that predate the original-name tracking map.
+                                nickname_rules = cfg.get("auto_nickname_rules")
+                                if not isinstance(nickname_rules, list):
+                                    legacy_role = cfg.get("auto_nickname_role_id")
+                                    legacy_prefix = str(cfg.get("auto_nickname_value") or "").strip()
+                                    nickname_rules = ([{"role_id": legacy_role, "nickname": legacy_prefix}]
+                                                      if legacy_role and legacy_prefix else [])
+                                generated_nicks = {
+                                    f"{str(rule.get('nickname') or '').strip()} {str(getattr(member, 'global_name', None) or member.name).strip()}"[:32]
+                                    for rule in nickname_rules
+                                    if isinstance(rule, dict) and str(rule.get("nickname") or "").strip()
+                                }
+                                if member.nick and member.nick in generated_nicks:
+                                    await restore_auto_nickname(
+                                        member,
+                                        "AutoNickname: legacy generated nickname cleanup",
+                                    )
                     await asyncio.sleep(0.05)
             await asyncio.sleep(10)
 
@@ -10844,12 +10856,25 @@ async def apply_auto_nickname_to_existing_members():
             me = guild.me
             if not normalized or me is None or not me.guild_permissions.manage_nicknames:
                 continue
+            # Load the full member cache so both active tags and removed-role
+            # restorations are reconciled for every member after a restart.
+            try:
+                if not guild.chunked:
+                    await guild.chunk(cache=True)
+            except (discord.HTTPException, discord.Forbidden) as exc:
+                print(f"[AutoNickname] Could not load all members for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
             for member in list(guild.members):
                 if member.id == bot.user.id or member.top_role >= me.top_role:
                     continue
                 if _auto_nickname_rule_for_member(member):
                     await apply_auto_nickname(member, "AutoNickname: startup sync for existing role")
-                    await asyncio.sleep(1)
+                    await asyncio.sleep(0.25)
+                elif _auto_nickname_original_key(member) in data.setdefault("auto_nickname_originals", {}):
+                    await restore_auto_nickname(
+                        member,
+                        "AutoNickname: startup reconciliation; trigger role is absent",
+                    )
+                    await asyncio.sleep(0.25)
 
     _auto_nickname_startup_task = asyncio.create_task(sweep())
 
