@@ -37,6 +37,7 @@ from isle_registration import get_registration as _get_isle_registration, set_re
 from github_backup import github_backup_worker
 from wolfguard import setup_wolfguard
 from server_localization import install_discord_localization
+from server_backup_manager import automatic_backup_worker, apply_pending_member_roles
 
 
 # Install:
@@ -895,6 +896,7 @@ _birthday_worker_task = None
 _historical_main_server_invite_task = None
 _mainserver_announcement_task = None
 _github_backup_task = None
+_server_backup_task = None
 _ironwolf_promo_task = None
 _ironwolf_promotion_dm_task = None
 
@@ -1060,6 +1062,14 @@ async def id_command(interaction: discord.Interaction, user_id: str):
             inline=False,
         )
     await interaction.followup.send(embed=embed, ephemeral=True)
+
+@bot.listen("on_member_join")
+async def restore_member_roles_from_server_backup(member):
+    try:
+        await apply_pending_member_roles(member)
+    except Exception as exc:
+        print(f"[SERVER BACKUP] Could not restore roles for {member.id} in {member.guild.id}: {type(exc).__name__}: {exc}", flush=True)
+
 
 async def log_command_usage(guild, channel, user, command_name, command_type):
     """Send a minimal command-use record to the configured log channel."""
@@ -12805,9 +12815,14 @@ async def on_ready():
             if rp_panel.get("message_id") and rp_panel.get("channel_id") and rp_panel.get("role_id"):
                 bot.add_view(RPControlView(int(configured_guild_id)), message_id=int(rp_panel["message_id"]))
 
-    global _github_backup_task
+    global _github_backup_task, _server_backup_task
     if _github_backup_task is None or _github_backup_task.done():
         _github_backup_task = asyncio.create_task(github_backup_worker(), name="github-daily-backup")
+    if _server_backup_task is None or _server_backup_task.done():
+        _server_backup_task = asyncio.create_task(
+            automatic_backup_worker(bot, config, lambda cfg: guild_has_feature(cfg, "ticket")),
+            name="premium-server-backup-worker",
+        )
     global _mainserver_announcement_task
     if _mainserver_announcement_task is None or _mainserver_announcement_task.done():
         _mainserver_announcement_task = asyncio.create_task(
@@ -13135,6 +13150,8 @@ async def on_ready():
         print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
 
     try:
+        # Remove the old public /backup command. Server backups are managed only in the web-admin dashboard.
+        bot.tree.remove_command("backup")
         # Discord allows at most 100 global slash commands. Keep economy commands
         # guild-scoped so they do not prevent the main command set from syncing.
         economy_names = {
@@ -13161,6 +13178,7 @@ async def on_ready():
         except Exception as _cleanup_exc:
             print(f"[COMMAND CLEANUP] Global cleanup failed: {type(_cleanup_exc).__name__}: {_cleanup_exc}", flush=True)
         for guild_obj in bot.guilds:
+            bot.tree.remove_command("backup", guild=guild_obj)
             # Do not copy all global commands into each guild: that would recreate
             # the 100-command limit locally. Global commands sync globally above.
             for command in economy_commands:
