@@ -418,8 +418,8 @@ async def restore_backup(bot, guild, code, global_config, save_config):
                 page = invite_lines[page_start:page_start + 8]
                 try:
                     await log_channel.send(
-                        "**🤖 Wiederherstellbare Bots** (waren beim Backup bereits mindestens 30 Tage auf dem Quellserver):\\n"
-                        + "\\n".join(line for _uid, line in page)
+                        "**🤖 Wiederherstellbare Bots** (waren beim Backup bereits mindestens 30 Tage auf dem Quellserver):\n"
+                        + "\n".join(line for _uid, line in page)
                     )
                     bot_invite_links += len(page)
                 except (discord.Forbidden, discord.HTTPException):
@@ -429,7 +429,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         embed.add_field(
             name="🤖 Bot-Einladungen",
             value=(
-                f"**Einladungslinks bereitgestellt:** {bot_invite_links}\\n"
+                f"**Einladungslinks bereitgestellt:** {bot_invite_links}\n"
                 f"**Nicht eingeladen / kein Link möglich:** {len(unable_bot_ids)}"
             ),
             inline=False,
@@ -437,7 +437,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         if unable_bot_ids:
             embed.add_field(
                 name="🚫 Diese Bots konnten nicht eingeladen werden",
-                value="\\n".join(f"`{uid}`" for uid in unable_bot_ids[:30])[:1024],
+                value="\n".join(f"`{uid}`" for uid in unable_bot_ids[:30])[:1024],
                 inline=False,
             )
         if suspects:
