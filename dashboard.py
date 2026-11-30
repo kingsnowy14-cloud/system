@@ -6462,7 +6462,7 @@ def guild_page(guild_id):
             settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
         if section == "channels":
             for key, label in CHANNEL_SETTINGS.items():
-                if key in {"birthday_channel", "verification_channel", "registration_channel", "suggestion_channel", "ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
+                if key in {"birthday_channel", "verify_channel", "registration_channel", "suggestion_channel", "ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
                     continue
                 settings_html += f'<label for="{key}">{html.escape(label)}</label><select id="{key}" name="{key}">{options(channels, cfg.get(key))}</select>'
         if section == "roles":
