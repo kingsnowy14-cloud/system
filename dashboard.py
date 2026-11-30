@@ -6187,23 +6187,31 @@ def guild_page(guild_id):
             if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
                 abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
             enabled = request.form.get("enabled") == "on"
+            all_in_one = request.form.get("all_in_one") == "on"
             channel_raw = request.form.get("channel_id", "").strip()
             valid_text_ids = {str(channel.id) for channel in guild.text_channels}
             if channel_raw and channel_raw not in valid_text_ids:
                 abort(400, "Bitte wähle einen gültigen Textkanal.")
-            if enabled and not channel_raw:
-                abort(400, "Wähle zuerst den Log-Kanal aus.")
+            category_keys = ("messages", "members", "roles", "voice", "channels", "invites", "emojis", "threads", "webhooks", "integrations", "server")
+            category_channels = {}
+            for key in category_keys:
+                raw_channel = request.form.get("log_channel:" + key, "").strip()
+                if raw_channel and raw_channel not in valid_text_ids:
+                    abort(400, "Bitte wähle für jede Log-Kategorie einen gültigen Textkanal.")
+                category_channels[key] = int(raw_channel) if raw_channel.isdigit() else None
+            if enabled and all_in_one and not channel_raw:
+                abort(400, "Wähle den gemeinsamen Log-Kanal aus.")
             log_path = data_path("server_logs.json")
             try:
                 log_db = json.loads(log_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 log_db = {}
-            category_keys = ("messages", "members", "roles", "voice", "channels", "invites", "emojis", "threads", "webhooks", "integrations", "server")
             categories = {key: request.form.get("log_category:" + key) == "on" for key in category_keys}
             log_db[gid] = {
                 "enabled": enabled,
-                "all_in_one": True,
+                "all_in_one": all_in_one,
                 "channel_id": int(channel_raw) if channel_raw.isdigit() else None,
+                "channels": category_channels,
                 "categories": categories,
             }
             log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -6454,7 +6462,7 @@ def guild_page(guild_id):
             settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
         if section == "channels":
             for key, label in CHANNEL_SETTINGS.items():
-                if key in {"ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
+                if key in {"birthday_channel", "verification_channel", "registration_channel", "suggestion_channel", "ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
                     continue
                 settings_html += f'<label for="{key}">{html.escape(label)}</label><select id="{key}" name="{key}">{options(channels, cfg.get(key))}</select>'
         if section == "roles":
@@ -6558,8 +6566,6 @@ def guild_page(guild_id):
             settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
             blocked_domains = secure_cfg.get("blocked_domains", [])
             settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
-        if section == "channels":
-            settings_html += f'<label for="ticket_category">{CHANNEL_SETTINGS["ticket_category"]}</label><select id="ticket_category" name="ticket_category">{options([(category.id, category.name) for category in guild.categories], cfg.get("ticket_category"))}</select>'
         if request.args.get("saved") == "1":
             settings_html += '<div class="notice">✅ Changes saved successfully.</div>'
         settings_html += '<div style="display:flex;justify-content:flex-end;margin-top:18px"><button type="submit">💾 Save changes</button></div>'
@@ -6572,7 +6578,10 @@ def guild_page(guild_id):
                 log_db = {}
             log_cfg = log_db.get(gid, {})
             log_enabled = " checked" if log_cfg.get("enabled", False) else ""
+            all_in_one = bool(log_cfg.get("all_in_one", True))
+            all_in_one_checked = " checked" if all_in_one else ""
             log_channel = options(channels, log_cfg.get("channel_id"))
+            saved_log_channels = log_cfg.get("channels") if isinstance(log_cfg.get("channels"), dict) else {}
             category_defs = [
                 ("messages", "💬 Nachrichten", "Nachrichten bearbeitet/gelöscht, Reaktionen und Pins"),
                 ("members", "👥 Mitglieder", "Beitritte, Austritte, Kicks, Bans, Nicknames, Timeouts und Rollen"),
@@ -6590,11 +6599,15 @@ def guild_page(guild_id):
             category_html = ""
             for key, label, description in category_defs:
                 checked = " checked" if saved_categories.get(key, True) else ""
+                selected_log_channel = saved_log_channels.get(key)
+                category_channel_options = options(channels, selected_log_channel)
                 category_html += (
                     '<details class="protection-group" style="margin-top:9px"><summary style="cursor:pointer;font-weight:700">'
                     + html.escape(label) + '</summary><p class="muted">' + html.escape(description) + '</p>'
                     + '<div class="check"><input type="checkbox" id="log-category-' + key + '" name="log_category:' + key + '"' + checked + '>'
-                    + '<label for="log-category-' + key + '">Diese Kategorie protokollieren</label></div></details>'
+                    + '<label for="log-category-' + key + '">Diese Kategorie protokollieren</label></div>'
+                    + '<label for="log-channel-' + key + '">Log-Kanal für diese Kategorie</label>'
+                    + '<select id="log-channel-' + key + '" name="log_channel:' + key + '">' + category_channel_options + '</select></details>'
                 )
             settings_html += (
                 '<section class="card" id="logging-settings" style="margin-top:22px">'
@@ -6605,9 +6618,13 @@ def guild_page(guild_id):
                 '<input type="hidden" name="action" value="server_logs_simple">'
                 '<div class="check"><input type="checkbox" id="server-logs-enabled-simple" name="enabled"' + log_enabled + '>'
                 '<label for="server-logs-enabled-simple">Gesamtes Log-System aktivieren</label></div>'
-                '<label for="server-logs-channel-simple">Zielkanal für Logs</label>'
-                '<select id="server-logs-channel-simple" name="channel_id">' + log_channel + '</select>'
+                '<div class="check"><input type="checkbox" id="server-logs-all-in-one" name="all_in_one"' + all_in_one_checked + '>'
+                '<label for="server-logs-all-in-one">Alle Log-Kategorien in einem Kanal sammeln</label></div>'
+                '<div id="server-logs-common-channel" style="' + ('display:block' if all_in_one else 'display:none') + '">'
+                '<label for="server-logs-channel-simple">Gemeinsamer Log-Kanal</label>'
+                '<select id="server-logs-channel-simple" name="channel_id">' + log_channel + '</select></div>'
                 '<h3 style="margin-top:18px">Log-Kategorien</h3>' + category_html +
+                '<script>const allLogs=document.getElementById("server-logs-all-in-one");const commonLog=document.getElementById("server-logs-common-channel");if(allLogs&&commonLog){allLogs.addEventListener("change",()=>{commonLog.style.display=allLogs.checked?"block":"none";});}</script>'
                 '<button type="submit" style="margin-top:16px">💾 Log-Einstellungen speichern</button></form></section>'
             )
             if request.args.get("saved") == "1":
