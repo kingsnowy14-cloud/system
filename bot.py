@@ -6682,27 +6682,27 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
         allowed_channels = {int(value) for value in (channels or []) if str(value).isdigit()}
         return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
 
-    # General link exceptions bypass all link submodules. Otherwise every
-    # submodule evaluates only its own independent allow-list.
+    # A role or channel on the general link allow-list bypasses every link
+    # protection submodule. Module-specific allow-lists bypass only that module.
     if module_allowed("links"):
-        return findings
+        return []
+
     invite_allowed = module_allowed(
         "invites", cfg.get("allowed_invite_role_ids", []), cfg.get("allowed_invite_channel_ids", [])
     )
     webhook_allowed = module_allowed("webhooks")
     scam_allowed = module_allowed("scams")
+
     if has_scam and cfg.get("scam_link_protection_enabled", False) and not scam_allowed:
         findings.append("Verdächtiger bzw. gesperrter Scam-Link")
     if has_invite and cfg.get("invite_link_protection_enabled", False) and not invite_allowed:
         findings.append("Nicht erlaubter Discord-Invite-Link")
-    if message.webhook_id and cfg.get("webhook_link_protection_enabled", False) and not webhook_allowed and (has_invite or has_scam or bool(urls)):
-        findings.append("Link in einer Webhook-Nachricht")
-    return findings
-    if has_scam and cfg.get("scam_link_protection_enabled", False):
-        findings.append("Verdächtiger bzw. gesperrter Scam-Link")
-    if has_invite and cfg.get("invite_link_protection_enabled", False) and not invite_allowed:
-        findings.append("Nicht erlaubter Discord-Invite-Link")
-    if message.webhook_id and cfg.get("webhook_link_protection_enabled", False) and (has_invite or has_scam or bool(urls)):
+    if (
+        message.webhook_id
+        and cfg.get("webhook_link_protection_enabled", False)
+        and not webhook_allowed
+        and (has_invite or has_scam or bool(urls))
+    ):
         findings.append("Link in einer Webhook-Nachricht")
     return findings
 
