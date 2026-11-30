@@ -13893,6 +13893,170 @@ async def englisch_command_error(ctx, error):
         )
 
 
+
+# ----------------------- SERVER BACKUP PUBLIC ANNOUNCEMENTS -----------------------
+_BACKUP_ANNOUNCEMENT_CHANNEL_ID = 1566181537655816303
+_FEATURE_OVERVIEW_CHANNEL_ID = 1576681146903830528
+_BACKUP_ANNOUNCEMENT_GUILD_ID = 1558583861519056979
+_BACKUP_ANNOUNCEMENT_URL = (
+    "https://ironwolf-bot.up.railway.app/guild/"
+    + str(_BACKUP_ANNOUNCEMENT_GUILD_ID) + "/server-backups"
+)
+
+class ServerBackupAnnouncementView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Server Backups",
+        style=discord.ButtonStyle.link,
+        url=_BACKUP_ANNOUNCEMENT_URL,
+        emoji="💾",
+    )
+    async def backups_link(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pass
+
+    @discord.ui.button(
+        label="🇩🇪 Deutsch",
+        style=discord.ButtonStyle.secondary,
+        custom_id="ironwolf:server_backups:de",
+    )
+    async def german_translation(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            embed=discord.Embed(
+                title="🐺 IronWolf – Server-Backups sind da!",
+                description=(
+                    "Gute Nachrichten! Mit IronWolf kannst du deinen Discord-Server sichern "
+                    "und bei Bedarf wiederherstellen.\n\n"
+                    "🔒 **Deine Server. Deine Sicherheit.**\n"
+                    "• Erstelle Backup-Codes für deinen Server.\n"
+                    "• Stelle Kanäle, Rollen und weitere Servereinstellungen wieder her.\n"
+                    "• Behalte deine Backups direkt im Dashboard im Blick.\n"
+                    "• Erhalte einen Wiederherstellungsbericht inklusive Bot-Einladungslinks "
+                    "im Kanal **#serverbackup-log**.\n\n"
+                    "Öffne das Dashboard über den Button **Server Backups** in dieser Ankündigung.\n\n"
+                    "**Powered by IronWolf 🐺**"
+                ),
+                color=discord.Color.blurple(),
+            ),
+            ephemeral=True,
+        )
+
+
+async def publish_server_backup_public_messages():
+    """Publish the backup announcement and refresh the public feature overview once."""
+    await bot.wait_until_ready()
+    announcement_channel = bot.get_channel(_BACKUP_ANNOUNCEMENT_CHANNEL_ID)
+    if announcement_channel is None:
+        try:
+            announcement_channel = await bot.fetch_channel(_BACKUP_ANNOUNCEMENT_CHANNEL_ID)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[BACKUP ANNOUNCEMENT] Cannot access announcement channel: {type(exc).__name__}: {exc}", flush=True)
+            return
+
+    if not isinstance(announcement_channel, (discord.TextChannel, discord.Thread)):
+        print("[BACKUP ANNOUNCEMENT] Configured announcement destination is not text-capable.", flush=True)
+        return
+
+    announcement_key = "ironwolf_server_backup_announcement_message_id"
+    if not data.get(announcement_key):
+        embed = discord.Embed(
+            title="🐺 IRONWOLF – SERVER BACKUPS ARE HERE!",
+            description=(
+                "Good news! You can now back up your Discord server with IronWolf "
+                "and restore it whenever you need.\n\n"
+                "### 🔒 Your server. Your security.\n"
+                "• Create backup codes for your server.\n"
+                "• Restore channels, roles and other server settings.\n"
+                "• Manage your backups directly from the dashboard.\n"
+                "• Get a detailed restore report, including bot invite links, in "
+                "**#serverbackup-log**.\n\n"
+                "Protect your community today!\n\n"
+                "**Powered by IronWolf 🐺**"
+            ),
+            color=discord.Color.blurple(),
+            url=_BACKUP_ANNOUNCEMENT_URL,
+        )
+        embed.set_footer(text="IronWolf · Server Backup System")
+        try:
+            message = await announcement_channel.send(
+                embed=embed,
+                view=ServerBackupAnnouncementView(),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            data[announcement_key] = message.id
+            save_json(DATA_FILE, data)
+            print(f"[BACKUP ANNOUNCEMENT] Published announcement {message.id}.", flush=True)
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[BACKUP ANNOUNCEMENT] Sending failed: {type(exc).__name__}: {exc}", flush=True)
+            return
+
+    overview_channel = bot.get_channel(_FEATURE_OVERVIEW_CHANNEL_ID)
+    if overview_channel is None:
+        try:
+            overview_channel = await bot.fetch_channel(_FEATURE_OVERVIEW_CHANNEL_ID)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[FEATURE OVERVIEW] Cannot access channel: {type(exc).__name__}: {exc}", flush=True)
+            return
+
+    if not isinstance(overview_channel, (discord.TextChannel, discord.Thread)):
+        print("[FEATURE OVERVIEW] Configured destination is not text-capable.", flush=True)
+        return
+
+    overview_key = "ironwolf_backup_feature_overview_message_id"
+    overview_embed = discord.Embed(
+        title="🐺 IronWolf – New Server Backup Features",
+        description=(
+            "The IronWolf Server Backup system is now available from the dashboard.\n\n"
+            "💾 **Backup management**\n"
+            "• Create and manage server backup codes.\n"
+            "• Restore channels, roles, permissions and supported server settings.\n"
+            "• Existing server descriptions can receive the **Powered by IronWolf** attribution.\n\n"
+            "📋 **Restore logs**\n"
+            "• A dedicated **#serverbackup-log** channel reports restoration results.\n"
+            "• Includes old channel/role cleanup counts and errors.\n"
+            "• Includes bot invitation links where Discord permits an authorized invite.\n"
+            "• Rejoin DM status and restore details are summarized.\n\n"
+            "👥 **Member and bot recovery**\n"
+            "• Rejoin invitations can be sent to members.\n"
+            "• Bot invite links are provided for server administrators; each bot still requires "
+            "an authorized OAuth approval.\n\n"
+            f"🌐 [Open Server Backups]({_BACKUP_ANNOUNCEMENT_URL})\n"
+            "**Powered by IronWolf 🐺**"
+        ),
+        color=discord.Color.blurple(),
+        url=_BACKUP_ANNOUNCEMENT_URL,
+    )
+    overview_embed.set_footer(text="IronWolf · Feature overview")
+    try:
+        if data.get(overview_key):
+            try:
+                existing = await overview_channel.fetch_message(int(data[overview_key]))
+                await existing.edit(embed=overview_embed, allowed_mentions=discord.AllowedMentions.none())
+                print(f"[FEATURE OVERVIEW] Updated feature message {existing.id}.", flush=True)
+                return
+            except (ValueError, TypeError, discord.NotFound):
+                pass
+        message = await overview_channel.send(
+            embed=overview_embed,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        data[overview_key] = message.id
+        save_json(DATA_FILE, data)
+        print(f"[FEATURE OVERVIEW] Published feature message {message.id}.", flush=True)
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[FEATURE OVERVIEW] Publishing failed: {type(exc).__name__}: {exc}", flush=True)
+
+
+_backup_publication_task = None
+
+@bot.listen("on_ready")
+async def server_backup_publication_on_ready():
+    global _backup_publication_task
+    if _backup_publication_task is None or _backup_publication_task.done():
+        _backup_publication_task = asyncio.create_task(publish_server_backup_public_messages())
+
+
 # ----------------------- IRONWOLF PROMOTION -----------------------
 _IRONWOLF_PROMO_CHANNEL_ID = 1566235044631027874
 _IRONWOLF_PROMO_INTERVAL_SECONDS = 2 * 60 * 60
