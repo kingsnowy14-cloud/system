@@ -105,7 +105,9 @@ async def capture_guild(guild, config):
     channels = []
     for channel in sorted(guild.channels, key=lambda x: (getattr(x, "position", 0), x.id)):
         kind = "category" if isinstance(channel, discord.CategoryChannel) else (
-            "voice" if isinstance(channel, (discord.VoiceChannel, discord.StageChannel)) else
+            "forum" if isinstance(channel, discord.ForumChannel) else
+            "stage" if isinstance(channel, discord.StageChannel) else
+            "voice" if isinstance(channel, discord.VoiceChannel) else
             "text" if isinstance(channel, discord.TextChannel) else None
         )
         if not kind:
@@ -115,9 +117,11 @@ async def capture_guild(guild, config):
             "position": channel.position, "category_id": str(channel.category_id) if channel.category_id else None,
             "overwrites": _overwrite_dump(channel),
         }
-        if kind == "text":
+        if kind in {"text", "forum"}:
             row.update({"topic": channel.topic, "nsfw": channel.nsfw, "slowmode": channel.slowmode_delay})
-        if kind == "voice":
+        if kind == "forum":
+            row.update({"default_auto_archive_duration": channel.default_auto_archive_duration, "default_thread_slowmode_delay": channel.default_thread_slowmode_delay})
+        if kind in {"voice", "stage"}:
             row.update({"bitrate": channel.bitrate, "user_limit": channel.user_limit})
         channels.append(row)
 
@@ -355,6 +359,10 @@ async def restore_backup(bot, guild, code, global_config, save_config):
                         slowmode_delay=min(21600, max(0, int(row.get("slowmode", 0) or 0))),
                         reason=f"IronWolf backup {code}",
                     )
+                elif row.get("kind") == "forum":
+                    channel = await guild.create_forum_channel(str(row.get("name", "restored-forum"))[:100], category=category, overwrites=overwrites, topic=row.get("topic") or None, nsfw=bool(row.get("nsfw")), slowmode_delay=min(21600, max(0, int(row.get("slowmode", 0) or 0))), default_auto_archive_duration=int(row.get("default_auto_archive_duration", 1440) or 1440), default_thread_slowmode_delay=min(21600, max(0, int(row.get("default_thread_slowmode_delay", 0) or 0))), reason=f"IronWolf backup {code}")
+                elif row.get("kind") == "stage":
+                    channel = await guild.create_stage_channel(str(row.get("name", "restored-stage"))[:100], category=category, overwrites=overwrites, bitrate=min(guild.bitrate_limit, max(8000, int(row.get("bitrate", 64000) or 64000))), user_limit=min(99, max(0, int(row.get("user_limit", 0) or 0))), reason=f"IronWolf backup {code}")
                 else:
                     channel = await guild.create_voice_channel(
                         str(row.get("name", "restored-voice"))[:100], category=category, overwrites=overwrites,
