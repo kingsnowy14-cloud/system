@@ -167,7 +167,7 @@ async def create_backup(guild, config, limit=5, automatic=False):
 
 def _remap(value, mapping):
     if isinstance(value, dict):
-        return {k: _remap(v, mapping) for k, v in value.items()}
+        return {mapping.get(str(k), k): _remap(v, mapping) for k, v in value.items()}
     if isinstance(value, list):
         return [_remap(v, mapping) for v in value]
     if isinstance(value, str):
@@ -342,6 +342,9 @@ async def restore_backup(bot, guild, code, global_config, save_config):
 
     log_channel = next((guild.get_channel(int(cid)) for cid in channel_map.values()
                         if isinstance(guild.get_channel(int(cid)), discord.TextChannel)), None)
+    if log_channel is None and guild.me:
+        log_channel = next((channel for channel in guild.text_channels
+                            if channel.permissions_for(guild.me).send_messages), None)
     if log_channel:
         embed = discord.Embed(title="🛡️ IronWolf · Server-Backup wiederhergestellt", color=discord.Color.orange(), timestamp=datetime.now(timezone.utc))
         embed.add_field(name="Backup-Code", value=f"`{code}`", inline=True)
@@ -349,6 +352,9 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         embed.add_field(name="Mitglieder mit Rollen", value=str(restored_members), inline=True)
         embed.add_field(name="Einladungen per DM", value=str(dm_sent), inline=True)
         embed.add_field(name="Bot-Nachrichten erneut gepostet", value=str(reposted), inline=True)
+        bot_ids = [str(row.get("id")) for row in snap.get("bots", []) if str(row.get("id", "")).isdigit()]
+        if bot_ids:
+            embed.add_field(name="Gesicherte Bot-IDs (manuell erneut einladen)", value="\\n".join(bot_ids[:40])[:1024], inline=False)
         if suspects:
             lines = [f"• `{uid}` — Score {score} ({', '.join(actions)[:120]})" for uid, score, actions in suspects]
             embed.add_field(name="⚠️ Verdächtige Accounts – keine Einladung/keine Rollen", value="\n".join(lines)[:1024] + "\nMit `/id USER_ID` prüfen.", inline=False)
