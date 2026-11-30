@@ -46,6 +46,8 @@ def get_backup(code):
         item = _read(INDEX, {}).get(code)
         if not isinstance(item, dict):
             raise ValueError("Backup-Code nicht gefunden.")
+        if item.get("used_at"):
+            raise ValueError("Dieser Backup-Code wurde bereits eingelöst und ist abgelaufen.")
         path = ROOT / (code + ".json")
         snapshot = _read(path, None)
         if not isinstance(snapshot, dict):
@@ -62,6 +64,22 @@ def delete_backup(code, guild_id=None):
             return False
         index.pop(code, None)
         (ROOT / (code + ".json")).unlink(missing_ok=True)
+        _write(INDEX, index)
+        return True
+
+
+
+def mark_backup_used(code, target_guild_id=None, target_guild_name=None):
+    """Mark a code as redeemed after a successful restore."""
+    code = str(code or "").strip().upper()
+    with _LOCK:
+        index = _read(INDEX, {})
+        item = index.get(code)
+        if not isinstance(item, dict) or item.get("used_at"):
+            return False
+        item["used_at"] = datetime.now(timezone.utc).isoformat()
+        item["used_in_guild_id"] = str(target_guild_id) if target_guild_id else None
+        item["used_in_guild_name"] = str(target_guild_name) if target_guild_name else None
         _write(INDEX, index)
         return True
 
@@ -411,6 +429,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
             embed.add_field(name="Verdächtige Accounts", value="Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.", inline=False)
         await log_channel.send(embed=embed)
 
+    mark_backup_used(code, guild.id, guild.name)
     return {"roles": len(role_map), "channels": len(channel_map), "members": restored_members,
             "invites": dm_sent, "messages": reposted, "suspects": [x[0] for x in suspects]}
 
