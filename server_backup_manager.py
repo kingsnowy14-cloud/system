@@ -477,7 +477,7 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
                            if isinstance(guild.get_channel(int(cid)), discord.TextChannel)), None)
     if invite_channel and invite_channel.permissions_for(guild.me).create_instant_invite:
         try:
-            invite_url = (await invite_channel.create_invite(max_age=604800, max_uses=0, unique=True, reason=f"IronWolf backup {code} member return")).url
+            invite_url = (await invite_channel.create_invite(max_age=0, max_uses=0, unique=True, reason=f"IronWolf backup {code} permanent member return")).url
         except (discord.Forbidden, discord.HTTPException):
             pass
 
@@ -489,7 +489,18 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
                 continue
             try:
                 user = await bot.fetch_user(int(uid))
-                await user.send(f"You were previously a member of **{snap.get('source_guild_name', 'this server')}**. The server has been restored. You can rejoin here: {invite_url}")
+                server_name = str(snap.get("source_guild_name") or guild.name)
+                message = (
+                    f"🐺 **You’re invited back to {server_name}!**\n\n"
+                    "We’ve brought the server back and would love to see you again. "
+                    "Your community is ready for you — come reconnect with everyone!\n\n"
+                    "✨ **Your saved roles** will be restored automatically where the server’s permissions allow.\n\n"
+                    f"👉 **[CLICK HERE TO REJOIN]({invite_url})**\n"
+                    "This is a permanent invite link, so you can use it whenever you’re ready.\n\n"
+                    "Hope to see you soon! ❤️\n"
+                    "— The server team"
+                )
+                await user.send(message)
                 dm_sent += 1
             except (discord.Forbidden, discord.NotFound, discord.HTTPException):
                 continue
