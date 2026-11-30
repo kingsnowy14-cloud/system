@@ -11136,6 +11136,9 @@ class ServerLogs(commands.Cog):
                 category, emoji, category_label = key, icon, label
                 break
 
+        category_settings = cfg.get("categories") if isinstance(cfg.get("categories"), dict) else {}
+        if category_settings.get(category, True) is False:
+            return
         channel_id = cfg.get("channel_id") if cfg.get("all_in_one", True) else cfg.get("channels", {}).get(category)
         channel = guild.get_channel(int(channel_id)) if channel_id else None
         if not isinstance(channel, discord.TextChannel):
