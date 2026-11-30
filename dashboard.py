@@ -10568,6 +10568,16 @@ def start_dashboard(bot, config, save_json, guild_config):
         return
     _bot, _config, _save_json, _guild_config = bot, config, save_json, guild_config
     bot.add_listener(_teamlist_refresh_on_ready, "on_ready")
+    # start_dashboard can be initialized after the bot's first on_ready event;
+    # in that case the listener above will not run until a later reconnect.
+    # Start the background synchronizer immediately when the gateway is already ready.
+    try:
+        if bot.is_ready() and getattr(bot, "loop", None) and bot.loop.is_running():
+            bot.loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(_ensure_teamlist_refresh_task())
+            )
+    except Exception as exc:
+        print(f"[DASHBOARD] Teamlist background task could not be scheduled at startup: {type(exc).__name__}: {exc}", flush=True)
     try:
         import voice_support_dashboard
         voice_support_dashboard.register()
