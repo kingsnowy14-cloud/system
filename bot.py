@@ -13191,8 +13191,10 @@ async def on_ready():
         print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
 
     try:
-        # Remove the old public /backup command. Server backups are managed only in the web-admin dashboard.
-        bot.tree.remove_command("backup")
+        # Keep exactly one public server-backup slash command: /serverbackup.
+        _legacy_backup_commands = {"backup", "server-backup-version", "server-backup-restore", "server-backup-versionen"}
+        for _legacy_name in _legacy_backup_commands:
+            bot.tree.remove_command(_legacy_name)
         # Discord allows at most 100 global slash commands. Keep economy commands
         # guild-scoped so they do not prevent the main command set from syncing.
         economy_names = {
@@ -13213,13 +13215,14 @@ async def on_ready():
             _app_id = bot.application_id or (bot.user.id if bot.user else None)
             if _app_id:
                 for _remote_command in await bot.http.get_global_commands(_app_id):
-                    if _remote_command.get("name") in {"add", "remove"}:
+                    if _remote_command.get("name") in ({"add", "remove"} | _legacy_backup_commands):
                         await bot.http.delete_global_command(_app_id, _remote_command["id"])
                         print(f"[COMMAND CLEANUP] Deleted stale global /{_remote_command['name']}.", flush=True)
         except Exception as _cleanup_exc:
             print(f"[COMMAND CLEANUP] Global cleanup failed: {type(_cleanup_exc).__name__}: {_cleanup_exc}", flush=True)
         for guild_obj in bot.guilds:
-            bot.tree.remove_command("backup", guild=guild_obj)
+            for _legacy_name in _legacy_backup_commands:
+                bot.tree.remove_command(_legacy_name, guild=guild_obj)
             # Do not copy all global commands into each guild: that would recreate
             # the 100-command limit locally. Global commands sync globally above.
             for command in economy_commands:
