@@ -6204,7 +6204,7 @@ def guild_page(guild_id):
                 abort(400, "Bitte füge zuerst den Notruf-Hamburg-Discord-Webhook ein.")
             parsed_webhook = urlparse(webhook_url)
             if (parsed_webhook.scheme != "https" or parsed_webhook.hostname not in {"discord.com", "www.discord.com", "discordapp.com", "www.discordapp.com"}
-                    or not re.fullmatch(r"/api/webhooks/\\d+/[A-Za-z0-9._-]+", parsed_webhook.path)
+                    or not re.fullmatch(r"/api/webhooks/\d+/[A-Za-z0-9._-]+", parsed_webhook.path)
                     or parsed_webhook.query or parsed_webhook.fragment):
                 abort(400, "Bitte füge eine gültige Discord-Webhook-URL ein.")
             if not selected_channel:
