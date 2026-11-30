@@ -31,14 +31,13 @@ def _write(path, value):
     tmp.replace(path)
 
 
-def list_backups():
+def list_backups(guild_id=None):
     with _LOCK:
         index = _read(INDEX, {})
-        return sorted(
-            [dict(v, code=k) for k, v in index.items() if isinstance(v, dict)],
-            key=lambda item: item.get("created_at", ""),
-            reverse=True,
-        )
+        records = [dict(v, code=k) for k, v in index.items() if isinstance(v, dict)]
+        if guild_id is not None:
+            records = [item for item in records if str(item.get("source_guild_id")) == str(guild_id)]
+        return sorted(records, key=lambda item: item.get("created_at", ""), reverse=True)
 
 
 def get_backup(code):
@@ -54,13 +53,14 @@ def get_backup(code):
         return item, snapshot
 
 
-def delete_backup(code):
+def delete_backup(code, guild_id=None):
     code = str(code or "").strip().upper()
     with _LOCK:
         index = _read(INDEX, {})
-        item = index.pop(code, None)
-        if not isinstance(item, dict):
+        item = index.get(code)
+        if not isinstance(item, dict) or (guild_id is not None and str(item.get("source_guild_id")) != str(guild_id)):
             return False
+        index.pop(code, None)
         (ROOT / (code + ".json")).unlink(missing_ok=True)
         _write(INDEX, index)
         return True
@@ -139,13 +139,10 @@ async def create_backup(guild, config, limit=5, automatic=False):
         own = [(k, v) for k, v in index.items() if str(v.get("source_guild_id")) == str(guild.id)]
         if len(own) >= limit:
             if automatic:
-                old_auto = sorted(
-                    [(k, v) for k, v in own if v.get("automatic")],
-                    key=lambda pair: pair[1].get("created_at", ""),
-                )
-                if not old_auto:
+                oldest = sorted(own, key=lambda pair: pair[1].get("created_at", ""))
+                if not oldest:
                     return None
-                old_code = old_auto[0][0]
+                old_code = oldest[0][0]
                 (ROOT / (old_code + ".json")).unlink(missing_ok=True)
                 index.pop(old_code, None)
             else:
@@ -403,7 +400,7 @@ async def automatic_backup_worker(bot, config, has_premium):
         for guild in list(bot.guilds):
             try:
                 cfg = config.get(str(guild.id), {}) if isinstance(config, dict) else {}
-                if not has_premium(cfg):
+                if not has_premium(cfg) or not cfg.get("server_backup_auto_enabled", False):
                     continue
                 now = datetime.now(timezone.utc)
                 previous = next((item for item in list_backups()
