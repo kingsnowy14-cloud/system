@@ -1736,23 +1736,35 @@ def _cached_bot_translation(text, language):
         )
         return text
 
+    fallback_errors = []
     try:
         from deep_translator import MyMemoryTranslator
-        # MyMemory does not accept Google's "auto" source marker. Use the
-        # dominant source language of IronWolf's built-in messages explicitly.
-        fallback_source = "de" if language == "en" else "en"
-        result = MyMemoryTranslator(source=fallback_source, target=language).translate(text)
-        if isinstance(result, str) and result.strip():
-            return result
-        raise ValueError("Empty MyMemory translation response")
+        # IronWolf contains both English and German source strings. Try both
+        # explicitly: assuming every non-English target starts in English
+        # silently breaks German messages on e.g. French or Spanish servers.
+        source_candidates = ("de", "en") if re.search(
+            r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
+            r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\\b",
+            text,
+            re.IGNORECASE,
+        ) else ("en", "de")
+        for fallback_source in source_candidates:
+            try:
+                result = MyMemoryTranslator(source=fallback_source, target=language).translate(text)
+                if isinstance(result, str) and result.strip():
+                    return result
+                fallback_errors.append("empty response from " + fallback_source)
+            except Exception as exc:
+                fallback_errors.append(type(exc).__name__ + " from " + fallback_source)
     except Exception as exc:
-        print(
-            f"[I18N] Both translation providers unavailable for {language} "
-            f"(primary: {type(last_error).__name__}; fallback: {type(exc).__name__}); "
-            "using original text.",
-            flush=True,
-        )
-        return text
+        fallback_errors.append(type(exc).__name__)
+    print(
+        f"[I18N] Translation providers unavailable for {language} "
+        f"(primary: {type(last_error).__name__}; fallback: {'; '.join(fallback_errors)}); "
+        "using original text.",
+        flush=True,
+    )
+    return text
 
 def bot_text(guild_id, text):
     """Translate catalogued or uncatalogued text using the server-wide language."""
