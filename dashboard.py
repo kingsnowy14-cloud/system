@@ -1803,7 +1803,7 @@ def _module_navigation():
     except Exception:
         modules = tuple(item for item in modules if item[0] != "custom-bot")
     for key, label, target in modules:
-        if key in {"voice-support", "server-backups"} and not site_admin:
+        if key == "voice-support" and not site_admin:
             continue
         if key == "__ai_category__":
             links.append('<div class="module-nav-group-title">' + html.escape(label) + '</div>')
@@ -8168,34 +8168,15 @@ def guild_health_center(guild_id):
 
 @app.route("/guild/<guild_id>/server-backups", methods=["GET", "POST"])
 def guild_server_backups(guild_id):
-    """Private web-admin server backup console; never exposed to ordinary guild admins."""
-    login = _require_login()
-    if login:
-        return login
-    if str(session.get("user_id", "")) != str(PREMIUM_ADMIN_ID):
-        abort(403, "Server Backups sind ausschließlich für IronWolf-Web-Admins freigeschaltet.")
-    try:
-        target_id = int(guild_id)
-    except (TypeError, ValueError):
-        abort(404)
-    guild = _bot.get_guild(target_id) if _bot else None
-    if guild is None:
-        abort(404, "Der Zielserver ist nicht mit IronWolf verbunden.")
-    from server_backup_manager import create_backup, list_backups, delete_backup, restore_backup
+    """Per-server backup-code management for users with Manage Server access."""
+    guild, response = _authorized_guild(guild_id)
+    if response:
+        return response
+    from server_backup_manager import create_backup, list_backups, delete_backup
 
-    def run_bot_task(coro, timeout=240):
-        if not _bot or not _bot.is_ready() or not _bot.loop.is_running():
-            abort(503, "IronWolf ist gerade nicht bereit. Bitte später erneut versuchen.")
-        future = asyncio.run_coroutine_threadsafe(coro, _bot.loop)
-        try:
-            return future.result(timeout=timeout)
-        except Exception as exc:
-            future.cancel()
-            if isinstance(exc, (ValueError, PermissionError)):
-                abort(400, str(exc))
-            print(f"[SERVER BACKUP] Dashboard operation failed: {type(exc).__name__}: {exc}", flush=True)
-            abort(500, "Die Backup-Aktion ist fehlgeschlagen. Prüfe Bot-Berechtigungen und Logs.")
-
+    cfg = _guild_config(guild.id)
+    premium = guild_has_feature(cfg, "ticket")
+    limit = 10 if premium else 5
     notice = ""
     if request.method == "POST":
         if not _csrf_ok():
@@ -8203,76 +8184,83 @@ def guild_server_backups(guild_id):
         action = request.form.get("action", "")
         code = request.form.get("backup_code", "").strip().upper()
         if action == "create":
-            cfg = _guild_config(guild.id)
-            premium = guild_has_feature(cfg, "ticket")
-            limit = 10 if premium else 5
-            new_code = run_bot_task(create_backup(guild, cfg, limit=limit, automatic=False))
-            notice = "Backup erstellt. Dein Backup-Code: " + html.escape(str(new_code))
-            _audit_dashboard_change(guild.id, "Server-Backup erstellt", session.get("user_id"), "Code " + str(new_code))
+            try:
+                new_code = asyncio.run_coroutine_threadsafe(
+                    create_backup(guild, cfg, limit=limit, automatic=False), _bot.loop
+                ).result(timeout=240)
+            except ValueError as exc:
+                abort(400, str(exc))
+            except Exception as exc:
+                print(f"[SERVER BACKUP] Dashboard create failed for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+                abort(500, "Backup konnte nicht erstellt werden. Prüfe Bot-Berechtigungen und Logs.")
+            notice = "Neuer Backup-Code: " + html.escape(str(new_code))
+            _audit_dashboard_change(guild.id, "Server-Backup-Code erstellt", session.get("user_id"), "Code " + str(new_code))
         elif action == "delete":
-            if not code or not delete_backup(code):
-                abort(404, "Backup-Code nicht gefunden.")
-            notice = "Backup " + html.escape(code) + " wurde gelöscht und der Speicherplatz ist wieder frei."
-            _audit_dashboard_change(guild.id, "Server-Backup gelöscht", session.get("user_id"), "Code " + code)
-        elif action == "restore":
-            if request.form.get("confirm_restore", "").strip() != "WIEDERHERSTELLEN":
-                abort(400, "Gib WIEDERHERSTELLEN ein, um den Import ausdrücklich zu bestätigen.")
-            result = run_bot_task(restore_backup(_bot, guild, code, _config, _save_json), timeout=600)
-            notice = (
-                "Wiederherstellung abgeschlossen: " + str(result.get("roles", 0)) + " Rollen, "
-                + str(result.get("channels", 0)) + " Kanäle, " + str(result.get("members", 0))
-                + " Mitglieder-Rollen, " + str(result.get("invites", 0)) + " DMs und "
-                + str(result.get("messages", 0)) + " erneut gepostete Bot-Nachrichten. "
-                + str(len(result.get("suspects", []))) + " verdächtige IDs ausgeschlossen."
-            )
-            _audit_dashboard_change(guild.id, "Server-Backup wiederhergestellt", session.get("user_id"), "Code " + code + "; " + notice)
+            if not code or not delete_backup(code, guild_id=guild.id):
+                abort(404, "Backup-Code für diesen Server nicht gefunden.")
+            notice = "Backup-Code " + html.escape(code) + " wurde gelöscht. Der Speicherplatz ist wieder frei."
+            _audit_dashboard_change(guild.id, "Server-Backup-Code gelöscht", session.get("user_id"), "Code " + code)
+        elif action == "toggle_auto":
+            enabled = request.form.get("auto_enabled") == "on"
+            if enabled and not premium:
+                abort(403, "Automatische Server-Backups sind nur mit Premium verfügbar.")
+            cfg["server_backup_auto_enabled"] = bool(enabled)
+            _save_json(data_path("config.json"), _config)
+            notice = ("Automatische Backups sind aktiviert. Ein neuer Code wird alle 6 Stunden erstellt."
+                      if enabled else "Automatische Backups sind deaktiviert.")
+            _audit_dashboard_change(guild.id, "Automatische Server-Backups geändert", session.get("user_id"), str(enabled))
         else:
             abort(400, "Unbekannte Backup-Aktion.")
+        cfg = _guild_config(guild.id)
 
-    cfg = _guild_config(guild.id)
-    premium = guild_has_feature(cfg, "ticket")
-    limit = 10 if premium else 5
-    records = list_backups()
-    own_records = [item for item in records if str(item.get("source_guild_id")) == str(guild.id)]
+    records = list_backups(guild.id)
+    auto_enabled = bool(premium and cfg.get("server_backup_auto_enabled", False))
     rows = ""
     for item in records:
         code = html.escape(str(item.get("code", "")))
-        source_name = html.escape(str(item.get("source_guild_name", "Unbekannter Server")))
-        source_id = html.escape(str(item.get("source_guild_id", "")))
         created = html.escape(str(item.get("created_at", "")[:19].replace("T", " ")))
-        kind = "Automatisch · Premium" if item.get("automatic") else "Manuell"
+        kind = "Automatisch" if item.get("automatic") else "Manuell"
         rows += (
             '<div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1">'
-            '<strong><code>' + code + '</code></strong> · ' + html.escape(kind) + '<br>'
-            '<small>' + source_name + ' · ID ' + source_id + ' · ' + created + ' UTC</small><br>'
-            + '<small>' + str(item.get("channel_count", 0)) + ' Kanäle · ' + str(item.get("role_count", 0))
-            + ' Rollen · ' + str(item.get("member_count", 0)) + ' Mitglieder · ' + str(item.get("bot_count", 0)) + ' Bots</small></div>'
+            '<strong><code>' + code + '</code></strong> · ' + kind + '<br>'
+            '<small>' + created + ' UTC · ' + str(item.get("channel_count", 0)) + ' Kanäle · '
+            + str(item.get("role_count", 0)) + ' Rollen · ' + str(item.get("member_count", 0))
+            + ' Mitglieder</small></div>'
             + '<form method="post" style="margin:0">' + _csrf_field()
-            + '<input type="hidden" name="action" value="delete"><input type="hidden" name="backup_code" value="' + code + '">'
+            + '<input type="hidden" name="action" value="delete">'
+            + '<input type="hidden" name="backup_code" value="' + code + '">'
             + '<button type="submit" class="danger secondary">Code löschen</button></form></div>'
         )
     if not rows:
-        rows = '<p class="muted">Noch keine Server-Backups gespeichert.</p>'
+        rows = '<p class="muted">Dieser Server hat noch keine Backup-Codes. Starte mit 0 von ' + str(limit) + ' Codes.</p>'
     notice_html = '<div class="notice">' + notice + '</div>' if notice else ""
+    auto_section = ""
+    if premium:
+        auto_section = (
+            '<section class="notice"><h2>⏱️ Automatische Backups</h2>'
+            '<p>Wenn aktiviert, erstellt IronWolf alle 6 Stunden einen neuen Backup-Code. '
+            'Sobald das Limit erreicht ist, wird der älteste Code dieses Servers automatisch ersetzt.</p>'
+            '<form method="post">' + _csrf_field()
+            + '<input type="hidden" name="action" value="toggle_auto">'
+            + '<label><input type="checkbox" name="auto_enabled"'
+            + (' checked' if auto_enabled else '') + '> Automatische Backups aktivieren</label>'
+            '<button type="submit">Einstellung speichern</button></form></section>'
+        )
+    else:
+        auto_section = '<section class="notice"><h2>⏱️ Automatische Backups</h2><p>Nur mit Premium verfügbar. Free-Server können manuelle Backup-Codes erstellen.</p></section>'
     body = (
-        '<section class="card"><span class="pill">NUR WEB-ADMIN</span><h1>🗄️ Server Backups</h1>'
-        '<p>Erstelle vollständige Server-Snapshots und stelle sie bei Bedarf in diesem oder einem neu angelegten Server wieder her.</p>'
+        '<section class="card"><h1>🗄️ Server Backups</h1>'
+        '<p>Backup-Codes für <strong>' + html.escape(guild.name) + '</strong>. Nur Mitglieder mit „Server verwalten“ oder Administrator-Recht sehen die Codes dieses Servers.</p>'
         + notice_html
-        + '<div class="grid"><div class="notice"><small>Backup-Limit</small><h2>' + str(limit) + '</h2><small>'
-        + ('Premium: bis zu 10 Backups · automatische Sicherung alle 6 Stunden' if premium else 'Free: bis zu 5 Backups · manuelle Sicherung')
-        + '</small></div><div class="notice"><small>Gespeicherte Codes</small><h2>' + str(len(own_records)) + '</h2><small>Codes sind global für Web-Admins verfügbar.</small></div></div>'
+        + '<div class="grid"><div class="notice"><small>Maximale Codes</small><h2>' + str(limit) + '</h2><small>'
+        + ('Premium' if premium else 'Free') + '</small></div>'
+        '<div class="notice"><small>Belegte Plätze</small><h2>' + str(len(records)) + ' / ' + str(limit) + '</h2><small>Dieser Server בלבד</small></div></div>'
         + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="create">'
-        + '<button type="submit">＋ Backup für ' + html.escape(guild.name) + ' erstellen</button></form>'
-        + '<h2>Gespeicherte Backup-Codes</h2>' + rows
-        + '<h2>Backup wiederherstellen</h2><form method="post">' + _csrf_field()
-        + '<input type="hidden" name="action" value="restore">'
-        + '<label for="backup_code">Backup-Code</label><input id="backup_code" name="backup_code" maxlength="8" pattern="[A-Fa-f0-9]{8}" required placeholder="z. B. A1B2C3D4">'
-        + '<label for="confirm_restore">Zur Bestätigung WIEDERHERSTELLEN eingeben</label>'
-        + '<input id="confirm_restore" name="confirm_restore" required autocomplete="off">'
-        + '<p class="notice">Die Wiederherstellung erstellt Rollen und Kanäle zusätzlich. Sie löscht keine vorhandenen Kanäle. Höchste Berechtigungen können nur wiederhergestellt werden, wenn IronWolf über der jeweiligen Rolle steht.</p>'
-        + '<button type="submit" class="danger">Backup in diesem Server wiederherstellen</button></form>'
-        + '<p class="muted">Gesichert werden Rollen und Berechtigungen, Kategorien, Text-/Voice-Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie bis zu acht aktuelle IronWolf-Nachrichten pro Textkanal. Nachrichtenverläufe und interaktive Komponenten können nicht vollständig geklont werden. Bot-IDs werden gesichert, müssen aber manuell erneut eingeladen werden. '
-        + 'Beim Wiederherstellen werden die drei auffälligsten Akteure im verfügbaren Audit-Log ausgeschlossen und mit IDs protokolliert. Prüfe sie mit /id USER_ID.</p>'
+        + '<button type="submit">＋ Backup-Code erstellen</button></form>'
+        + auto_section
+        + '<h2>Backup-Codes dieses Servers</h2>' + rows
+        + '<p class="muted">Codes werden ausschließlich hier im Dashboard erstellt und gelöscht. Zum Einlösen im Zielserver in Discord <code>/serverbackup</code> und den Code eingeben.</p>'
+        + '<p>Gesichert werden Rollen und Berechtigungen, Kategorien, Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie aktuelle IronWolf-Nachrichten. Discord- und Bot-Berechtigungen begrenzen die Wiederherstellung einzelner Elemente.</p>'
         + '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serverübersicht</a></p></section>'
     )
     return _render(guild.name + " · Server Backups", body)
