@@ -516,14 +516,14 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
                 page = invite_lines[page_start:page_start + 8]
                 try:
                     await log_channel.send(
-                        "**🤖 Bot invitation links** (each bot owner must approve the invite):\\n"
-                        + "\\n".join(line for _uid, line in page)
+                        "**🤖 Bot invitation links** (each bot owner must approve the invite):\n"
+                        + "\n".join(line for _uid, line in page)
                     )
                     bot_invite_links += len(page)
                 except (discord.Forbidden, discord.HTTPException):
                     bot_invite_failed.extend(uid for uid, _line in page)
 
-        unable_bot_ids = list(dict.fromkeys(too_new_bots + bot_invite_failed))
+        unable_bot_ids = list(dict.fromkeys(bot_invite_failed))
         embed.add_field(
             name="🤖 Bot Invitations",
             value=(
