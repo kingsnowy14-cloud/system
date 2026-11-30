@@ -540,9 +540,9 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
             )
         if suspects:
             lines = [f"• `{uid}` — Score {score} ({', '.join(actions)[:120]})" for uid, score, actions in suspects]
-            embed.add_field(name="⚠️ Suspicious Accounts — No Roles or Rejoin DM", value="\n".join(lines)[:1024] + "\nMit `/id USER_ID` prüfen.", inline=False)
+            embed.add_field(name="⚠️ Suspicious Accounts — No Roles or Rejoin DM", value="\n".join(lines)[:1024] + "\nReview with `/id USER_ID`.", inline=False)
         else:
-            embed.add_field(name="Verdächtige Accounts", value="No suspicious audit-log actors were detected. Check the bot’s View Audit Log permission if this seems incorrect.", inline=False)
+            embed.add_field(name="Suspicious Accounts", value="No suspicious audit-log actors were detected. Check the bot’s View Audit Log permission if this seems incorrect.", inline=False)
         await log_channel.send(embed=embed)
 
     mark_backup_used(code, guild.id, guild.name)
