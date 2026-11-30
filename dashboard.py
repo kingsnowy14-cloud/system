@@ -3228,7 +3228,7 @@ def _largest_server_category_html(guilds, ready):
         '<p>The largest Discord server where IronWolf has Administrator permissions. Only human members are counted — bots are excluded.</p>'
         '<div class="iw-dept-server-name">' + safe_name + '</div>'
         '<div class="iw-dept-trend ' + trend_class + '"><span class="iw-trend-arrow" aria-hidden="true">' + trend_arrow + '</span> ' + trend_label + '</div>'
-        '</div><div class="iw-dept-count-wrap"><span class="iw-dept-count-label">HUMAN MEMBERS</span>'
+        '</div><div class="iw-dept-count-wrap"><span class="iw-dept-count-label"><svg class="iw-dept-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg>HUMAN MEMBERS</span>'
         '<strong class="iw-dept-count" data-count="' + str(largest_count) + '">' + f'{largest_count:,}' + '</strong>'
         '<span class="iw-dept-count-foot">Current member count</span></div></div>'
         '<div class="iw-dept-bottom"><span>Automatically refreshed when the page loads</span>'
