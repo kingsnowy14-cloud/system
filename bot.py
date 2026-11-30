@@ -792,10 +792,7 @@ class IronWolfFeatureOverviewView(discord.ui.View):
 
     def __init__(self):
         super().__init__(timeout=None)
-
-    @discord.ui.button(label="Open IronWolf Website", emoji="🌐", style=discord.ButtonStyle.link, url="https://ironwolf-bot.up.railway.app")
-    async def website(self, interaction: discord.Interaction, button: discord.ui.Button):
-        pass
+        self.add_item(discord.ui.Button(label="Open IronWolf Website", emoji="🌐", style=discord.ButtonStyle.link, url="https://ironwolf-bot.up.railway.app"))
 
     @discord.ui.button(
         label="Deutsch",
