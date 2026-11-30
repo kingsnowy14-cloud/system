@@ -105,6 +105,8 @@ async def capture_guild(guild, config):
     members, bots = [], []
     for member in list(guild.members):
         record = {"id": str(member.id), "name": str(member), "display_name": member.display_name,
+                  "joined_at": member.joined_at.isoformat() if member.joined_at else None,
+                  "account_created_at": member.created_at.isoformat() if member.created_at else None,
                   "role_ids": [str(r.id) for r in member.roles if not r.is_default() and not r.managed]}
         (bots if member.bot else members).append(record)
 
@@ -363,9 +365,45 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         embed.add_field(name="Mitglieder mit Rollen", value=str(restored_members), inline=True)
         embed.add_field(name="Einladungen per DM", value=str(dm_sent), inline=True)
         embed.add_field(name="Bot-Nachrichten erneut gepostet", value=str(reposted), inline=True)
-        bot_ids = [str(row.get("id")) for row in snap.get("bots", []) if str(row.get("id", "")).isdigit()]
-        if bot_ids:
-            embed.add_field(name="Gesicherte Bot-IDs (manuell erneut einladen)", value="\\n".join(bot_ids[:40])[:1024], inline=False)
+        backup_time = datetime.fromisoformat(str(snap.get("created_at")).replace("Z", "+00:00"))
+        if backup_time.tzinfo is None:
+            backup_time = backup_time.replace(tzinfo=timezone.utc)
+        bot_cutoff = backup_time - timedelta(days=30)
+        eligible_bots = []
+        too_new_bots = []
+        for row in snap.get("bots", []):
+            uid = str(row.get("id", ""))
+            joined_raw = row.get("joined_at")
+            try:
+                joined_at = datetime.fromisoformat(str(joined_raw).replace("Z", "+00:00"))
+                if joined_at.tzinfo is None:
+                    joined_at = joined_at.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                too_new_bots.append(uid)
+                continue
+            if uid.isdigit() and joined_at <= bot_cutoff:
+                eligible_bots.append(row)
+            elif uid.isdigit():
+                too_new_bots.append(uid)
+        if eligible_bots:
+            invite_lines = []
+            for row in eligible_bots:
+                uid = str(row["id"])
+                label = str(row.get("name") or uid).replace("@", "@\\u200b")[:70]
+                invite_url = f"https://discord.com/oauth2/authorize?client_id={uid}&scope=bot%20applications.commands&permissions=0"
+                invite_lines.append(f"• **{label}** — [Bot einladen]({invite_url})")
+            for page_start in range(0, len(invite_lines), 8):
+                page = invite_lines[page_start:page_start + 8]
+                await log_channel.send(
+                    "**🤖 Wiederherstellbare Bots** (waren beim Backup bereits mindestens 30 Tage auf dem Quellserver):\\n"
+                    + "\\n".join(page)
+                )
+        if too_new_bots:
+            embed.add_field(
+                name="Bots nicht eingeladen (unter 30 Tage oder Beitrittsdatum fehlt)",
+                value="\\n".join(f"`{uid}`" for uid in too_new_bots[:30])[:1024],
+                inline=False,
+            )
         if suspects:
             lines = [f"• `{uid}` — Score {score} ({', '.join(actions)[:120]})" for uid, score, actions in suspects]
             embed.add_field(name="⚠️ Verdächtige Accounts – keine Einladung/keine Rollen", value="\n".join(lines)[:1024] + "\nMit `/id USER_ID` prüfen.", inline=False)
