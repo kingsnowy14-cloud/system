@@ -8280,7 +8280,12 @@ def guild_server_backups(guild_id):
 
 @app.route("/guild/<guild_id>/backup", methods=["GET", "POST"])
 def guild_config_backup(guild_id):
-    """Export or explicitly restore a single server's dashboard configuration."""
+    """Legacy configuration export, restricted to the same web-admin-only access."""
+    login = _require_login()
+    if login:
+        return login
+    if str(session.get("user_id", "")) != str(PREMIUM_ADMIN_ID):
+        abort(403, "Backup-Funktionen sind ausschließlich für IronWolf-Web-Admins freigeschaltet.")
     guild, response = _authorized_guild(guild_id)
     if response:
         return response
