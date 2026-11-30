@@ -196,11 +196,25 @@ async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None):
             if actor is None or actor.bot or actor.id == bot_user_id:
                 continue
             action = str(getattr(entry, "action", ""))
-            weight = 5 if any(x in action for x in ("channel_delete", "role_delete", "ban", "kick", "webhook_delete")) else 1
-            scores[actor.id] = scores.get(actor.id, 0) + weight
+            destructive = ("channel_delete", "role_delete", "member_ban_add", "member_kick",
+                           "webhook_delete", "integration_delete", "emoji_delete", "sticker_delete",
+                           "member_prune", "guild_update")
+            if not any(token in action for token in destructive):
+                continue
+            scores[actor.id] = scores.get(actor.id, 0) + 5
             actions.setdefault(actor.id, set()).add(action)
     except (discord.Forbidden, discord.HTTPException):
         pass
+    # Also flag very new accounts that joined after the snapshot (a useful raid signal).
+    if cutoff:
+        now = datetime.now(timezone.utc)
+        for member in list(guild.members):
+            if member.bot or not member.joined_at or member.joined_at < cutoff:
+                continue
+            created = member.created_at
+            if created and (now - created).total_seconds() <= 30 * 86400:
+                scores[member.id] = scores.get(member.id, 0) + 3
+                actions.setdefault(member.id, set()).add("recent_account_join")
     ranked = sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
     return [(uid, score, sorted(actions.get(uid, set()))) for uid, score in ranked[:3] if score > 0]
 
