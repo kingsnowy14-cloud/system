@@ -514,7 +514,9 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
             if not uid.isdigit():
                 continue
             label = str(row.get("name") or uid)[:70]
-            invite_url = f"https://discord.com/oauth2/authorize?client_id={uid}&scope=bot%20applications.commands&permissions=0"
+            invite_url = (f"https://discord.com/oauth2/authorize?client_id={uid}"
+                          f"&scope=bot%20applications.commands&permissions=0"
+                          f"&guild_id={guild.id}&disable_guild_select=true")
             invite_lines.append((uid, f"• **{label}** — [Invite bot]({invite_url})"))
         if invite_lines:
             for page_start in range(0, len(invite_lines), 8):
