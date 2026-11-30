@@ -1951,7 +1951,7 @@ class DecemberPremiumGermanButtonView(discord.ui.View):
                 "• Jeder teilnehmende Server erhält im gesamten Dezember die Premium-Funktionen kostenlos.\n"
                 "• Ihr könnt alle enthaltenen Premium-Features ausprobieren und nutzen.\n"
                 "• **Wichtig:** Das Aktions-Premium endet nach dem 31. Dezember 2026 automatisch.\n"
-                "• Server, die bereits vor der Aktion ein reguläres Premium-Abonnement oder einen bestehenden Premium-Status hatten, behalten diesen selbstverständlich.\n"
+                "• **Jeder Server, der bereits vor dem 1. Dezember 2026 Premium hatte, behält Premium auch nach dem 31. Dezember 2026.** Nur das durch diese Aktion gewährte Premium läuft aus.\n"
                 "• Neu hinzukommende Server erhalten nach dem 31. Dezember kein kostenloses Aktions-Premium mehr."
             ),
             inline=False,
@@ -1999,7 +1999,7 @@ async def _publish_december_premium_announcement():
             "• Every participating server gets free access to Premium features throughout December.\n"
             "• Try out all included Premium features during the promotion.\n"
             "• **Important:** Promotional Premium automatically ends after December 31, 2026.\n"
-            "• Servers that already had a regular Premium subscription or Premium status before the promotion will keep it.\n"
+            "• **Every server that already had Premium before December 1, 2026 will keep Premium after December 31, 2026.** Only the Premium granted by this promotion expires.\n"
             "• Servers joining after December 31 will not receive the free promotional Premium."
         ),
         inline=False,
