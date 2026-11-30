@@ -398,6 +398,7 @@ async def apply_pending_member_roles(member):
 
 
 async def automatic_backup_worker(bot, config, has_premium):
+    print("[SERVER BACKUP] Premium auto-backup worker started; interval=6h; free servers are manual-only.", flush=True)
     while not bot.is_closed():
         for guild in list(bot.guilds):
             try:
