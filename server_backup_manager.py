@@ -225,7 +225,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         raise ValueError("Diese Backup-Version wird nicht unterstützt.")
     suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0, snap.get("created_at"))
     suspect_ids = {str(uid) for uid, _score, _actions in suspects}
-    role_map, channel_map = {}, {}
+    role_map, channel_map = {str(snap.get("source_guild_id")): str(guild.default_role.id)}, {}
 
     # Recreate ordinary roles first; managed and @everyone roles are controlled by Discord.
     for row in sorted(snap.get("roles", []), key=lambda x: x.get("position", 0)):
