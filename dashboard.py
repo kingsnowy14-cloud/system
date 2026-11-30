@@ -1517,51 +1517,17 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
  
 {home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}</main>
 <aside class="iw-site-corner" aria-label="IronWolf website information">
-  <section class="iw-copyright-panel" id="iw-copyright-panel" hidden>
-    <div class="iw-copyright-title" data-en="Copyright &amp; ownership" data-de="Urheberrecht &amp; Eigentum">Copyright &amp; ownership</div>
-    <p data-en="© IronWolf Studios. All rights reserved." data-de="© IronWolf Studios. Alle Rechte vorbehalten.">© IronWolf Studios. All rights reserved.</p>
-    <p data-en="IronWolf name, branding, website content and original software are protected. Do not copy, redistribute or use them without permission. Third-party names and assets remain the property of their respective owners." data-de="Name, Markenzeichen, Website-Inhalte und eigene Software von IronWolf sind geschützt. Kopieren, Weiterverbreiten oder Verwenden ist ohne Genehmigung nicht gestattet. Namen und Inhalte Dritter bleiben Eigentum ihrer jeweiligen Rechteinhaber.">IronWolf name, branding, website content and original software are protected. Do not copy, redistribute or use them without permission. Third-party names and assets remain the property of their respective owners.</p>
-  </section>
-  <button class="iw-copyright-toggle" id="iw-copyright-toggle" type="button" aria-expanded="false">© Copyright</button>
-  <a class="iw-corner-invite" id="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer" data-en="💬 Join our Discord" data-de="💬 Unserem Discord beitreten">💬 Join our Discord</a>
-  <button class="iw-corner-language" id="iw-language-toggle" type="button">🇩🇪 Deutsch</button>
+  <a class="iw-copyright-toggle" href="/copyright">© Copyright</a>
+  <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
 </aside>
 <style>
-.iw-site-corner{{{{position:fixed;right:18px;bottom:18px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:7px;width:min(250px,calc(100vw - 28px))}}}}
-.iw-site-corner button,.iw-site-corner a{{{{display:flex;justify-content:center;align-items:center;gap:7px;width:100%;min-height:36px;margin:0;padding:8px 11px;border:1px solid rgba(139,157,255,.3);border-radius:9px;font-size:12px;font-weight:850;text-decoration:none;cursor:pointer}}}}
-.iw-copyright-toggle,.iw-corner-language{{{{background:#1b263d;color:#e5e7eb}}}}
-.iw-site-corner .iw-corner-invite{{{{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}}}}
-.iw-copyright-panel{{{{margin-bottom:3px;padding:13px;border:1px solid rgba(139,157,255,.32);border-radius:13px;background:rgba(10,16,31,.97);box-shadow:0 12px 38px rgba(0,0,0,.42);color:#e5e7eb;font-size:11px;line-height:1.55}}}}
-.iw-copyright-panel[hidden]{{{{display:none}}}}
-.iw-copyright-title{{{{font-size:12px;font-weight:900;margin-bottom:7px;color:#fff}}}}
-.iw-copyright-panel p{{{{margin:5px 0;color:#cbd5e1}}}}
-.iw-site-corner button:hover,.iw-site-corner a:hover{{{{transform:translateY(-1px);filter:brightness(1.12)}}}}
-@media(max-width:600px){{{{.iw-site-corner{{{{right:10px;bottom:10px;width:205px}}}}}}}}
+.iw-site-corner{{position:fixed;right:18px;bottom:18px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:7px;width:min(250px,calc(100vw - 28px))}}
+.iw-site-corner a{{display:flex;justify-content:center;align-items:center;gap:7px;width:100%;min-height:36px;margin:0;padding:8px 11px;border:1px solid rgba(139,157,255,.3);border-radius:9px;font-size:12px;font-weight:850;text-decoration:none;cursor:pointer}}
+.iw-copyright-toggle{{background:#1b263d;color:#e5e7eb}}
+.iw-site-corner .iw-corner-invite{{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}}
+.iw-site-corner a:hover{{transform:translateY(-1px);filter:brightness(1.12)}}
+@media(max-width:600px){{.iw-site-corner{{right:10px;bottom:10px;width:205px}}}}
 </style>
-<script>
-(function(){{{{
- const panel=document.getElementById('iw-copyright-panel');
- const copyrightToggle=document.getElementById('iw-copyright-toggle');
- const languageToggle=document.getElementById('iw-language-toggle');
- const invite=document.getElementById('iw-corner-invite');
- if(!panel||!copyrightToggle||!languageToggle||!invite)return;
- let german=false;
- function paint(){{{{
-   document.querySelectorAll('.iw-copyright-panel [data-en]').forEach(function(node){{{{
-     node.innerHTML=german?node.dataset.de:node.dataset.en;
-   }}}});
-   invite.textContent=german?invite.dataset.de:invite.dataset.en;
-   languageToggle.textContent=german?'🇬🇧 English':'🇩🇪 Deutsch';
- }}}}
- copyrightToggle.addEventListener('click',function(){{{{
-   const opening=panel.hidden;
-   panel.hidden=!opening;
-   copyrightToggle.setAttribute('aria-expanded',String(opening));
- }}}});
- languageToggle.addEventListener('click',function(){{{{german=!german;paint();}}}});
- paint();
-}}}})();
-</script>
 {_selection_menu_script()}
 <script>
 (function(){{
@@ -3464,6 +3430,31 @@ def set_dashboard_language():
         abort(400, "Security check failed. Please reload the page.")
     # Compatibility endpoint: the dashboard language is fixed to English.
     return redirect(request.referrer or url_for("index"))
+
+@app.route("/copyright", methods=["GET"])
+def copyright_page():
+    body = """
+<section class="card" style="max-width:900px;margin:32px auto;padding:clamp(22px,4vw,42px)">
+  <span class="pill">IRONWOLF STUDIOS</span>
+  <h1 style="margin-top:16px">Copyright &amp; Legal Information</h1>
+  <p><strong>© 2026 IronWolf Studios. All rights reserved.</strong></p>
+  <h2>Ownership and permitted use</h2>
+  <p>Unless otherwise stated, the original IronWolf name and branding, website design and text, and original software and other materials made available by IronWolf Studios are protected by applicable copyright and other intellectual property laws.</p>
+  <p>You may access and use the website and IronWolf services for their intended purposes. You may not copy, republish, redistribute, sell, modify, or commercially exploit IronWolf-owned materials without prior written permission, except where applicable law permits it.</p>
+  <h2>Third-party materials</h2>
+  <p>Discord and other third-party names, logos, trademarks, libraries, and materials belong to their respective owners. Their appearance does not imply endorsement or ownership by IronWolf Studios. Third-party services are governed by their own terms and policies.</p>
+  <h2>Contact and permissions</h2>
+  <p>For permission to use IronWolf-owned materials or to raise a rights-related question, contact the IronWolf team through our Discord server.</p>
+  <a class="button" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join the IronWolf Discord</a>
+  <p style="margin-top:24px"><a href="/">← Back to IronWolf</a></p>
+  <p style="font-size:12px;color:var(--muted);margin-top:22px">This page provides general copyright information and is not legal advice. It does not replace a legally reviewed imprint, privacy policy, or terms of service where those are required.</p>
+</section>
+<style>
+body:has(.iw-site-corner) .iw-site-corner{display:none!important}
+</style>
+"""
+    return _render("Copyright & Legal Information", body)
+
 
 @app.route("/")
 def index():
