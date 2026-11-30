@@ -13906,15 +13906,12 @@ _BACKUP_ANNOUNCEMENT_URL = (
 class ServerBackupAnnouncementView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-
-    @discord.ui.button(
-        label="Server Backups",
-        style=discord.ButtonStyle.link,
-        url=_BACKUP_ANNOUNCEMENT_URL,
-        emoji="💾",
-    )
-    async def backups_link(self, interaction: discord.Interaction, button: discord.ui.Button):
-        pass
+        self.add_item(discord.ui.Button(
+            label="Server Backups",
+            style=discord.ButtonStyle.link,
+            url=_BACKUP_ANNOUNCEMENT_URL,
+            emoji="💾",
+        ))
 
     @discord.ui.button(
         label="🇩🇪 Deutsch",
