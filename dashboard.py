@@ -3265,7 +3265,7 @@ def _top_ironwolf_servers_html(guilds, ready):
         )
         is_promoted = isinstance(promoted.get(str(guild.id)), dict)
         promote_button = (
-            '<a class="iw-top-promote" href="/server-promotion">View server promotion ↗</a>'
+            '<a class="iw-top-promote" href="/server-promotion#promotion-server-' + html.escape(str(guild.id), quote=True) + '">View server promotion ↗</a>'
             if is_promoted else ""
         )
         cards.append(
@@ -3791,7 +3791,7 @@ def server_promotion_directory():
             if is_owner else ""
         )
         cards.append(
-            '<article class="promotion-card" data-search="' + searchable + '" data-category="' + html.escape(category, quote=True) + '"><details class="promotion-details">'
+            '<article class="promotion-card" id="promotion-server-' + html.escape(guild_id, quote=True) + '" data-search="' + searchable + '" data-category="' + html.escape(category, quote=True) + '"><details class="promotion-details">'
             '<summary class="promotion-summary">'
             + banner_html + '<div class="promotion-card-main">' + icon_html +
             '<div class="promotion-card-heading"><div class="promotion-badges">' + pinned +
