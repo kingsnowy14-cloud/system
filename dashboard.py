@@ -1522,32 +1522,32 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
   <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
 </aside>
 <style>
-.iw-site-corner{position:fixed;right:18px;bottom:18px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:7px;width:min(270px,calc(100vw - 28px));padding:12px;border:1px solid rgba(139,157,255,.32);border-radius:15px;background:rgba(10,16,31,.94);box-shadow:0 12px 38px rgba(0,0,0,.42),0 0 22px rgba(91,141,255,.12);backdrop-filter:blur(16px)}
-.iw-copyright{padding:1px 3px 4px;color:#cbd5e1;font-size:11px;line-height:1.45;text-align:center}
-.iw-site-corner button,.iw-site-corner a{display:flex;justify-content:center;align-items:center;gap:7px;width:100%;min-height:35px;margin:0;padding:8px 11px;border:1px solid rgba(139,157,255,.28);border-radius:9px;font-size:12px;font-weight:850;text-decoration:none;cursor:pointer}
-.iw-site-corner .iw-corner-language{background:#1b263d;color:#e5e7eb}
-.iw-site-corner .iw-corner-invite{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}
-.iw-site-corner button:hover,.iw-site-corner a:hover{transform:translateY(-1px);filter:brightness(1.12)}
-@media(max-width:600px){.iw-site-corner{right:10px;bottom:10px;width:205px;padding:9px}.iw-copyright{font-size:10px}}
+.iw-site-corner{{position:fixed;right:18px;bottom:18px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:7px;width:min(270px,calc(100vw - 28px));padding:12px;border:1px solid rgba(139,157,255,.32);border-radius:15px;background:rgba(10,16,31,.94);box-shadow:0 12px 38px rgba(0,0,0,.42),0 0 22px rgba(91,141,255,.12);backdrop-filter:blur(16px)}}
+.iw-copyright{{padding:1px 3px 4px;color:#cbd5e1;font-size:11px;line-height:1.45;text-align:center}}
+.iw-site-corner button,.iw-site-corner a{{display:flex;justify-content:center;align-items:center;gap:7px;width:100%;min-height:35px;margin:0;padding:8px 11px;border:1px solid rgba(139,157,255,.28);border-radius:9px;font-size:12px;font-weight:850;text-decoration:none;cursor:pointer}}
+.iw-site-corner .iw-corner-language{{background:#1b263d;color:#e5e7eb}}
+.iw-site-corner .iw-corner-invite{{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}}
+.iw-site-corner button:hover,.iw-site-corner a:hover{{transform:translateY(-1px);filter:brightness(1.12)}}
+@media(max-width:600px){{.iw-site-corner{{right:10px;bottom:10px;width:205px;padding:9px}}.iw-copyright{{font-size:10px}}}}
 </style>
 <script>
-(function(){
+(function(){{
  const toggle=document.getElementById('iw-language-toggle');
  const copyright=document.getElementById('iw-copyright');
  if(!toggle||!copyright)return;
  const german=document.cookie.split(';').some(v=>v.trim()==='iw_site_language=de');
- function paint(isGerman){
+ function paint(isGerman){{
    toggle.textContent=isGerman?'🇬🇧 English':'🇩🇪 Deutsch';
    toggle.setAttribute('aria-label',isGerman?'Switch website language to English':'Switch website language to German');
    copyright.textContent=isGerman?copyright.dataset.de:copyright.dataset.en;
- }
+ }}
  paint(german);
- toggle.addEventListener('click',function(){
+ toggle.addEventListener('click',function(){{
    const nextGerman=!document.cookie.split(';').some(v=>v.trim()==='iw_site_language=de');
    document.cookie='iw_site_language='+(nextGerman?'de':'en')+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure';
    window.location.reload();
- });
-})();
+ }});
+}})();
 </script>
 {_selection_menu_script()}
 <script>
