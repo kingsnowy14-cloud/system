@@ -1782,7 +1782,6 @@ def _module_navigation():
         ("stats", "📈 Live Statistics", "/stats"),
         ("audit-log", "📜 Audit Log", "/audit-log"),
         ("health", "🩺 System Status", "/health"),
-        ("backup", "🗄️ Backup & Restore", "/backup"),
         ("module-manager", "🧩 Module Manager", "?section=modules"),
         ("module-template", "🛠️ Module Templates", "?section=template"),
 
@@ -8272,7 +8271,7 @@ def guild_server_backups(guild_id):
         + '<input id="confirm_restore" name="confirm_restore" required autocomplete="off">'
         + '<p class="notice">Die Wiederherstellung erstellt Rollen und Kanäle zusätzlich. Sie löscht keine vorhandenen Kanäle. Höchste Berechtigungen können nur wiederhergestellt werden, wenn IronWolf über der jeweiligen Rolle steht.</p>'
         + '<button type="submit" class="danger">Backup in diesem Server wiederherstellen</button></form>'
-        + '<p class="muted">Gesichert werden Rollen und Berechtigungen, Kategorien, Text-/Voice-Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie bis zu acht aktuelle IronWolf-Nachrichten pro Textkanal. Nachrichtenverläufe, fremde Bot-Integrationen und interaktive Komponenten können nicht vollständig geklont werden. '
+        + '<p class="muted">Gesichert werden Rollen und Berechtigungen, Kategorien, Text-/Voice-Kanäle, Serverkonfiguration, Mitglieder- und Bot-IDs sowie bis zu acht aktuelle IronWolf-Nachrichten pro Textkanal. Nachrichtenverläufe und interaktive Komponenten können nicht vollständig geklont werden. Bot-IDs werden gesichert, müssen aber manuell erneut eingeladen werden. '
         + 'Beim Wiederherstellen werden die drei auffälligsten Akteure im verfügbaren Audit-Log ausgeschlossen und mit IDs protokolliert. Prüfe sie mit /id USER_ID.</p>'
         + '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serverübersicht</a></p></section>'
     )
