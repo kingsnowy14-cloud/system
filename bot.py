@@ -11182,6 +11182,8 @@ class ServerLogs(commands.Cog):
         )
         embed.add_field(name="📂 Ereignis", value=category_label, inline=True)
         embed.add_field(name="🏠 Server", value=f"{guild.name}\n`{guild.id}`", inline=True)
+        event_ts = int(datetime.now(timezone.utc).timestamp())
+        embed.add_field(name="🕒 Ereigniszeit", value=f"<t:{event_ts}:F>\n<t:{event_ts}:R>", inline=True)
 
         if actor is not None:
             actor_name = getattr(actor, "display_name", str(actor))
@@ -11465,7 +11467,10 @@ class ServerLogs(commands.Cog):
         if before.colour != after.colour:
             changes.append(f"Color: {before.colour} → {after.colour}")
         if before.permissions != after.permissions:
-            changes.append("Permissions changed")
+            old_perms = {name for name, enabled in before.permissions if enabled}
+            new_perms = {name for name, enabled in after.permissions if enabled}
+            changes.append("**Rechte hinzugefügt:** " + (", ".join(sorted(new_perms - old_perms)) or "Keine"))
+            changes.append("**Rechte entfernt:** " + (", ".join(sorted(old_perms - new_perms)) or "Keine"))
         if before.hoist != after.hoist:
             changes.append(f"Display separately: {before.hoist} → {after.hoist}")
         if before.mentionable != after.mentionable:
