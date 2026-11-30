@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import io
 import secrets
 import threading
 from datetime import datetime, timedelta, timezone
@@ -230,9 +231,10 @@ def _remap(value, mapping):
     return value
 
 
-async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None):
+async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None, excluded_user_ids=None):
     scores = {}
     actions = {}
+    excluded_user_ids = {int(uid) for uid in (excluded_user_ids or []) if str(uid).isdigit()}
     try:
         cutoff = None
         if backup_created_at:
@@ -246,7 +248,7 @@ async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None):
             if cutoff and getattr(entry, "created_at", None) and entry.created_at < cutoff:
                 continue
             actor = getattr(entry, "user", None)
-            if actor is None or actor.bot or actor.id == bot_user_id:
+            if actor is None or actor.bot or actor.id == bot_user_id or actor.id in excluded_user_ids:
                 continue
             action = str(getattr(entry, "action", ""))
             destructive = ("channel_delete", "role_delete", "member_ban_add", "member_kick",
@@ -272,11 +274,11 @@ async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None):
     return [(uid, score, sorted(actions.get(uid, set()))) for uid, score in ranked[:3] if score > 0]
 
 
-async def restore_backup(bot, guild, code, global_config, save_config):
+async def restore_backup(bot, guild, code, global_config, save_config, invoking_user_id=None):
     meta, snap = get_backup(code)
     if snap.get("schema") not in {1, 2}:
         raise ValueError("Diese Backup-Version wird nicht unterstützt.")
-    suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0, snap.get("created_at"))
+    suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0, snap.get("created_at"), excluded_user_ids=[invoking_user_id] if invoking_user_id else [])
     suspect_ids = {str(uid) for uid, _score, _actions in suspects}
     role_map, channel_map = {str(snap.get("source_guild_id")): str(guild.default_role.id)}, {}
 
@@ -482,7 +484,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
                 continue
             try:
                 user = await bot.fetch_user(int(uid))
-                await user.send(f"Du warst zuvor auf **{snap.get('source_guild_name', 'unserem Server')}**. Der Server wurde wiederhergestellt. Hier kannst du erneut beitreten: {invite_url}")
+                await user.send(f"You were previously a member of **{snap.get('source_guild_name', 'this server')}**. The server has been restored. You can rejoin here: {invite_url}")
                 dm_sent += 1
             except (discord.Forbidden, discord.NotFound, discord.HTTPException):
                 continue
@@ -493,49 +495,29 @@ async def restore_backup(bot, guild, code, global_config, save_config):
         log_channel = next((channel for channel in guild.text_channels
                             if channel.permissions_for(guild.me).send_messages), None)
     if log_channel:
-        embed = discord.Embed(title="🛡️ IronWolf · Server-Backup wiederhergestellt", color=discord.Color.orange(), timestamp=datetime.now(timezone.utc))
-        embed.add_field(name="Backup-Code", value=f"`{code}`", inline=True)
-        embed.add_field(name="Quellserver-ID", value=str(snap.get("source_guild_id")), inline=True)
-        embed.add_field(name="Mitglieder mit Rollen", value=str(restored_members), inline=True)
-        embed.add_field(name="Einladungen per DM", value=str(dm_sent), inline=True)
-        embed.add_field(name="Bot-Nachrichten erneut gepostet", value=str(reposted), inline=True)
-        backup_time = datetime.fromisoformat(str(snap.get("created_at")).replace("Z", "+00:00"))
-        if backup_time.tzinfo is None:
-            backup_time = backup_time.replace(tzinfo=timezone.utc)
-        bot_cutoff = backup_time - timedelta(days=30)
-        eligible_bots = []
-        too_new_bots = []
-        for row in snap.get("bots", []):
-            uid = str(row.get("id", ""))
-            joined_raw = row.get("joined_at")
-            try:
-                joined_at = datetime.fromisoformat(str(joined_raw).replace("Z", "+00:00"))
-                if joined_at.tzinfo is None:
-                    joined_at = joined_at.replace(tzinfo=timezone.utc)
-            except (TypeError, ValueError):
-                if uid.isdigit():
-                    too_new_bots.append(uid)
-                continue
-            if uid.isdigit() and joined_at <= bot_cutoff:
-                eligible_bots.append(row)
-            elif uid.isdigit():
-                too_new_bots.append(uid)
-
+        embed = discord.Embed(title="🛡️ IronWolf · Server Backup Restored", description="The server structure and saved settings have been restored from the selected backup.", color=discord.Color.orange(), timestamp=datetime.now(timezone.utc))
+        embed.add_field(name="Backup Code", value=f"`{code}`", inline=True)
+        embed.add_field(name="Source Server ID", value=str(snap.get("source_guild_id")), inline=True)
+        embed.add_field(name="Members with Roles Restored", value=str(restored_members), inline=True)
+        embed.add_field(name="Member Rejoin DMs Sent", value=str(dm_sent), inline=True)
+        embed.add_field(name="Bot Messages Reposted", value=str(reposted), inline=True)
         bot_invite_links = 0
         bot_invite_failed = []
-        if eligible_bots:
-            invite_lines = []
-            for row in eligible_bots:
-                uid = str(row["id"])
-                label = str(row.get("name") or uid)[:70]
-                invite_url = f"https://discord.com/oauth2/authorize?client_id={uid}&scope=bot%20applications.commands&permissions=0"
-                invite_lines.append((uid, f"• **{label}** — [Bot einladen]({invite_url})"))
+        invite_lines = []
+        for row in snap.get("bots", []):
+            uid = str(row.get("id", ""))
+            if not uid.isdigit():
+                continue
+            label = str(row.get("name") or uid)[:70]
+            invite_url = f"https://discord.com/oauth2/authorize?client_id={uid}&scope=bot%20applications.commands&permissions=0"
+            invite_lines.append((uid, f"• **{label}** — [Invite bot]({invite_url})"))
+        if invite_lines:
             for page_start in range(0, len(invite_lines), 8):
                 page = invite_lines[page_start:page_start + 8]
                 try:
                     await log_channel.send(
-                        "**🤖 Wiederherstellbare Bots** (waren beim Backup bereits mindestens 30 Tage auf dem Quellserver):\n"
-                        + "\n".join(line for _uid, line in page)
+                        "**🤖 Bot invitation links** (each bot owner must approve the invite):\\n"
+                        + "\\n".join(line for _uid, line in page)
                     )
                     bot_invite_links += len(page)
                 except (discord.Forbidden, discord.HTTPException):
@@ -543,24 +525,24 @@ async def restore_backup(bot, guild, code, global_config, save_config):
 
         unable_bot_ids = list(dict.fromkeys(too_new_bots + bot_invite_failed))
         embed.add_field(
-            name="🤖 Bot-Einladungen",
+            name="🤖 Bot Invitations",
             value=(
-                f"**Einladungslinks bereitgestellt:** {bot_invite_links}\n"
-                f"**Nicht eingeladen / kein Link möglich:** {len(unable_bot_ids)}"
+                f"**Invitation links posted:** {bot_invite_links}\n"
+                f"**Links that could not be posted:** {len(unable_bot_ids)}"
             ),
             inline=False,
         )
         if unable_bot_ids:
             embed.add_field(
-                name="🚫 Diese Bots konnten nicht eingeladen werden",
+                name="🚫 Bot Links Could Not Be Posted",
                 value="\n".join(f"`{uid}`" for uid in unable_bot_ids[:30])[:1024],
                 inline=False,
             )
         if suspects:
             lines = [f"• `{uid}` — Score {score} ({', '.join(actions)[:120]})" for uid, score, actions in suspects]
-            embed.add_field(name="⚠️ Verdächtige Accounts – keine Einladung/keine Rollen", value="\n".join(lines)[:1024] + "\nMit `/id USER_ID` prüfen.", inline=False)
+            embed.add_field(name="⚠️ Suspicious Accounts — No Roles or Rejoin DM", value="\n".join(lines)[:1024] + "\nMit `/id USER_ID` prüfen.", inline=False)
         else:
-            embed.add_field(name="Verdächtige Accounts", value="Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.", inline=False)
+            embed.add_field(name="Verdächtige Accounts", value="No suspicious audit-log actors were detected. Check the bot’s View Audit Log permission if this seems incorrect.", inline=False)
         await log_channel.send(embed=embed)
 
     mark_backup_used(code, guild.id, guild.name)
