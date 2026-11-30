@@ -37,7 +37,7 @@ from isle_registration import get_registration as _get_isle_registration, set_re
 from github_backup import github_backup_worker
 from wolfguard import setup_wolfguard
 from server_localization import install_discord_localization
-from server_backup_manager import automatic_backup_worker, apply_pending_member_roles
+from server_backup_manager import automatic_backup_worker, apply_pending_member_roles, apply_existing_server_attribution
 
 
 # Install:
@@ -898,6 +898,7 @@ _historical_main_server_invite_task = None
 _mainserver_announcement_task = None
 _github_backup_task = None
 _server_backup_task = None
+_server_backup_attribution_task = None
 _ironwolf_promo_task = None
 _ironwolf_promotion_dm_task = None
 
@@ -12860,6 +12861,12 @@ async def on_ready():
                 bot.add_view(RPControlView(int(configured_guild_id)), message_id=int(rp_panel["message_id"]))
 
     global _github_backup_task, _server_backup_task
+    global _server_backup_attribution_task
+    if _server_backup_attribution_task is None or _server_backup_attribution_task.done():
+        _server_backup_attribution_task = asyncio.create_task(
+            apply_existing_server_attribution(bot),
+            name="backfill-serverbackup-ironwolf-attribution",
+        )
     if _github_backup_task is None or _github_backup_task.done():
         _github_backup_task = asyncio.create_task(github_backup_worker(), name="github-daily-backup")
     if _server_backup_task is None or _server_backup_task.done():
