@@ -1,5 +1,6 @@
 """Admin-only server backup snapshots and safe structure restoration."""
 import asyncio
+import base64
 import json
 import secrets
 import threading
@@ -128,14 +129,44 @@ async def capture_guild(guild, config):
                   "role_ids": [str(r.id) for r in member.roles if not r.is_default() and not r.managed]}
         (bots if member.bot else members).append(record)
 
+    settings = {
+        "name": guild.name,
+        "description": getattr(guild, "description", None),
+        "verification_level": guild.verification_level.value,
+        "default_notifications": guild.default_notifications.value,
+        "explicit_content_filter": guild.explicit_content_filter.value,
+        "afk_timeout": guild.afk_timeout,
+        "system_channel_id": str(guild.system_channel.id) if guild.system_channel else None,
+        "rules_channel_id": str(guild.rules_channel.id) if getattr(guild, "rules_channel", None) else None,
+        "public_updates_channel_id": str(guild.public_updates_channel.id) if getattr(guild, "public_updates_channel", None) else None,
+        "afk_channel_id": str(guild.afk_channel.id) if guild.afk_channel else None,
+    }
+    assets = {"emojis": [], "stickers": []}
+    for emoji in guild.emojis:
+        try:
+            assets["emojis"].append({"name": emoji.name, "animated": emoji.animated, "image": base64.b64encode(await emoji.read()).decode("ascii")})
+        except (discord.HTTPException, discord.Forbidden):
+            continue
+    for sticker in guild.stickers:
+        try:
+            assets["stickers"].append({"name": sticker.name, "description": sticker.description, "tags": sticker.emoji, "format": sticker.format.value, "image": base64.b64encode(await sticker.read()).decode("ascii")})
+        except (discord.HTTPException, discord.Forbidden):
+            continue
+    automod = []
+    try:
+        for rule in await guild.fetch_auto_moderation_rules():
+            automod.append({"name": rule.name, "event_type": rule.event_type.value, "trigger_type": rule.trigger.type.value, "keyword_filter": list(getattr(rule.trigger, "keyword_filter", []) or []), "regex_patterns": list(getattr(rule.trigger, "regex_patterns", []) or []), "allow_list": list(getattr(rule.trigger, "allow_list", []) or []), "enabled": rule.enabled})
+    except (AttributeError, discord.Forbidden, discord.HTTPException):
+        pass
+
     bot_messages = []
     me = guild.me
     if me:
-        for channel in guild.text_channels[:80]:
+        for channel in guild.text_channels[:100]:
             if not channel.permissions_for(me).read_message_history:
                 continue
             try:
-                async for message in channel.history(limit=8):
+                async for message in channel.history(limit=30):
                     if message.author.id == me.id and (message.content or message.embeds):
                         bot_messages.append({
                             "channel_id": str(channel.id), "content": message.content[:1900],
@@ -145,8 +176,9 @@ async def capture_guild(guild, config):
                 continue
 
     return {
-        "schema": 1, "source_guild_id": str(guild.id), "source_guild_name": guild.name,
+        "schema": 2, "source_guild_id": str(guild.id), "source_guild_name": guild.name,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "settings": settings, "assets": assets, "automod": automod,
         "roles": roles, "channels": channels, "members": members, "bots": bots,
         "bot_messages": bot_messages, "config": config if isinstance(config, dict) else {},
     }
@@ -238,7 +270,7 @@ async def _suspects_from_audit(guild, bot_user_id, backup_created_at=None):
 
 async def restore_backup(bot, guild, code, global_config, save_config):
     meta, snap = get_backup(code)
-    if snap.get("schema") != 1:
+    if snap.get("schema") not in {1, 2}:
         raise ValueError("Diese Backup-Version wird nicht unterstützt.")
     suspects = await _suspects_from_audit(guild, bot.user.id if bot.user else 0, snap.get("created_at"))
     suspect_ids = {str(uid) for uid, _score, _actions in suspects}
