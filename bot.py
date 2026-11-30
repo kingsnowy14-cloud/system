@@ -959,7 +959,7 @@ async def dashboard_slash_command_check(interaction):
     command = interaction.command
     if command is None:
         return True
-    website_admin_slash_commands = {"developerbuild"}
+    website_admin_slash_commands = {"developerbuild", "serverbackup"}
     if (
         command.name.casefold() in website_admin_slash_commands
         and interaction.user.id != 1493110334280564807
@@ -1062,6 +1062,64 @@ async def id_command(interaction: discord.Interaction, user_id: str):
             inline=False,
         )
     await interaction.followup.send(embed=embed, ephemeral=True)
+
+@bot.tree.command(name="serverbackup", description="Stellt einen IronWolf-Server-Backup-Code in diesem Server wieder her.")
+@app_commands.describe(code="Der 8-stellige Server-Backup-Code")
+@app_commands.guild_only()
+async def serverbackup_command(interaction: discord.Interaction, code: str):
+    """Restore a saved server snapshot into the current Discord server; web-admin only."""
+    if interaction.user.id != 1493110334280564807:
+        await interaction.response.send_message(
+            "⛔ Dieser Befehl ist ausschließlich für IronWolf-Web-Admins freigeschaltet.",
+            ephemeral=True,
+        )
+        return
+    normalized = (code or "").strip().upper()
+    if not __import__("re").fullmatch(r"[A-F0-9]{8}", normalized):
+        await interaction.response.send_message(
+            "❌ Ungültiger Backup-Code. Bitte gib den vollständigen 8-stelligen Code ein.",
+            ephemeral=True,
+        )
+        return
+    if not interaction.guild or not interaction.guild.me:
+        await interaction.response.send_message("❌ Der Server konnte nicht ermittelt werden.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        from server_backup_manager import restore_backup
+        result = await restore_backup(bot, interaction.guild, normalized, config, save_json)
+    except ValueError as exc:
+        await interaction.followup.send(f"❌ {exc}", ephemeral=True)
+        return
+    except Exception as exc:
+        print(
+            f"[SERVER BACKUP] Slash restore failed for guild {interaction.guild.id}: "
+            f"{type(exc).__name__}: {exc}",
+            flush=True,
+        )
+        await interaction.followup.send(
+            "❌ Die Wiederherstellung ist fehlgeschlagen. Prüfe die Bot-Berechtigungen und Railway-Logs.",
+            ephemeral=True,
+        )
+        return
+    embed = discord.Embed(
+        title="🛡️ Server-Backup wiederhergestellt",
+        description=f"Backup-Code: `{normalized}`",
+        color=discord.Color.green(),
+    )
+    embed.add_field(name="Rollen", value=str(result.get("roles", 0)), inline=True)
+    embed.add_field(name="Kanäle", value=str(result.get("channels", 0)), inline=True)
+    embed.add_field(name="Mitglieder-Rollen", value=str(result.get("members", 0)), inline=True)
+    embed.add_field(name="Einladungen per DM", value=str(result.get("invites", 0)), inline=True)
+    embed.add_field(name="Erneut gepostete Nachrichten", value=str(result.get("messages", 0)), inline=True)
+    suspects = result.get("suspects", [])
+    embed.add_field(
+        name="Ausgeschlossene verdächtige IDs",
+        value="\n".join(f"`{uid}`" for uid in suspects) if suspects else "Keine erkannt",
+        inline=False,
+    )
+    await interaction.followup.send(embed=embed, ephemeral=True)
+
 
 @bot.listen("on_member_join")
 async def restore_member_roles_from_server_backup(member):
