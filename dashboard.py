@@ -6198,10 +6198,13 @@ def guild_page(guild_id):
                 log_db = json.loads(log_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 log_db = {}
+            category_keys = ("messages", "members", "roles", "voice", "channels", "invites", "emojis", "threads", "webhooks", "integrations", "server")
+            categories = {key: request.form.get("log_category:" + key) == "on" for key in category_keys}
             log_db[gid] = {
                 "enabled": enabled,
                 "all_in_one": True,
                 "channel_id": int(channel_raw) if channel_raw.isdigit() else None,
+                "categories": categories,
             }
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log_path.write_text(json.dumps(log_db, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -6570,18 +6573,42 @@ def guild_page(guild_id):
             log_cfg = log_db.get(gid, {})
             log_enabled = " checked" if log_cfg.get("enabled", False) else ""
             log_channel = options(channels, log_cfg.get("channel_id"))
+            category_defs = [
+                ("messages", "💬 Nachrichten", "Nachrichten bearbeitet/gelöscht, Reaktionen und Pins"),
+                ("members", "👥 Mitglieder", "Beitritte, Austritte, Kicks, Bans, Nicknames, Timeouts und Rollen"),
+                ("roles", "🎭 Rollen", "Rollen erstellt, gelöscht und geändert"),
+                ("channels", "📁 Kanäle", "Kanäle erstellt, gelöscht, umbenannt und Berechtigungen"),
+                ("voice", "🔊 Voice & Stage", "Voice-Beitritte, Wechsel, Verlassen und Statusänderungen"),
+                ("invites", "🔗 Einladungen", "Einladungen erstellt und gelöscht"),
+                ("emojis", "😀 Emojis & Sticker", "Emojis und Sticker erstellt, gelöscht und geändert"),
+                ("threads", "🧵 Threads", "Threads erstellt, gelöscht und aktualisiert"),
+                ("webhooks", "🪝 Webhooks", "Webhook-Konfiguration geändert"),
+                ("integrations", "⚙️ Integrationen & Events", "Integrationen, AutoMod-Regeln und geplante Events"),
+                ("server", "🏠 Server", "Servereinstellungen und sonstige Serverereignisse"),
+            ]
+            saved_categories = log_cfg.get("categories") if isinstance(log_cfg.get("categories"), dict) else {}
+            category_html = ""
+            for key, label, description in category_defs:
+                checked = " checked" if saved_categories.get(key, True) else ""
+                category_html += (
+                    '<details class="protection-group" style="margin-top:9px"><summary style="cursor:pointer;font-weight:700">'
+                    + html.escape(label) + '</summary><p class="muted">' + html.escape(description) + '</p>'
+                    + '<div class="check"><input type="checkbox" id="log-category-' + key + '" name="log_category:' + key + '"' + checked + '>'
+                    + '<label for="log-category-' + key + '">Diese Kategorie protokollieren</label></div></details>'
+                )
             settings_html += (
                 '<section class="card" id="logging-settings" style="margin-top:22px">'
                 '<span class="pill">SERVER ACTIVITY</span>'
                 '<h2>📋 Discord-Logs</h2>'
-                '<p class="muted">Ein einziges zentrales Log-System für diesen Discord-Server. Ist es eingeschaltet, schreibt IronWolf die erkannten Serverereignisse automatisch in genau diesen Kanal: Nachrichten gelöscht/bearbeitet, Mitglieder beigetreten/verlassen/gekickt/gebannt, Voice beigetreten/verlassen/gewechselt, Rollen und Kanäle erstellt/gelöscht/geändert, Einladungen sowie Server- und Mitgliederänderungen. Ticket-Nachrichten werden aus Datenschutzgründen nicht mitgeloggt. Für möglichst vollständige Audit-Details benötigt der Bot „Audit-Log einsehen“.</p>'
+                '<p class="muted">Öffne eine Kategorie, um sie einzeln ein- oder auszuschalten. Ausgeschaltete Kategorien erzeugen keine Einträge. Ticket-Nachrichten werden aus Datenschutzgründen nicht mitgeloggt.</p>'
                 '<form method="post">' + _csrf_field() +
                 '<input type="hidden" name="action" value="server_logs_simple">'
                 '<div class="check"><input type="checkbox" id="server-logs-enabled-simple" name="enabled"' + log_enabled + '>'
-                '<label for="server-logs-enabled-simple">Logs aktivieren</label></div>'
-                '<label for="server-logs-channel-simple">Log-Kanal</label>'
+                '<label for="server-logs-enabled-simple">Gesamtes Log-System aktivieren</label></div>'
+                '<label for="server-logs-channel-simple">Zielkanal für Logs</label>'
                 '<select id="server-logs-channel-simple" name="channel_id">' + log_channel + '</select>'
-                '<button type="submit">💾 Speichern</button></form></section>'
+                '<h3 style="margin-top:18px">Log-Kategorien</h3>' + category_html
+                '<button type="submit" style="margin-top:16px">💾 Log-Einstellungen speichern</button></form></section>'
             )
             if request.args.get("saved") == "1":
                 settings_html += '<div class="notice">✅ Log-Einstellungen gespeichert.</div>'
