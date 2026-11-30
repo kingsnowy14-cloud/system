@@ -5710,6 +5710,11 @@ async def _teamlist_refresh_loop():
                             f"in guild {guild.id}; applying the current layout.",
                             flush=True,
                         )
+                # A background refresh must ONLY edit messages that already exist.
+                # If no previous list can be identified, wait for an explicit publish action.
+                if not message_ids:
+                    continue
+
                 # REST fetch_members() omits live presence data. Use the gateway cache instead.
                 # It is populated with presence updates when Discord's privileged
                 # Members and Presence intents are enabled.
@@ -5725,23 +5730,35 @@ async def _teamlist_refresh_loop():
                 embeds = _build_teamlist_embeds(guild, matching, cfg)
                 updated_ids = []
                 for index, embed in enumerate(embeds):
+                    # Never create a new Discord post from the timer. Publishing is
+                    # an explicit dashboard action; the timer only edits saved IDs.
                     if index >= len(message_ids):
-                        message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-                    else:
-                        try:
-                            message = await channel.fetch_message(int(message_ids[index]))
-                            await message.edit(embed=embed, content=None, allowed_mentions=discord.AllowedMentions.none())
-                        except discord.NotFound:
-                            message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-                    updated_ids.append(message.id)
-                for stale_id in message_ids[len(embeds):]:
+                        print(
+                            f"[TEAMLIST] Skipping extra page {index + 1} in guild {guild.id}; "
+                            "no previously published message ID exists for it.",
+                            flush=True,
+                        )
+                        continue
                     try:
-                        stale = await channel.fetch_message(int(stale_id))
-                        await stale.edit(content="Diese Teamlisten-Seite wird nicht mehr benötigt.", embed=None)
-                    except (discord.NotFound, ValueError, TypeError):
-                        pass
-                if updated_ids != message_ids:
-                    cfg["teamlist_message_ids"] = updated_ids
+                        message = await channel.fetch_message(int(message_ids[index]))
+                        await message.edit(embed=embed, content=None, allowed_mentions=discord.AllowedMentions.none())
+                        updated_ids.append(message.id)
+                    except discord.NotFound:
+                        print(
+                            f"[TEAMLIST] Saved message {message_ids[index]} is missing in guild {guild.id}; "
+                            "not posting a replacement automatically.",
+                            flush=True,
+                        )
+                    except (ValueError, TypeError):
+                        print(
+                            f"[TEAMLIST] Invalid saved message ID {message_ids[index]} in guild {guild.id}; "
+                            "not posting a replacement automatically.",
+                            flush=True,
+                        )
+                # Keep the stored IDs stable, including any extra existing pages.
+                # This prevents later refreshes from mistaking the list as unpublished.
+                if updated_ids:
+                    cfg["teamlist_message_ids"] = message_ids
                     _save_json(data_path("config.json"), _config)
             except Exception as exc:
                 print("[TEAMLIST] Auto-refresh failed for guild {}: {}: {}".format(guild.id, type(exc).__name__, exc), flush=True)
