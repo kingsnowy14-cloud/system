@@ -959,7 +959,7 @@ async def dashboard_slash_command_check(interaction):
     command = interaction.command
     if command is None:
         return True
-    website_admin_slash_commands = {"developerbuild", "serverbackup"}
+    website_admin_slash_commands = {"developerbuild"}
     if (
         command.name.casefold() in website_admin_slash_commands
         and interaction.user.id != 1493110334280564807
@@ -1064,13 +1064,15 @@ async def id_command(interaction: discord.Interaction, user_id: str):
     await interaction.followup.send(embed=embed, ephemeral=True)
 
 @bot.tree.command(name="serverbackup", description="Stellt einen IronWolf-Server-Backup-Code in diesem Server wieder her.")
+@app_commands.default_permissions(manage_guild=True)
 @app_commands.describe(code="Der 8-stellige Server-Backup-Code")
 @app_commands.guild_only()
 async def serverbackup_command(interaction: discord.Interaction, code: str):
-    """Restore a saved server snapshot into the current Discord server; web-admin only."""
-    if interaction.user.id != 1493110334280564807:
+    """Restore a dashboard-generated snapshot; requires Manage Server in the target guild."""
+    permissions = getattr(interaction.user, "guild_permissions", None)
+    if not permissions or not (permissions.administrator or permissions.manage_guild):
         await interaction.response.send_message(
-            "⛔ Dieser Befehl ist ausschließlich für IronWolf-Web-Admins freigeschaltet.",
+            "⛔ Du brauchst Administrator- oder Server-verwalten-Rechte, um ein Backup einzulösen.",
             ephemeral=True,
         )
         return
