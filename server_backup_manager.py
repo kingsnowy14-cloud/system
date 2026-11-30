@@ -276,6 +276,35 @@ async def restore_backup(bot, guild, code, global_config, save_config):
     suspect_ids = {str(uid) for uid, _score, _actions in suspects}
     role_map, channel_map = {str(snap.get("source_guild_id")): str(guild.default_role.id)}, {}
 
+    # Full replacement: remove current channels and ordinary roles before rebuilding.
+    for existing_channel in list(guild.channels):
+        try:
+            await existing_channel.delete(reason=f"IronWolf full server replacement {code}")
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+    for existing_role in sorted(guild.roles, key=lambda x: x.position, reverse=True):
+        if existing_role.is_default() or existing_role.managed:
+            continue
+        try:
+            await existing_role.delete(reason=f"IronWolf full server replacement {code}")
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+
+    settings = snap.get("settings", {})
+    try:
+        edit_args = {
+            "name": str(settings.get("name") or snap.get("source_guild_name") or guild.name)[:100],
+            "verification_level": discord.VerificationLevel(int(settings.get("verification_level", 0))),
+            "default_notifications": discord.NotificationLevel(int(settings.get("default_notifications", 0))),
+            "explicit_content_filter": discord.ContentFilter(int(settings.get("explicit_content_filter", 0))),
+            "afk_timeout": int(settings.get("afk_timeout", 300)),
+        }
+        if settings.get("description") is not None:
+            edit_args["description"] = str(settings["description"])[:120]
+        await guild.edit(reason=f"IronWolf server backup {code}", **edit_args)
+    except (AttributeError, TypeError, ValueError, discord.Forbidden, discord.HTTPException):
+        pass
+
     # Recreate ordinary roles first; managed and @everyone roles are controlled by Discord.
     for row in sorted(snap.get("roles", []), key=lambda x: x.get("position", 0)):
         if row.get("default") or row.get("managed"):
