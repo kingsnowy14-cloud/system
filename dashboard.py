@@ -1521,12 +1521,12 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
   <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
 </aside>
 <style>
-.iw-site-corner{{position:fixed;right:18px;bottom:18px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:7px;width:min(250px,calc(100vw - 28px))}}
-.iw-site-corner a{{display:flex;justify-content:center;align-items:center;gap:7px;width:100%;min-height:36px;margin:0;padding:8px 11px;border:1px solid rgba(139,157,255,.3);border-radius:9px;font-size:12px;font-weight:850;text-decoration:none;cursor:pointer}}
+.iw-site-corner{{position:fixed;right:16px;bottom:16px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:5px;width:min(175px,calc(100vw - 28px))}}
+.iw-site-corner a{{display:flex;justify-content:center;align-items:center;gap:5px;width:100%;min-height:28px;margin:0;padding:5px 8px;border:1px solid rgba(139,157,255,.3);border-radius:7px;font-size:10px;font-weight:800;text-decoration:none;cursor:pointer}}
 .iw-copyright-toggle{{background:#1b263d;color:#e5e7eb}}
 .iw-site-corner .iw-corner-invite{{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}}
 .iw-site-corner a:hover{{transform:translateY(-1px);filter:brightness(1.12)}}
-@media(max-width:600px){{.iw-site-corner{{right:10px;bottom:10px;width:205px}}}}
+@media(max-width:600px){{.iw-site-corner{{right:10px;bottom:10px;width:160px}}}}
 </style>
 {_selection_menu_script()}
 <script>
