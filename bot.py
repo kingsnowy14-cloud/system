@@ -793,6 +793,10 @@ class IronWolfFeatureOverviewView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
+    @discord.ui.button(label="Open IronWolf Website", emoji="🌐", style=discord.ButtonStyle.link, url="https://ironwolf-bot.up.railway.app")
+    async def website(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pass
+
     @discord.ui.button(
         label="Deutsch",
         emoji="🇩🇪",
@@ -1963,9 +1967,9 @@ class DecemberPremiumGermanButtonView(discord.ui.View):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-async def send_december_premium_announcement():
-    """Publish or update the English promotion post with a private German button."""
-    marker = data_path("december_2026_premium_announcement.json")
+async def _publish_december_premium_announcement():
+    """Publish the December 1 launch announcement once."""
+    marker = data_path("december_2026_premium_launch_announcement.json")
     try:
         previous = json.loads(marker.read_text(encoding="utf-8"))
         if not isinstance(previous, dict):
@@ -2014,33 +2018,12 @@ async def send_december_premium_announcement():
         inline=False,
     )
 
-    message = None
-    # Replace the earlier German-only draft with this corrected bilingual post.
-    legacy_message_id = 1576692890145390787
-    try:
-        message = await channel.fetch_message(legacy_message_id)
-    except (ValueError, TypeError, discord.NotFound):
-        message = None
-
-    if message is not None and previous.get("message_id") and int(previous["message_id"]) != legacy_message_id:
-        try:
-            duplicate = await channel.fetch_message(int(previous["message_id"]))
-            await duplicate.delete()
-        except (ValueError, TypeError, discord.NotFound, discord.Forbidden, discord.HTTPException):
-            pass
-
-    if message is None and previous.get("message_id"):
-        try:
-            message = await channel.fetch_message(int(previous["message_id"]))
-        except (ValueError, TypeError, discord.NotFound):
-            message = None
-    view = DecemberPremiumGermanButtonView()
-    if message is None:
-        message = await channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
-        action = "sent"
-    else:
-        await message.edit(content=None, embeds=[embed], view=view, allowed_mentions=discord.AllowedMentions.none())
-        action = "updated"
+    message = await channel.send(
+        content="<@&1566181418915209302>",
+        embed=embed,
+        view=DecemberPremiumGermanButtonView(),
+        allowed_mentions=discord.AllowedMentions(roles=[discord.Object(id=1566181418915209302)], users=False, everyone=False),
+    )
     record = {
         "channel_id": channel.id,
         "message_id": message.id,
@@ -2051,8 +2034,30 @@ async def send_december_premium_announcement():
     temporary = marker.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(marker)
-    print(f"[PREMIUM] December campaign announcement {action}: {message.jump_url}", flush=True)
+    print(f"[PREMIUM] December campaign launch announcement sent: {message.jump_url}", flush=True)
 
+
+async def send_december_premium_announcement():
+    """Schedule the promotion post for Dec 1 at midnight Europe/Vienna."""
+    task = getattr(bot, "_december_premium_announcement_task", None)
+    if task is not None and not task.done():
+        return
+
+    async def _wait_and_publish():
+        now = datetime.now(ZoneInfo("Europe/Vienna"))
+        if now >= DECEMBER_PREMIUM_END:
+            print("[PREMIUM] December 2026 announcement window has ended; skipping.", flush=True)
+            return
+        if now < DECEMBER_PREMIUM_START:
+            delay = (DECEMBER_PREMIUM_START - now).total_seconds()
+            print(f"[PREMIUM] December launch announcement scheduled for {DECEMBER_PREMIUM_START.isoformat()}.", flush=True)
+            await asyncio.sleep(delay)
+        try:
+            await _publish_december_premium_announcement()
+        except Exception as exc:
+            print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
+
+    bot._december_premium_announcement_task = asyncio.create_task(_wait_and_publish(), name="december-premium-launch-announcement")
 
 
 def _safe_automation_interval(job):
