@@ -1100,23 +1100,23 @@ async def serverbackup_command(interaction: discord.Interaction, code: str):
         return
     embed = discord.Embed(
         title="🛡️ IronWolf · Server-Backup erfolgreich wiederhergestellt",
-        description=f"**Backup-Code:** `{normalized}`\\nDie Wiederherstellung wurde erfolgreich abgeschlossen.",
+        description=f"**Backup-Code:** `{normalized}`\nDie Wiederherstellung wurde erfolgreich abgeschlossen.",
         color=discord.Color.green(),
         timestamp=datetime.now(timezone.utc),
     )
     embed.add_field(name="📦 Wiederherstellung", value=(
-        f"**Rollen erstellt:** {result.get('roles', 0)}\\n"
-        f"**Kanäle erstellt:** {result.get('channels', 0)}\\n"
+        f"**Rollen erstellt:** {result.get('roles', 0)}\n"
+        f"**Kanäle erstellt:** {result.get('channels', 0)}\n"
         f"**Mitglieder mit Rollen:** {result.get('members', 0)}"
     ), inline=False)
     embed.add_field(name="🤖 Rückkehr & Nachrichten", value=(
-        f"**Einladungen per DM:** {result.get('invites', 0)}\\n"
+        f"**Einladungen per DM:** {result.get('invites', 0)}\n"
         f"**Bot-Nachrichten erneut gepostet:** {result.get('messages', 0)}"
     ), inline=False)
     suspects = result.get("suspects", [])
     embed.add_field(
         name="⚠️ Verdächtige Accounts (keine Rollen/Einladung)",
-        value="\\n".join(f"`{uid}`" for uid in suspects) if suspects else "Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.",
+        value="\n".join(f"`{uid}`" for uid in suspects) if suspects else "Keine auffälligen Audit-Log-Akteure erkannt. Audit-Log-Berechtigung prüfen.",
         inline=False,
     )
     embed.set_footer(text="Powered by IronWolf · Backup-Code ist jetzt als verwendet markiert")
@@ -3663,8 +3663,8 @@ class VerifyView(discord.ui.View):
             from dashboard import _create_website_verify_url
             link = _create_website_verify_url(interaction.guild.id, interaction.user.id)
             await interaction.response.send_message(
-                "🌐 **Website Verify**\\nOpen this one-time link and sign in with your Discord account. "
-                "The link expires after 10 minutes.\\n" + link,
+                "🌐 **Website Verify**\nOpen this one-time link and sign in with your Discord account. "
+                "The link expires after 10 minutes.\n" + link,
                 ephemeral=True,
             )
         except Exception as exc:
@@ -4087,7 +4087,7 @@ async def ticket_panels_list(interaction: discord.Interaction):
         form = "ON" if panel.get("ask_before_open", False) else "OFF"
         required = "YES" if panel.get("reason_required", True) else "NO"
         lines.append(f"**{title}** — ID: `{panel_id}` · Form: {form} · Required: {required}")
-    await interaction.response.send_message("\\n".join(lines)[:1900], ephemeral=True)
+    await interaction.response.send_message("\n".join(lines)[:1900], ephemeral=True)
 
 @bot.tree.command(name="ticket-edit", description="Edit the title, description and button labels of a ticket panel")
 @app_commands.checks.has_permissions(manage_guild=True)
@@ -8626,7 +8626,7 @@ async def on_message(message: discord.Message):
                 if translated_text and translated_text.strip() and translated_text.strip() != content_to_translate:
                     language_name = "🇩🇪 Deutsch" if translation_target == "de" else "🇬🇧 English"
                     await message.reply(
-                        f"🌐 **{language_name}:**\\n{translated_text[:1900]}",
+                        f"🌐 **{language_name}:**\n{translated_text[:1900]}",
                         mention_author=False,
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
@@ -8836,7 +8836,7 @@ async def on_voice_state_update(
             if server_language(member.guild.id) == "de":
                 embed = discord.Embed(
                     title="🎛️ DEIN VOICE-RAUM",
-                    description=f"Willkommen in deinem persönlichen Sprachkanal, {member.mention}!\\nVerwalte deinen Raum direkt hier im Voice-Chat über die Schaltflächen unten.",
+                    description=f"Willkommen in deinem persönlichen Sprachkanal, {member.mention}!\nVerwalte deinen Raum direkt hier im Voice-Chat über die Schaltflächen unten.",
                     color=discord.Color.blurple(),
                 )
                 embed.add_field(name="✏️ NAME", value="Ändere den Namen deines Kanals.", inline=True)
@@ -8847,7 +8847,7 @@ async def on_voice_state_update(
             else:
                 embed = discord.Embed(
                     title="🎛️ YOUR VOICE ROOM",
-                    description=f"Welcome to your personal voice channel, {member.mention}!\\nManage your room right here in voice chat using the controls below.",
+                    description=f"Welcome to your personal voice channel, {member.mention}!\nManage your room right here in voice chat using the controls below.",
                     color=discord.Color.blurple(),
                 )
                 embed.add_field(name="✏️ RENAME", value="Change your channel name.", inline=True)
