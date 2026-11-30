@@ -395,8 +395,7 @@ async def restore_backup(bot, guild, code, global_config, save_config):
     for row in assets.get("stickers", []):
         try:
             image = base64.b64decode(row.get("image", ""))
-            fmt = discord.StickerFormatType(int(row.get("format", 1)))
-            await guild.create_sticker(name=str(row.get("name", "restored"))[:30], description=str(row.get("description") or "Restored sticker")[:100], tags=str(row.get("tags") or "wolf")[: tags.__len__()] if False else str(row.get("tags") or "wolf")[:30], file=discord.File(io.BytesIO(image), filename="restore.png"), reason=f"IronWolf backup {code}")
+            await guild.create_sticker(name=str(row.get("name", "restored"))[:30], description=str(row.get("description") or "Restored sticker")[:100], tags=str(row.get("tags") or "wolf")[:30], file=discord.File(io.BytesIO(image), filename="restore.png"), reason=f"IronWolf backup {code}")
         except (AttributeError, discord.Forbidden, discord.HTTPException, ValueError):
             continue
 
