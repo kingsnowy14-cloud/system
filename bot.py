@@ -972,14 +972,8 @@ async def dashboard_slash_command_check(interaction):
         return False
     if interaction.guild_id is None:
         return True
-    guild_cfg = guild_config(interaction.guild_id)
-    if guild_cfg.get("bot_enabled", True) is False:
-        message = "IronWolf has not been enabled for this server yet. A server administrator can enable it in the dashboard."
-        if interaction.response.is_done():
-            await interaction.followup.send(message, ephemeral=True)
-        else:
-            await interaction.response.send_message(message, ephemeral=True)
-        return False
+    # Slash commands are always available; dashboard bot_enabled/module toggles
+    # must not block Discord application commands.
     cog = getattr(command, "binding", None)
     module_name = cog.__class__.__name__ if cog is not None else None
     premium_feature = {"EventTools": "automation"}.get(module_name)
