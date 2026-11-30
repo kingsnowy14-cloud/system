@@ -3236,6 +3236,80 @@ def _largest_server_category_html(guilds, ready):
     )
 
 
+
+def _top_ironwolf_servers_html(guilds, ready):
+    """Show the three largest connected IronWolf servers by exact human-member count."""
+    if not ready:
+        return ""
+    candidates = []
+    for guild in guilds:
+        if not getattr(guild, "chunked", False):
+            continue
+        humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
+        candidates.append((humans, guild))
+    candidates.sort(key=lambda item: (-item[0], str(item[1].name).casefold()))
+    top = candidates[:3]
+    if not top:
+        return ""
+    try:
+        promoted = _server_promotion_read()
+    except Exception:
+        promoted = {}
+    cards = []
+    for rank, (humans, guild) in enumerate(top, start=1):
+        icon_asset = getattr(guild, "icon", None)
+        avatar = (
+            '<img class="iw-top-avatar" src="' + html.escape(icon_asset.url, quote=True) + '" alt="" loading="lazy">'
+            if icon_asset else
+            '<span class="iw-top-avatar iw-top-avatar-fallback">' + html.escape(str(guild.name or "S")[:1].upper()) + '</span>'
+        )
+        is_promoted = isinstance(promoted.get(str(guild.id)), dict)
+        promote_button = (
+            '<a class="iw-top-promote" href="/server-promotion">View server promotion ↗</a>'
+            if is_promoted else ""
+        )
+        cards.append(
+            '<article class="iw-top-card"><span class="iw-top-rank">#' + str(rank) + '</span>'
+            '<div class="iw-top-server">' + avatar + '<div class="iw-top-name"><h3>' +
+            html.escape(str(guild.name)) + '</h3><span>' +
+            ("FEATURED IN PROMOTE" if is_promoted else "IRONWOLF CONNECTED") +
+            '</span></div></div><div class="iw-top-count"><strong>' + f"{humans:,}" +
+            '</strong><small>HUMAN MEMBERS</small></div>' + promote_button + '</article>'
+        )
+    return (
+        '<style>'
+        '#iw-top-servers{position:relative;overflow:hidden;margin:26px 0;padding:clamp(22px,3.4vw,36px);border-radius:22px;border:1px solid rgba(151,115,255,.4);background:radial-gradient(ellipse at 90% 0%,rgba(151,80,255,.22),transparent 38%),radial-gradient(ellipse at 0% 100%,rgba(41,111,255,.16),transparent 44%),linear-gradient(135deg,#17132e,#10172d 58%,#111d36);box-shadow:0 20px 60px rgba(0,0,0,.32)}'
+        '#iw-top-servers .iw-top-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}'
+        '#iw-top-servers .iw-top-heading span{font-size:10px;font-weight:950;letter-spacing:1.8px;color:#c2aaff}'
+        '#iw-top-servers h2{margin:8px 0;color:#f5f2ff;font-size:clamp(23px,3vw,32px);font-weight:950}'
+        '#iw-top-servers .iw-top-heading p{max-width:680px;margin:0;color:#b1b8d5;font-size:13px;line-height:1.6}'
+        '#iw-top-servers .iw-top-live{color:#70efc0!important}'
+        '#iw-top-servers .iw-top-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}'
+        '#iw-top-servers .iw-top-card{position:relative;display:flex;flex-direction:column;min-width:0;padding:18px;border:1px solid rgba(161,137,255,.25);border-radius:16px;background:linear-gradient(155deg,rgba(37,34,72,.88),rgba(14,24,48,.94));transition:transform .2s,border-color .2s}'
+        '#iw-top-servers .iw-top-card:hover{transform:translateY(-3px);border-color:rgba(166,135,255,.7)}'
+        '#iw-top-servers .iw-top-rank{position:absolute;top:13px;right:14px;padding:5px 9px;border-radius:8px;background:rgba(155,119,255,.16);color:#d2c0ff;font-size:12px;font-weight:950}'
+        '#iw-top-servers .iw-top-server{display:flex;align-items:center;gap:12px;padding-right:42px;min-width:0}'
+        '#iw-top-servers .iw-top-avatar{width:48px;height:48px;flex:0 0 48px;object-fit:cover;border-radius:14px;border:1px solid rgba(180,160,255,.32)}'
+        '#iw-top-servers .iw-top-avatar-fallback{display:grid;place-items:center;background:rgba(145,112,255,.2);color:#e1d6ff;font-size:20px;font-weight:900}'
+        '#iw-top-servers .iw-top-name{min-width:0}#iw-top-servers .iw-top-name h3{margin:0;color:#f6f3ff;font-size:15px;overflow-wrap:anywhere}'
+        '#iw-top-servers .iw-top-name span{display:block;margin-top:5px;color:#9eabcc;font-size:9px;font-weight:850;letter-spacing:1px}'
+        '#iw-top-servers .iw-top-count{display:grid;gap:3px;margin:20px 0 14px;padding-top:14px;border-top:1px solid rgba(173,158,255,.14)}'
+        '#iw-top-servers .iw-top-count strong{color:#fff;font-size:clamp(30px,4vw,40px);font-weight:1000;line-height:1;font-variant-numeric:tabular-nums}'
+        '#iw-top-servers .iw-top-count small{color:#aab7d7;font-size:9px;font-weight:900;letter-spacing:1.5px}'
+        '#iw-top-servers .iw-top-promote{display:flex;justify-content:center;margin-top:auto;padding:10px 12px;border:1px solid rgba(164,132,255,.35);border-radius:10px;background:linear-gradient(110deg,rgba(126,83,225,.28),rgba(46,111,194,.22));color:#e4dcff;font-size:11px;font-weight:850;text-decoration:none}'
+        '#iw-top-servers .iw-top-foot{margin:16px 0 0;color:#8594b8;font-size:10px}'
+        '@media(max-width:720px){#iw-top-servers .iw-top-grid{grid-template-columns:1fr}}'
+        '</style>'
+        '<section id="iw-top-servers" aria-labelledby="iw-top-servers-heading">'
+        '<div class="iw-top-heading"><div><span>IRONWOLF NETWORK // COMMUNITY RANKING</span>'
+        '<h2 id="iw-top-servers-heading">Top 3 IronWolf Servers</h2>'
+        '<p>The three largest Discord communities connected to IronWolf, ranked by human members. Bots are excluded.</p>'
+        '</div><span class="iw-top-live">● LIVE RANKING</span></div>'
+        '<div class="iw-top-grid">' + "".join(cards) + '</div>'
+        '<p class="iw-top-foot">Ranking uses complete Discord member data. Only human accounts are counted.</p></section>'
+    )
+
+
 def _public_status_panel():
     """Render live system status and a visually separate largest-server department."""
     ready = bool(_bot and getattr(_bot, "is_ready", lambda: False)())
@@ -3250,6 +3324,7 @@ def _public_status_panel():
     status_class = "is-online" if ready else "is-offline"
     invite_url = "https://discord.com/oauth2/authorize?client_id=1558547445187743804&scope=bot%20applications.commands&permissions=0"
     largest_department = _largest_server_category_html(guilds, ready)
+    top_servers_department = _top_ironwolf_servers_html(guilds, ready)
     return (
         '<style>'
         '#ironwolf-status{padding:clamp(22px,3vw,38px);border:1px solid rgba(89,190,255,.3);'
@@ -3315,7 +3390,7 @@ def _public_status_panel():
         '<div class="iw-metric"><span class="iw-metric-label">TRACKED MEMBERS</span><strong class="iw-number" data-count="' + str(member_count) + '">' + f'{member_count:,}' + '</strong><span class="iw-detail">Mitglieder über alle Server</span></div>'
         '<div class="iw-metric"><span class="iw-metric-label">AVAILABLE COMMANDS</span><strong class="iw-number" data-count="' + str(command_count) + '">' + f'{command_count:,}' + '</strong><span class="iw-detail">' + str(prefix_count) + ' Prefix <span aria-hidden="true">/</span> ' + str(slash_count) + ' Slash</span></div>'
         '</div>'
-        + largest_department +
+        + largest_department + top_servers_department +
         '<div class="iw-actions"><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a>'
         '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></div>'
         '<p class="iw-note">SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.</p>'
