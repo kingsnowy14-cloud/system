@@ -235,12 +235,26 @@ def guild_trial_active(guild_config):
     return expiry > _now()
 
 
+def _large_server_premium_active(guild_config):
+    if not isinstance(guild_config, dict):
+        return False
+    try:
+        expiry = datetime.fromisoformat(str(guild_config.get("ironwolf_large_server_premium_expires_at") or "").replace("Z", "+00:00"))
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        return expiry > _now()
+    except (TypeError, ValueError):
+        return False
+
+
 def guild_has_feature(guild_config, feature):
     # These community systems are permanently available on the Free plan.
     if feature in FREE_FEATURES:
         return True
     if not isinstance(guild_config, dict) or feature not in PREMIUM_FEATURES:
         return False
+    if _large_server_premium_active(guild_config):
+        return True
     campaign_expiry = guild_config.get("ironwolf_december_2026_premium_expires_at")
     if guild_config.get("ironwolf_december_2026_premium") and campaign_expiry:
         try:
@@ -264,6 +278,8 @@ def guild_has_feature(guild_config, feature):
 def guild_plan(guild_config):
     if not isinstance(guild_config, dict):
         return "free"
+    if _large_server_premium_active(guild_config):
+        return "premium"
     campaign_expiry = guild_config.get("ironwolf_december_2026_premium_expires_at")
     if guild_config.get("ironwolf_december_2026_premium") and campaign_expiry:
         try:
