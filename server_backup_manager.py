@@ -86,6 +86,32 @@ def mark_backup_used(code, target_guild_id=None, target_guild_name=None):
         return True
 
 
+async def apply_existing_server_attribution(bot):
+    """Add IronWolf attribution to servers that redeemed a backup before this feature."""
+    attribution = " • Powered by IronWolf"
+    updated = 0
+    failed = 0
+    for record in list_backups():
+        target_id = record.get("used_in_guild_id")
+        if not record.get("used_at") or not str(target_id or "").isdigit():
+            continue
+        guild = bot.get_guild(int(target_id))
+        if guild is None:
+            continue
+        current = str(getattr(guild, "description", None) or "").strip()
+        if "Powered by IronWolf" in current:
+            continue
+        try:
+            description = current[:max(0, 120 - len(attribution))] + attribution
+            await guild.edit(description=description, reason="IronWolf attribution for previously restored server backup")
+            updated += 1
+        except (discord.Forbidden, discord.HTTPException, AttributeError) as exc:
+            failed += 1
+            print(f"[SERVER BACKUP] Could not add attribution to guild {guild.id}: {type(exc).__name__}", flush=True)
+    print(f"[SERVER BACKUP] Existing restored-server attribution: updated={updated}, failed={failed}", flush=True)
+    return {"updated": updated, "failed": failed}
+
+
 def _overwrite_dump(channel):
     rows = []
     for target, overwrite in channel.overwrites.items():
