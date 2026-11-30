@@ -287,19 +287,26 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
     suspect_ids = {str(uid) for uid, _score, _actions in suspects}
     role_map, channel_map = {str(snap.get("source_guild_id")): str(guild.default_role.id)}, {}
 
-    # Full replacement: remove current channels and ordinary roles before rebuilding.
+    # Full replacement: remove existing channels and all deletable, non-managed roles.
+    deleted_channels = 0
+    failed_channel_deletes = 0
+    deleted_roles = 0
+    failed_role_deletes = 0
     for existing_channel in list(guild.channels):
         try:
             await existing_channel.delete(reason=f"IronWolf full server replacement {code}")
+            deleted_channels += 1
         except (discord.Forbidden, discord.HTTPException):
-            pass
+            failed_channel_deletes += 1
     for existing_role in sorted(guild.roles, key=lambda x: x.position, reverse=True):
+        # @everyone and integration/bot-managed roles cannot be deleted through Discord.
         if existing_role.is_default() or existing_role.managed:
             continue
         try:
             await existing_role.delete(reason=f"IronWolf full server replacement {code}")
+            deleted_roles += 1
         except (discord.Forbidden, discord.HTTPException):
-            pass
+            failed_role_deletes += 1
 
     settings = snap.get("settings", {})
     try:
@@ -383,15 +390,32 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
         except (discord.Forbidden, discord.HTTPException, TypeError, ValueError):
             continue
 
-    # Reapply saved role ordering after all roles have been recreated.
-    for row in sorted(snap.get("roles", []), key=lambda x: x.get("position", 0)):
+    # Restore the complete saved hierarchy in one position update. This avoids
+    # individual edits shifting neighbouring roles into the wrong order.
+    restored_role_positions = {}
+    ordered_role_rows = sorted(
+        (row for row in snap.get("roles", []) if not row.get("default") and not row.get("managed")),
+        key=lambda x: int(x.get("position", 0)),
+    )
+    for row in ordered_role_rows:
         new_id = role_map.get(str(row.get("id")))
         role = guild.get_role(int(new_id)) if new_id else None
         if role and not role.is_default() and not role.managed:
-            try:
-                await role.edit(position=min(max(1, int(row.get("position", 1))), max(1, guild.me.top_role.position - 1)), reason=f"IronWolf backup {code} role order")
-            except (discord.Forbidden, discord.HTTPException, ValueError):
-                pass
+            restored_role_positions[role] = len(restored_role_positions) + 1
+    if restored_role_positions:
+        try:
+            top_limit = max(1, guild.me.top_role.position - 1)
+            # Keep every restored role below IronWolf's own highest role.
+            normalized_positions = {
+                role: min(position, top_limit)
+                for role, position in restored_role_positions.items()
+            }
+            await guild.edit_role_positions(
+                positions=normalized_positions,
+                reason=f"IronWolf backup {code}: restore role hierarchy",
+            )
+        except (AttributeError, discord.Forbidden, discord.HTTPException, ValueError):
+            pass
 
     # Recreate custom emojis and stickers where the bot has permission and capacity.
     assets = snap.get("assets", {})
@@ -524,6 +548,14 @@ async def restore_backup(bot, guild, code, global_config, save_config, invoking_
         embed = discord.Embed(title="🛡️ IronWolf · Server Backup Restored", description="The server structure and saved settings have been restored from the selected backup.", color=discord.Color.orange(), timestamp=datetime.now(timezone.utc))
         embed.add_field(name="Backup Code", value=f"`{code}`", inline=True)
         embed.add_field(name="Source Server ID", value=str(snap.get("source_guild_id")), inline=True)
+        embed.add_field(name="Existing Channels Deleted", value=str(deleted_channels), inline=True)
+        embed.add_field(name="Existing Roles Deleted", value=str(deleted_roles), inline=True)
+        if failed_channel_deletes or failed_role_deletes:
+            embed.add_field(
+                name="⚠️ Items That Could Not Be Deleted",
+                value=f"Channels: {failed_channel_deletes} • Roles: {failed_role_deletes}",
+                inline=False,
+            )
         embed.add_field(name="Members with Roles Restored", value=str(restored_members), inline=True)
         embed.add_field(name="Member Rejoin DMs Sent", value=str(dm_sent), inline=True)
         embed.add_field(name="Bot Messages Reposted", value=str(reposted), inline=True)
