@@ -4357,7 +4357,7 @@ async def clan_activity(interaction: discord.Interaction, mitglied: discord.Memb
     )
     embed.set_thumbnail(url=target.display_avatar.url)
     embed.add_field(name="💬 Messages", value=f"{int(stats.get('messages', 0)):,}".replace(",", "."), inline=True)
-    embed.add_field(name="🔊 Voice-Zeit", value=format_duration(voice_seconds), inline=True)
+    embed.add_field(name="🔊 Voice Time", value=format_duration(voice_seconds), inline=True)
     embed.add_field(name="🕒 Last Activity", value=_activity_age_text(last_activity), inline=False)
     if last_activity:
         embed.add_field(name="📅 Datum", value=discord.utils.format_dt(last_activity, style="F"), inline=False)
@@ -4497,18 +4497,18 @@ async def personal_stats(ctx, mitglied: discord.Member = None):
         voice_seconds += max(0, int((datetime.now(timezone.utc) - started_at).total_seconds()))
     last_activity = _member_last_activity(target)
     embed = create_embed(
-        title=f"📊 Statistiken · {target.display_name}",
+        title=f"📊 Statistics · {target.display_name}",
         color=discord.Color.blurple(),
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_thumbnail(url=target.display_avatar.url)
-    embed.add_field(name="💬 Nachrichten", value=f"{int(stats.get('messages', 0)):,}".replace(",", "."), inline=True)
-    embed.add_field(name="🔊 Voice-Zeit", value=format_duration(voice_seconds), inline=True)
-    embed.add_field(name="🕒 Letzte Aktivität", value=_activity_age_text(last_activity), inline=False)
+    embed.add_field(name="💬 Messages", value=f"{int(stats.get('messages', 0)):,}".replace(",", "."), inline=True)
+    embed.add_field(name="🔊 Voice Time", value=format_duration(voice_seconds), inline=True)
+    embed.add_field(name="🕒 Last Activity", value=_activity_age_text(last_activity), inline=False)
     if target.joined_at:
-        embed.add_field(name="📅 Beigetreten", value=discord.utils.format_dt(target.joined_at, style="D"), inline=True)
-    embed.add_field(name="👥 Servermitglieder", value=str(ctx.guild.member_count or len(ctx.guild.members)), inline=True)
-    set_ironwolf_footer(embed, ctx.guild, "Aktivitätswerte werden ab aktivierter Erfassung gesammelt.")
+        embed.add_field(name="📅 Joined", value=discord.utils.format_dt(target.joined_at, style="D"), inline=True)
+    embed.add_field(name="👥 Server Members", value=str(ctx.guild.member_count or len(ctx.guild.members)), inline=True)
+    set_ironwolf_footer(embed, ctx.guild, "Activity data is collected from the time tracking is enabled.")
     await ctx.reply(embed=embed, mention_author=False)
 
 # ----------------------------- PREFIX COMMANDS -----------------------------
@@ -13649,14 +13649,14 @@ async def wolfcheck_command(interaction: discord.Interaction):
         ("Rollen verwalten", bool(me and me.guild_permissions.manage_roles)),
         ("Mitglieder moderieren", bool(me and me.guild_permissions.moderate_members)),
     ]
-    lines.extend(f'{"✅" if enabled else "⚠️"} **Recht · {label}:** {"OK" if enabled else "prüfen"}'
+    lines.extend(f'{"✅" if enabled else "⚠️"} **Recht · {label}:** {"OK" if enabled else "check"}'
                  for label, enabled in permissions)
     embed = create_embed(
         title="🐺 IronWolf · WolfPulse",
         description="\n".join(lines),
         color=discord.Color.green() if ready == len(checks) and all(v for _, v in permissions) else discord.Color.orange(),
     )
-    embed.add_field(name="Channel configuration", value=f"{ready}/{len(checks)} geprüft", inline=True)
+    embed.add_field(name="Channel configuration", value=f"{ready}/{len(checks)} checked", inline=True)
     embed.add_field(name="Server", value=discord.utils.escape_markdown(guild.name[:100]), inline=True)
     embed.set_footer(text="WolfPulse · Diagnostics without changing your configuration")
     await interaction.response.send_message(embed=embed, ephemeral=True)
