@@ -317,14 +317,15 @@ def _page(site, page_num=1, language=None):
     description = html.escape(localized.get("description") or site.get("description") or "")
     pages = site.get("pages") if isinstance(site.get("pages"), list) else []
     pages = pages[:5]
-    if pages:
-        page_num = max(1, min(int(page_num or 1), len(pages)))
-        current_page = pages[page_num - 1]
-        page_title = html.escape(str(current_page.get("title", "Seite")))
+    render_pages = localized.get("pages") if isinstance(localized.get("pages"), list) and localized.get("pages") else pages
+    if render_pages:
+        page_num = max(1, min(int(page_num or 1), len(render_pages)))
+        current_page = render_pages[page_num - 1]
+        page_title = html.escape(str(current_page.get("title", "Page")))
         page_content = html.escape(str(current_page.get("content", ""))).replace("\n", "<br>")
     else:
-        page_title = "Über uns"
-        page_content = html.escape(str(site.get("about") or "")).replace("\n", "<br>")
+        page_title = "About"
+        page_content = html.escape(str(localized.get("about") or site.get("about") or "")).replace("\n", "<br>")
     page_nav = "".join(
         '<a class="nav-link' + (' active' if i == page_num else '') +
         '" href="/sites/' + html.escape(site.get("slug", ""), quote=True) +
@@ -363,7 +364,7 @@ def _page(site, page_num=1, language=None):
             for code, label in (("de", "DE"), ("en", "EN")) if available.get(code)
         ) + '</div>'
     return f"""<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{active_language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title><meta name="description" content="{description[:300]}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
 <style>
@@ -399,6 +400,10 @@ figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:tr
 .link-card:hover{{border-color:var(--accent);transform:translateY(-2px)}}.link-card b{{color:var(--accent)}}
 .site-footer{{background:#151b2b;color:#dce1ed;padding:42px 24px;text-align:center}}
 .site-footer p{{margin:0 0 13px;color:#aab2c3;font-size:13px}}.site-footer strong{{color:white}}
+.hero{{position:relative}}.content-section{{border:1px solid color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:0 18px 48px #0002}}
+h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transparent)}}
+.site-header{{box-shadow:0 8px 30px #0002}}.site-nav{{gap:5px}}
+@media(max-width:760px){{.site-logo{{width:64px;height:64px}}.brand-mark{{width:58px;height:58px}}.header-inner{{gap:12px}}}}
 .site-footer .discord-button{{background:var(--accent);color:white;box-shadow:none;padding:7px 11px;font-size:11px}}
 @media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:260px}}.content-section{{padding:27px 23px}}}}
 </style></head><body>
@@ -525,7 +530,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
                     "hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":"modern","layout":"wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"translations":patch.get("translations") or {}
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"translations":patch.get("translations") or {},"translations":patch.get("translations") or {}
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
