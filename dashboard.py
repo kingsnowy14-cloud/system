@@ -6701,6 +6701,14 @@ def guild_page(guild_id):
                         abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
                     secure_cfg["blocked_domains"] = domains
                     save_security_guild_state(guild.id, secure_cfg)
+                    whitelist_modules = ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod", "wolfshield", "honeypot")
+                    for module in whitelist_modules:
+                        for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
+                            field = f"protection_whitelist:{module}:{kind}s"
+                            selected = request.form.getlist(field)
+                            if any(value not in allowed_ids for value in selected):
+                                abort(400, f"Ungültige Whitelist-Auswahl für {module}.")
+                            cfg[f"protection_{module}_whitelist_{kind}_ids"] = sorted({int(value) for value in selected if value.isdigit()})
                 if settings_section == "voice":
                     voice_ids = {str(item.id) for item in guild.voice_channels}
                     raw = request.form.get("tempvoice_trigger", "").strip()
@@ -6890,7 +6898,21 @@ def guild_page(guild_id):
             settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
             settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
             blocked_domains = secure_cfg.get("blocked_domains", [])
-            settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
+            settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\\n".join(blocked_domains)) + '</textarea></section>'
+            whitelist_cards = [
+                ("anti_spam", "Anti-Spam"), ("anti_flood", "Anti-Flood"), ("anti_scam", "Anti-Scam"),
+                ("anti_invite", "Anti-Invite"), ("anti_link", "Anti-Link / Webhook"), ("ping", "Ping Protection"),
+                ("anti_alt", "Anti-Alt"), ("anti_raid", "Anti-Raid"), ("anti_nuke", "Anti-Nuke"),
+                ("automod", "AutoMod"), ("wolfshield", "WolfShield"), ("honeypot", "Honeypot"),
+            ]
+            settings_html += '<section class="protection-group"><h3>🧾 Separate Whitelists</h3><p class="muted">Jedes Schutzsystem hat eine eigene Whitelist. Rollen oder Kanäle hier gelten nur für das jeweilige System und sind nicht an andere Regeln gebunden.</p><div class="protection-grid">'
+            for slug, label in whitelist_cards:
+                selected_roles = {str(value) for value in cfg.get(f"protection_{slug}_whitelist_role_ids", []) if str(value).isdigit()}
+                selected_channels = {str(value) for value in cfg.get(f"protection_{slug}_whitelist_channel_ids", []) if str(value).isdigit()}
+                role_options = ''.join('<option value="' + str(role_id) + '"' + (' selected' if str(role_id) in selected_roles else '') + '>' + html.escape(role_name) + '</option>' for role_id, role_name in roles)
+                channel_options = ''.join('<option value="' + str(channel_id) + '"' + (' selected' if str(channel_id) in selected_channels else '') + '>' + html.escape(channel_name) + '</option>' for channel_id, channel_name in channels)
+                settings_html += '<article class="protection-card"><h4>' + label + ' · Whitelist</h4><label for="wl-' + slug + '-roles">Ausgenommene Rollen</label><select id="wl-' + slug + '-roles" name="protection_whitelist:' + slug + ':roles" multiple size="4">' + role_options + '</select><small>Mit Strg/Cmd mehrere Rollen auswählen.</small><label for="wl-' + slug + '-channels">Ausgenommene Kanäle</label><select id="wl-' + slug + '-channels" name="protection_whitelist:' + slug + ':channels" multiple size="4">' + channel_options + '</select><small>Mit Strg/Cmd mehrere Kanäle auswählen.</small></article>'
+            settings_html += '</div></section>'
         if request.args.get("saved") == "1":
             settings_html += '<div class="notice">✅ Changes saved successfully.</div>'
         settings_html += '<div style="display:flex;justify-content:flex-end;margin-top:18px"><button type="submit">💾 Save changes</button></div>'
