@@ -1868,8 +1868,7 @@ def _module_navigation():
         ("games", "🎮 IronWolf Games", "/games"),
 
         ("__ai_category__", "📊 STATISTICS & SYSTEM", ""),
-        ("server-statistics", "📊 Server Statistics", "/server-statistics"),
-        ("stats", "📈 Live Statistics", "/stats"),
+        ("statts", "📊 Statts · Statistics", "/statts"),
         ("audit-log", "📜 Audit Log", "/audit-log"),
         ("health", "🩺 System Status", "/health"),
         ("module-manager", "🧩 Module Manager", "?section=modules"),
@@ -2267,6 +2266,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
 })
 
 # Additional local translations for older dashboard pages and server responses.
+DASHBOARD_TRANSLATIONS["en"].update({
     "Standard-Cursor": "Standard Cursor",
     "Status direkt aus dem laufenden Bot-Prozess": "Status from the live bot process",
     "Live system telemetry · Status direkt aus dem laufenden Bot-Prozess": "Live system telemetry · Status from the live bot process",
@@ -10237,6 +10237,63 @@ def guild_config_backup(guild_id):
         '<a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serververwaltung</a></p></section>'
     )
     return _render(guild.name + " · Konfigurations-Backup", body)
+
+
+
+@app.route("/guild/<guild_id>/statts")
+def guild_statts(guild_id):
+    """Unified statistics module: live server metrics and activity analytics."""
+    guild, response = _authorized_guild(guild_id)
+    if response:
+        return response
+    dashboard_data = getattr(_bot, "dashboard_data", {})
+    stats_root = dashboard_data.get("stats", {}).get(str(guild.id), {}) if isinstance(dashboard_data, dict) else {}
+    message_total = sum(max(0, int(item.get("messages", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+    voice_seconds = sum(max(0, int(item.get("voice_seconds", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+    active_users = sum(1 for item in stats_root.values() if isinstance(item, dict) and item.get("last_activity_at"))
+    commands = _command_records(guild.id)
+    modules = _module_records(guild.id)
+    cfg = _guild_config(guild.id)
+    premium_analytics = guild_has_feature(cfg, "wolfanalytics")
+    analytics_stats = wolfanalytics_get_stats(guild.id, "30day") if premium_analytics else {"joins": 0, "leaves": 0, "messages": 0}
+    cards = [
+        ("👥 Members", guild.member_count or len(guild.members)),
+        ("💬 Tracked messages", message_total),
+        ("🎙️ Voice time", str(voice_seconds // 3600) + " hrs"),
+        ("🟢 Active members", active_users),
+        ("⌘ Enabled commands", sum(1 for item in commands if item.get("enabled"))),
+        ("🧩 Detected modules", len(modules)),
+    ]
+    metric_html = "".join(
+        '<div class="card"><small class="muted">' + html.escape(str(label)) + '</small><h2>' + html.escape(str(value)) + '</h2></div>'
+        for label, value in cards
+    )
+    analytics_html = (
+        '<section class="card"><h2>📈 Activity analysis · last 30 days</h2>'
+        '<div class="grid"><div class="card"><strong>👋 Joins</strong><h2>' + format(analytics_stats["joins"], ",") + '</h2></div>'
+        '<div class="card"><strong>🚪 Leaves</strong><h2>' + format(analytics_stats["leaves"], ",") + '</h2></div>'
+        '<div class="card"><strong>💬 Messages</strong><h2>' + format(analytics_stats["messages"], ",") + '</h2></div></div>'
+        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/wolfanalytics">Open charts & periods →</a></p></section>'
+        if premium_analytics else
+        '<section class="card"><h2>📈 Advanced activity analytics</h2><p>Joins, leaves, message history and charts are available with WolfAnalytics Premium.</p>'
+        '<a class="button secondary" href="/guild/' + str(guild.id) + '/premium">✨ Manage Premium</a></section>'
+    )
+    body = (
+        '<section class="card"><span class="pill">STATTS · STATISTICS MODULE</span><h1>📊 Statts</h1>'
+        '<p class="muted">All server statistics in one place: live values, member activity, commands, modules and advanced activity reports.</p>'
+        '<div class="grid">' + metric_html + '</div>'
+        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/stats">Open live statistics details →</a> '
+        '<a class="button secondary" href="/guild/' + str(guild.id) + '/server-statistics">Configure statistics voice channels →</a></p></section>'
+        + analytics_html
+        + '<section class="card"><h2>⚙️ Statts features</h2><ul>'
+        '<li>Live server metrics: members, channels and roles</li>'
+        '<li>Stored message and voice activity</li>'
+        '<li>Active members, enabled commands and detected modules</li>'
+        '<li>Automatic statistics voice channels for members, bots, boosters, roles, text and voice channels</li>'
+        '<li>With Premium: joins, leaves, message timelines, column, bar and line charts, plus Discord reports</li>'
+        '</ul><p class="muted">Live values use the Discord cache. Activity tracking starts only after the respective feature is enabled.</p></section>'
+    )
+    return _page(guild.name + " · Statts", body)
 
 
 @app.route("/guild/<guild_id>/server-statistics", methods=["GET", "POST"])
