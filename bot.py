@@ -6410,7 +6410,7 @@ async def social_alert_status(interaction: discord.Interaction):
             last_error = str(alert.get("last_error") or "Keiner")[:160]
             embed.add_field(
                 name=f"{str(alert.get('platform', key)).capitalize()} · {str(alert.get('source', 'Quelle'))[:80]} · {state}",
-                value=f"**Kanal:** {channel.mention if channel else 'Nicht gefunden'}\n**Ping:** {role.mention if role else 'Aus'}\n**Letzter Check:** {last_check}\n**Fehler:** {last_error}",
+                value=f"**Channel:** {channel.mention if channel else 'Nicht gefunden'}\n**Ping:** {role.mention if role else 'Aus'}\n**Letzter Check:** {last_check}\n**Fehler:** {last_error}",
                 inline=False,
             )
         if len(alerts) > 25:
@@ -6729,7 +6729,7 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     _, action = await _apply_protection_action(
         member, selected_action, f"IronWolf Anti-Spam: {reason}", selected_minutes
     )
-    action = "Nachricht gelöscht. " + action
+    action = "Message deleted. " + action
 
     await security_log(
         message.guild,
@@ -6932,20 +6932,20 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
                                 delete_message_seconds=0,
                             )
                             banned = True
-                            punishment_note = "**3/3 Verwarnungen erreicht – Mitglied wurde gebannt.**"
+                            punishment_note = "**3/3 Verwarnungen erreicht – member was banned.**"
                         except (discord.Forbidden, discord.HTTPException) as exc:
                             punishment_note = (
-                                "**3/3 Verwarnungen erreicht – Ban fehlgeschlagen.** "
-                                "Bitte Bot-Berechtigung und Rollenposition prüfen "
+                                "**3/3 Verwarnungen erreicht – ban failed.** "
+                                "Check the bot permissions and role hierarchy "
                                 f"({type(exc).__name__})."
                             )
                     else:
-                        punishment_note = f"**Verwarnung: {warning_count}/3** – bei der dritten Verwarnung erfolgt ein Ban."
+                        punishment_note = f"**Warning: {warning_count}/3** – a ban is applied on the third warning."
 
     user_log_line = (
         f"**User:** {author.mention} · {discord.utils.escape_markdown(author_label)}\n"
         if isinstance(author, discord.Member)
-        else f"**Absender:** {discord.utils.escape_markdown(author_label)}\n"
+        else f"**Sender:** {discord.utils.escape_markdown(author_label)}\n"
     )
     await security_log(
         message.guild,
@@ -6955,9 +6955,9 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
         + inviter_details
         + f"**Kanal:** {message.channel.mention}\n"
         + invite_log_line
-        + f"**Erkennung:** {', '.join(findings)}\n"
-        + f"**Nachricht gelöscht:** {'Ja' if deleted else 'Nein – Bot-Rechte prüfen'}\n"
-        + f"**Sanktion:** {punishment_note}",
+        + f"**Detection:** {', '.join(findings)}\n"
+        + f"**Message deleted:** {'Ja' if deleted else 'Nein – Bot-Rechte prüfen'}\n"
+        + f"**Action:** {punishment_note}",
         discord.Color.red(),
     )
     if isinstance(author, discord.Member):
@@ -7019,9 +7019,19 @@ async def security_log(guild: discord.Guild, title: str, description: str, color
             system = "anti_flood"
         elif "nachrichtenschutz" in title_key:
             system = "anti_spam"
-        elif "neues discord-konto" in title_key:
+        elif "neues discord-konto" in title_key or "new discord account" in title_key:
             system = "anti_alt"
     if system:
+        translated_titles = {
+            "anti_spam": "🛡️ Anti-Spam Protection Triggered",
+            "anti_flood": "🛡️ Anti-Flood Protection Triggered",
+            "anti_link": "🚨 Link Protection Triggered",
+            "anti_nuke": "🛡️ Anti-Nuke Security Event",
+            "anti_raid": "🚨 Anti-Raid Security Event",
+            "ping": "🛡️ Ping Protection Triggered",
+            "anti_alt": "🔎 New Account Security Alert",
+        }
+        title = translated_titles.get(system, title)
         if not cfg.get("protection_logs_enabled", False):
             return
         channel_map = cfg.get("protection_log_channels", {})
