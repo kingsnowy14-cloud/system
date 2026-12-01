@@ -63,14 +63,7 @@ class LocalizedContext(commands.Context):
     pass
 
 
-class GuildGateBot(commands.Bot):
-    """Dispatch guild events consistently on every server where IronWolf is installed."""
-
-    def dispatch(self, event, *args, **kwargs):
-        super().dispatch(event, *args, **kwargs)
-
-
-bot = GuildGateBot(command_prefix=("!", "."), intents=intents, case_insensitive=True, context_class=LocalizedContext)
+bot = commands.Bot(command_prefix=("!", "."), intents=intents, case_insensitive=True, context_class=LocalizedContext)
 
 _large_server_premium_task = None
 _SYSTEM_MODULES_FILE = data_path("system_modules.json")
