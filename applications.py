@@ -316,7 +316,7 @@ class Applications(commands.Cog):
         message = await channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
         panel["message_id"] = message.id
         save_config()
-        return "Panel veröffentlicht"
+        return "Panel published"
 
     async def cog_load(self):
         for guild_id, settings in CONFIG.get("guilds", {}).items():
@@ -336,13 +336,13 @@ class Applications(commands.Cog):
     @app_commands.describe(kanal="Channel for the application panel", review_kanal="Channel for incoming applications", log_kanal="Channel for decision logs", review_rolle="Optional role for application reviewers", button_name="Custom name for the application button (max. 80 characters)")
     async def application_panel(self, interaction: discord.Interaction, kanal: discord.TextChannel, review_kanal: discord.TextChannel, log_kanal: discord.TextChannel, review_rolle: discord.Role = None, button_name: str = None):
         if not interaction.guild:
-            await interaction.response.send_message("Nur auf einem Server verfügbar.", ephemeral=True)
+            await interaction.response.send_message("This command is only available in a server.", ephemeral=True)
             return
         gid = interaction.guild.id
         guild_settings(gid).update({"panel_channel_id": kanal.id, "review_channel_id": review_kanal.id, "log_channel_id": log_kanal.id, "review_role_id": review_rolle.id if review_rolle else None, "button_label": (str(button_name).strip()[:80] if button_name and str(button_name).strip() else None)})
         save_config()
         english = gid == 1561027077984227371
-        embed = discord.Embed(title="🐺 IronWolf – Applications" if english else "🐺 IronWolf – Applicationen", description=("Would you like to join our team?\n\nClick **Apply Now** and complete the form. Your answers will be sent confidentially to the team. You can only have one pending application at a time." if english else "Du möchtest Teil unseres Teams werden?\n\nKlicke auf **Apply now** und fülle das Formular vollständig aus. Deine Angaben werden vertraulich an das zuständige Team übermittelt. Du kannst immer nur eine offene Bewerbung gleichzeitig haben."), color=discord.Color.dark_blue())
+        embed = discord.Embed(title="🐺 IronWolf – Applications" if english else "🐺 IronWolf – Applications", description=("Would you like to join our team?\n\nClick **Apply Now** and complete the form. Your answers will be sent confidentially to the team. You can only have one pending application at a time." if english else "Would you like to join our team?\n\nClick **Apply Now** and complete the form. Your answers will be sent confidentially to the team. You can only have one pending application at a time."), color=discord.Color.dark_blue())
         embed.set_footer(text="IronWolf RP • Applications" if english else "IronWolf RP • Applications")
         self.bot.add_view(ApplicationPanelView(self, gid))
         await kanal.send(embed=embed, view=ApplicationPanelView(self, gid))
