@@ -222,7 +222,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
             missing.append("den Namen der Website")
         if not existing and not site.get("description"):
             missing.append("die Serverbeschreibung")
-        if not site.get("pages"):
+        if not site.get("pages") and not (existing or {}).get("pages"):
             missing.append("mindestens eine Seite mit Inhalt")
         if not _discord_invite(site.get("discord_invite")) and not _discord_invite((existing or {}).get("discord_invite")):
             missing.append("den Discord-Einladungslink")
