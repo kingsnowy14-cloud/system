@@ -8418,13 +8418,8 @@ async def on_message(message: discord.Message):
         # Always-on @everyone/@here protection; this never changes role permissions.
         if message.mention_everyone:
             member = message.author
-            channel_permissions = message.channel.permissions_for(member)
             role_has_mention_permission = any(role.permissions.mention_everyone for role in member.roles)
-            may_mention_everyone = (
-                role_has_mention_permission
-                or member.guild_permissions.mention_everyone
-                or channel_permissions.mention_everyone
-            )
+            may_mention_everyone = role_has_mention_permission or member.guild_permissions.mention_everyone
             if not may_mention_everyone:
                 try:
                     await message.delete()
@@ -8468,7 +8463,7 @@ async def on_message(message: discord.Message):
                             await log_channel.send(
                                 content=f"<@{guild.owner_id}>",
                                 embed=embed,
-                                allowed_mentions=discord.AllowedMentions(users=[guild.owner]),
+                                allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
                             )
                         except (discord.Forbidden, discord.HTTPException) as exc:
                             print(f"[MENTION PROTECTION] Staff log failed: {type(exc).__name__}: {exc}", flush=True)
