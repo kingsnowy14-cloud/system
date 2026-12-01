@@ -6995,7 +6995,7 @@ def guild_page(guild_id):
                     'select.addEventListener("change",update);update();});'
                     '</script>'
                 )
-                if not protection_module or protection_module in {"anti_alt", "anti_scam", "anti_link"}:
+                if not protection_module or protection_module == "anti_alt":
                     from security_suite import guild_state as security_guild_state
                     secure_cfg = security_guild_state(guild.id)
                     settings_html += '<section class="protection-group"><h3>⚙️ Advanced security settings</h3><p class="muted">Additional checks, verification roles, logging, and custom blocked domains.</p>'
