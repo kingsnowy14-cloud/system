@@ -2234,6 +2234,51 @@ DASHBOARD_TRANSLATIONS["en"].update({
 
 # Additional local translations for older dashboard pages and server responses.
     "Standard-Cursor": "Standard Cursor",
+    "VERWALTUNG & SICHERUNG": "MANAGEMENT & BACKUPS",
+    "Konfigurations-Backup": "Configuration Backup",
+    "Backup wiederherstellen": "Restore Backup",
+    "Backup herunterladen": "Download Backup",
+    "JSON-Sicherungsdatei": "JSON backup file",
+    "Achtung: Die aktuelle Serverkonfiguration wird ersetzt. Das globale Konfigurations- und Audit-Log anderer Server bleibt erhalten.": "Warning: The current server configuration will be replaced. Global configuration and audit logs for other servers will remain unchanged.",
+    "Sicherung wiederherstellen": "Restore Backup",
+    "Audit-Log öffnen": "Open Audit Log",
+    "Zur Serververwaltung": "Back to Server Management",
+    "Dashboard-Audit-Log": "Dashboard Audit Log",
+    "Die letzten 200 gespeicherten Dashboard-Änderungen.": "The last 200 saved dashboard changes.",
+    "Noch keine protokollierten Änderungen. Änderungen ab diesem Update werden gespeichert.": "No changes have been logged yet. Changes will be recorded from this update onward.",
+    "SYSTEMDIAGNOSE": "SYSTEM DIAGNOSTICS",
+    "Systemzustand": "System Status",
+    "Prüft den aktuellen Bot-Prozess und die wichtigsten Berechtigungen auf diesem Server. Die Diagnose führt keine Änderungen durch.": "Checks the current bot process and the key permissions on this server. Diagnostics do not make any changes.",
+    "Discord-Latenz": "Discord Latency",
+    "Server des Bots": "Bot Servers",
+    "Befehle erkannt": "Commands Detected",
+    "Module erkannt": "Modules Detected",
+    "Verbindungs- und Berechtigungschecks": "Connection and Permission Checks",
+    "Hinweis: Discord-Berechtigungen können durch Kanal-Overrides eingeschränkt sein. Diese Übersicht ersetzt keinen Test in jedem einzelnen Kanal.": "Note: Discord permissions may be restricted by channel overrides. This overview does not replace testing each individual channel.",
+    "Diagnose aktualisieren": "Refresh Diagnostics",
+    "Statistiken": "Statistics",
+    "Bot-Verbindung": "Bot Connection",
+    "Der Bot ist bereit und mit Discord verbunden.": "The bot is ready and connected to Discord.",
+    "Der Bot ist noch nicht bereit oder offline.": "The bot is not ready yet or is offline.",
+    "Kanäle verwalten": "Manage Channels",
+    "Für automatische Kanal-Setups erforderlich.": "Required for automatic channel setup.",
+    "Rollen verwalten": "Manage Roles",
+    "Für Rollen-Erstellung und Rollen-Zuweisung erforderlich.": "Required to create and assign roles.",
+    "Nachrichten senden": "Send Messages",
+    "Für Meldungen und Panel-Nachrichten erforderlich.": "Required for notifications and panel messages.",
+    "Nachrichten einbetten": "Embed Links",
+    "Für formatierte Panels und Ausweis-Einbettungen hilfreich.": "Useful for formatted panels and ID card embeds.",
+    "Mitglieder anzeigen": "View Members",
+    "Audit-Log-Rechte sind separat; dieser Check zeigt nur zusätzliche Verwaltungsrechte an.": "Audit Log permissions are separate; this check displays only additional management permissions.",
+    "PRÜFEN": "CHECK",
+    "Änderung": "Change",
+    "Protokollierung aktiviert": "Logging enabled",
+    "Protokollierung deaktiviert": "Logging disabled",
+    "Backup-Funktionen sind ausschließlich für IronWolf-Web-Admins freigeschaltet.": "Backup features are available only to IronWolf website administrators.",
+    "Es sind nur JSON-Sicherungsdateien erlaubt.": "Only JSON backup files are allowed.",
+    "Die Sicherungsdatei darf höchstens 2 MB groß sein.": "The backup file cannot exceed 2 MB.",
+    "Die Datei enthält kein gültiges UTF-8-JSON.": "The file does not contain valid UTF-8 JSON.",
+    "Die Sicherung muss ein JSON-Objekt für einen einzelnen Server enthalten.": "The backup must contain a JSON object for a single server.",
     "Cursor-Größe": "Cursor size",
     "Roblox hat keinen gültigen Autorisierungscode zurückgegeben.": "Roblox did not return a valid authorization code.",
     "Der festgelegte Modul-Ankündigungskanal ist nicht verfügbar.": "The configured module announcement channel is unavailable.",
@@ -2329,7 +2374,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Bitte wähle einen gültigen Log-Kanal.": "Please select a valid log channel.",
     "Du kannst höchstens 50 überwachte Kanäle auswählen.": "You can select a maximum of 50 monitored channels.",
     "Zum Wiederherstellen brauchst du Administrator- oder Server-verwalten-Rechte.": "You need Administrator or Manage Server permissions to restore a backup.",
-    "Gib WIEDERHERSTELLEN ein, um den Import ausdrücklich zu bestätigen.": "Type RESTORE to explicitly confirm the import.",
+    "Type RESTORE to explicitly confirm the import.": "Type RESTORE to explicitly confirm the import.",
     "Bitte wähle eine zuvor exportierte JSON-Sicherungsdatei.": "Please select a previously exported JSON backup file.",
     "Die Sicherungsdatei enthält keine wiederherstellbaren Einstellungen.": "The backup file contains no restorable settings.",
     "Sicherheits-Backup fehlgeschlagen. Die bestehende Konfiguration wurde nicht verändert.": "Security backup failed. The existing configuration was not changed.",
@@ -9114,7 +9159,7 @@ def guild_config_backup(guild_id):
         actor = guild.get_member(int(session.get("user_id", "0")))
         if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
             abort(403, "Zum Wiederherstellen brauchst du Administrator- oder Server-verwalten-Rechte.")
-        if request.form.get("confirm_restore", "").strip() != "WIEDERHERSTELLEN":
+        if request.form.get("confirm_restore", "").strip().upper() not in {"RESTORE", "WIEDERHERSTELLEN"}:
             abort(400, "Gib WIEDERHERSTELLEN ein, um den Import ausdrücklich zu bestätigen.")
         uploaded = request.files.get("backup_file")
         if uploaded is None or not uploaded.filename:
@@ -9170,7 +9215,7 @@ def guild_config_backup(guild_id):
         '<p><a class="button" href="/guild/' + str(guild.id) + '/backup?download=1">⬇️ Backup herunterladen</a></p>'
         '<h2>Backup wiederherstellen</h2><form method="post" enctype="multipart/form-data">' + _csrf_field()
         + '<label for="backup_file">JSON-Sicherungsdatei</label><input id="backup_file" name="backup_file" type="file" accept=".json,application/json" required>'
-        + '<label for="confirm_restore">Bestätigung (WIEDERHERSTELLEN)</label><input id="confirm_restore" name="confirm_restore" required maxlength="30" autocomplete="off">'
+        + '<label for="confirm_restore">Confirmation (RESTORE)</label><input id="confirm_restore" name="confirm_restore" required maxlength="30" autocomplete="off">'
         + '<p class="notice">Achtung: Die aktuelle Serverkonfiguration wird ersetzt. Das globale Konfigurations- und Audit-Log anderer Server bleibt erhalten.</p>'
         + '<button type="submit" class="danger">Sicherung wiederherstellen</button></form>'
         '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/audit-log">Audit-Log öffnen →</a> '
