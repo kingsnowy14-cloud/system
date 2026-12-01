@@ -400,76 +400,9 @@ class EconomyCog(commands.Cog):
             ephemeral=True,
         )
 
-    @commands.command(name="work")
-    @commands.guild_only()
-    async def work(self, ctx: commands.Context):
-        guild_id, user_id = ctx.guild.id, ctx.author.id
-        s = self.store.settings(guild_id)
-        remaining = await self.store.cooldown_remaining(guild_id, user_id, "work")
-        if remaining:
-            return await ctx.reply(f"⏳ Du kannst erst in **{duration(remaining)}** wieder arbeiten.", mention_author=False)
-        await self.store.set_cooldown(guild_id, user_id, "work", int(s["work_cooldown"]))
-        amount = random.randint(int(s["work_min"]), int(s["work_max"]))
-        jobs = [
-            "hast als Kurier gearbeitet",
-            "hast im Café ausgeholfen",
-            "hast eine Lieferung erledigt",
-            "hast bei einer Werkstatt geholfen",
-            "hast einen Auftrag im Hafen erledigt",
-        ]
-        await self.store.change(guild_id, user_id, amount, "work", " ".join(random.choice(jobs).split()).capitalize(), user_id)
-        await ctx.reply(f"🧰 {ctx.author.mention}, du {random.choice(jobs)} und verdienst **{fmt(amount, s)}**!", mention_author=False)
 
-    @commands.command(name="crime")
-    @commands.guild_only()
-    async def crime(self, ctx: commands.Context):
-        guild_id, user_id = ctx.guild.id, ctx.author.id
-        s = self.store.settings(guild_id)
-        remaining = await self.store.cooldown_remaining(guild_id, user_id, "crime")
-        if remaining:
-            return await ctx.reply(f"⏳ Du kannst erst in **{duration(remaining)}** wieder einen Crime-Versuch starten.", mention_author=False)
-        await self.store.set_cooldown(guild_id, user_id, "crime", int(s["crime_cooldown"]))
-        current = await self.store.balance(guild_id, user_id)
-        if random.randint(1, 100) <= int(s["crime_success_percent"]):
-            amount = random.randint(int(s["crime_min"]), int(s["crime_max"]))
-            await self.store.change(guild_id, user_id, amount, "crime_win", "Crime-Erfolg", user_id)
-            return await ctx.reply(f"🕶️ **Erfolg!** Du hast Beute gemacht und erhältst **{fmt(amount, s)}**.", mention_author=False)
-        if random.randint(1, 100) <= int(s["police_catch_percent"]):
-            fine = max(1, current * int(s["crime_fine_percent"]) // 100) if current else 0
-            if fine:
-                await self.store.change(guild_id, user_id, -fine, "crime_fine", "Fiktive RP-Polizeistrafe", user_id)
-            return await ctx.reply(
-                f"🚔 **Die Polizei hat dich erwischt!** Fiktive RP-Strafe: **{fmt(fine, s)}**.\n"
-                "Dies ist nur eine Spielmechanik für euer RP.",
-                mention_author=False,
-            )
-        loss = min(current, random.randint(int(s["crime_min"]), int(s["crime_max"])))
-        if loss:
-            await self.store.change(guild_id, user_id, -loss, "crime_loss", "Crime fehlgeschlagen", user_id)
-        return await ctx.reply(f"💨 **Fehlgeschlagen!** Du bist entkommen, hast aber **{fmt(loss, s)}** verloren.", mention_author=False)
 
-    @commands.command(name="bank")
-    @commands.guild_only()
-    async def bank(self, ctx: commands.Context):
-        # Public launcher; the actual account view is private.
-        await ctx.reply(
-            "Drücke den Button, um deine Bank **privat** zu öffnen.",
-            view=BankView(self.store, ctx.guild.id),
-            mention_author=False,
-        )
 
-    @commands.command(name="pay")
-    @commands.guild_only()
-    async def pay(self, ctx: commands.Context, member: discord.Member, amount: int):
-        if member.bot or member.id == ctx.author.id:
-            return await ctx.reply("Du kannst nur an andere Spieler überweisen.", mention_author=False)
-        if amount <= 0:
-            return await ctx.reply("Der Betrag muss größer als 0 sein.", mention_author=False)
-        ok, balance = await self.store.transfer(ctx.guild.id, ctx.author.id, member.id, amount)
-        s = self.store.settings(ctx.guild.id)
-        if not ok:
-            return await ctx.reply(f"❌ Nicht genug Guthaben. Dein Kontostand: **{fmt(balance, s)}**.", mention_author=False)
-        await ctx.reply(f"✅ {ctx.author.mention} hat **{fmt(amount, s)}** an {member.mention} überwiesen.", mention_author=False)
 
     @commands.command(name="transactions")
     @commands.guild_only()
@@ -503,10 +436,7 @@ class EconomyCog(commands.Cog):
         embed = discord.Embed(
             title="🐺 IronWolf Wirtschaft",
             description=(
-                "`.bank` – private Bank öffnen\n"
-                "`.work` – arbeiten und Geld verdienen\n"
-                "`.crime` – riskanter Crime-Versuch\n"
-                "`.pay @Spieler Betrag` – Geld überweisen\n"
+                "Bank-, Work-, Crime- und Pay-Befehle werden vom zentralen Economy-Modul bereitgestellt.\n"
                 "`.transactions` – eigene letzten Transaktionen\n"
                 "`/wirtschaft setup` – Wirtschaft konfigurieren (Admins)\n"
                 "`.cashadd @Spieler Betrag [Grund]` – Guthaben anpassen (Admins; negative Beträge ziehen Geld ab)"
