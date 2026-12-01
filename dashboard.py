@@ -29,7 +29,7 @@ from discord import app_commands
 import requests
 from flask import Flask, abort, redirect, request, session, url_for, make_response, send_file
 from storage import data_path
-from premium import PREMIUM_FEATURES, PLAN_FEATURES, account_plan, guild_has_feature, guild_trial_active, grant_manual_premium, revoke_manual_premium, sync_manual_grants, PREMIUM_ADMIN_ID
+from premium import PREMIUM_FEATURES, PLAN_FEATURES, account_plan, guild_has_feature, guild_plan, guild_trial_active, grant_manual_premium, revoke_manual_premium, sync_manual_grants, PREMIUM_ADMIN_ID
 from wolfmirror import simulate_scenario, SCENARIOS
 from wolfchronicle import INCIDENT_TYPES, SEVERITIES, STATUSES, create_incident, list_incidents, update_incident
 from wolfanalytics import get_stats as wolfanalytics_get_stats, get_timeline as wolfanalytics_get_timeline
@@ -4343,11 +4343,12 @@ def guild_premium(guild_id):
     gid = str(guild.id)
     cfg = _guild_config(guild.id)
     user_id = str(session.get("user_id", ""))
-    # Server Premium is controlled centrally by the website administrator.
-    account_level = "free"
-    server_override = cfg.get("premium_server_override")
-    plan = server_override if server_override in PLAN_FEATURES and server_override != "free" else "free"
     actor = guild.get_member(int(user_id)) if user_id.isdigit() else None
+    # Always derive the displayed plan from the same entitlement check used by
+    # feature gates, including temporary free-Premium campaigns and rewards.
+    plan = guild_plan(cfg)
+    trial_active = guild_trial_active(cfg)
+    trial_used = bool(cfg.get("premium_trial_used"))
     if request.method == "POST":
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
@@ -4365,21 +4366,27 @@ def guild_premium(guild_id):
             return redirect(url_for("guild_premium", guild_id=gid))
         abort(403, "Premium kann nur zentral im Website-Admin-Menü einem Discord-Server zugewiesen werden.")
 
-    owner_id = ""
-    owner_matches = False
-    trial_active = guild_trial_active(cfg)
-    trial_used = bool(cfg.get("premium_trial_used"))
+    free_premium_expiry = (
+        cfg.get("ironwolf_december_2026_premium_expires_at")
+        if cfg.get("ironwolf_december_2026_premium")
+        else cfg.get("ironwolf_large_server_premium_expires_at")
+    )
+    free_premium_active = plan == "premium" and not trial_active and cfg.get("premium_server_override") not in {"premium", "premium_plus"}
+    if not free_premium_active:
+        free_premium_expiry = None
+
     labels = {"free": "Free", "premium": "Premium", "premium_plus": "Premium"}
     rows = []
     for feature, label in PREMIUM_FEATURES.items():
         if feature == "branding":
             continue
-        manual_server_premium = server_override in PLAN_FEATURES and server_override != "free"
-        entitled = trial_active or (feature in PLAN_FEATURES.get(plan, frozenset()) and (owner_matches or manual_server_premium))
+        entitled = guild_has_feature(cfg, feature)
         if trial_active:
             status = "Enabled · 15-Tage-Testphase"
+        elif entitled and free_premium_active:
+            status = "Enabled · kostenloses Premium"
         else:
-            status = "Enabled für diesen Server" if entitled else ("Konto berechtigt, Server noch nicht verknüpft" if feature in PLAN_FEATURES.get(plan, frozenset()) and not owner_matches else "Nicht im Kontoplan enthalten")
+            status = "Enabled für diesen Server" if entitled else "Nicht im Server-Premium enthalten"
         feature_links = {
             "ticket": ("/guild/" + gid + "/tickets", "Ticket-System verwalten"),
             "branding": ("/guild/" + gid + "/tickets", "Ticket-Branding einstellen"),
@@ -4394,32 +4401,32 @@ def guild_premium(guild_id):
     if trial_active:
         plan_display = "Premium-Testphase"
         expiry_display = str(cfg.get("premium_trial_expires_at", ""))[:10]
+    elif free_premium_active:
+        plan_display = "Free Premium · aktiv"
+        expiry_display = str(free_premium_expiry or "")[:10]
     else:
-        plan_display = labels[plan]
+        plan_display = labels.get(plan, "Free")
         expiry_display = ""
 
     body = (
         '<section class="card hero"><span class="pill">SERVER PREMIUM</span><h1 style="margin-top:14px">Premium für ' + html.escape(guild.name) + '</h1>'
-        '<p>Premium wird direkt diesem Discord-Server zugewiesen. Benutzerkonten schalten keine Serverfunktionen mehr frei. Die kostenlose 15-Tage-Testphase kann weiterhin einmalig gestartet werden.</p>'
+        '<p>Premium wird direkt diesem Discord-Server zugewiesen. Benutzerkonten schalten keine Serverfunktionen mehr frei.</p>'
         '<div class="notice">Aktueller Plan: <strong>' + html.escape(plan_display) + '</strong></div>'
     )
     if trial_active:
         body += '<p>Premium ist auf diesem Server bis einschließlich <strong>' + html.escape(expiry_display) + '</strong> aktiv. Danach endet die Testphase automatisch.</p>'
-    if owner_matches:
-        body += '<p>Dieser Server ist mit deinem Premium-Konto verknüpft. Dein Kontoplan wird automatisch angezeigt.</p>'
-    elif trial_active:
-        body += '<p>Die kostenlose Testphase ist für diesen Server aktiv. Es ist keine weitere Aktion nötig.</p>'
-    elif owner_id:
-        body += '<p class="notice">Dieser Server ist bereits mit einem anderen Discord-Konto verknüpft. Die Verknüpfung wird nicht automatisch überschrieben.</p>'
-    elif plan != "free" and account_level == "free":
-        body += '<p>Dieser Server wurde manuell für Premium freigeschaltet. Alle Premium-Module sind verfügbar.</p>'
-    elif plan != "free":
-        body += '<form method="post">' + _csrf_field() + '<button type="submit">Mein Premium-Konto mit diesem Server verknüpfen</button></form>'
+    elif free_premium_active:
+        body += '<p>🎁 Dieser Server hat aktuell kostenloses Premium. Alle Premium-Module sind während des Aktionszeitraums freigeschaltet.'
+        if expiry_display:
+            body += ' Das kostenlose Premium läuft bis einschließlich <strong>' + html.escape(expiry_display) + '</strong>.'
+        body += '</p>'
+    elif plan == "premium":
+        body += '<p>Dieser Server hat Premium. Alle Premium-Module sind verfügbar.</p>'
     elif not trial_used:
-        body += '<p>Alle Premium-Module sind gesperrt, bis du Premium verknüpfst oder die kostenlose Testphase startest. Die 15 Tage beginnen erst nach deinem Klick.</p>'
-        body += '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="start_trial"><button type="submit" >🎁 15 Tage Premium kostenlos starten</button></form>'
+        body += '<p>Alle Premium-Module sind gesperrt, bis der Server zentral freigeschaltet wird oder du die kostenlose Testphase startest.</p>'
+        body += '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="start_trial"><button type="submit">🎁 15 Tage Premium kostenlos starten</button></form>'
     else:
-        body += '<p>Die kostenlose 15-Tage-Testphase wurde bereits verwendet und ist abgelaufen. Alle Premium-Module sind gesperrt. Wende dich an den Support für Premium.</p>'
+        body += '<p>Die kostenlose Testphase wurde bereits verwendet und ist abgelaufen. Alle Premium-Module sind gesperrt. Wende dich an den Support für Premium.</p>'
     body += '</section><div class="grid">' + "".join(rows) + '</div><p><a class="button secondary" href="/guild/' + gid + '">Zur Serververwaltung</a></p>'
     return _render(guild.name + " · Premium", body)
 
