@@ -3421,6 +3421,8 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Das Bewerbungssystem ist gerade nicht verfügbar. Bitte prüfe die Railway-Logs.": "The application system is currently unavailable. Please check the Railway logs.",
     "Ungültige Kanal- oder Mitglieder-ID.": "Invalid channel or member ID.",
     "Server öffnen": "Open server",
+})
+
 # Keep these deterministic: no external translation provider is used at request time.
 DASHBOARD_TRANSLATIONS["en"].update({
     "Steam-Verknüpfung fehlgeschlagen": "Steam connection failed",
