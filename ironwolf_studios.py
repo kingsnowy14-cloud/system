@@ -371,12 +371,13 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
                 abort(400,str(exc) or "KI-Antwort konnte nicht verarbeitet werden.")
             history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
-            explicit_new = bool(re.search(r"\b(erstelle|erstell|mach)\s+(mir\s+)?(bitte\s+)?(eine?\s+)?(neue?\s+)?(discord[- ]?)?(website|webseite)\b|\b(neue website|website neu erstellen)\b",message.lower())) or any(re.search(r"\b(erstelle|erstell)\s+(mir\s+)?(eine?\s+)?(neue?\s+)?website\b", str(item.get("text","")).lower()) for item in history if item.get("role")=="user")
+            explicit_new = bool(re.search(r"\b(erstelle|erstell|mach)\s+(mir\s+)?(bitte\s+)?(eine?\s+)?(neue?\s+)?(discord[- ]?)?(website|webseite)\b|\b(neue website|website neu erstellen)\b",message.lower()))
             if site and explicit_new:
                 result["intent"] = "new"
             if store.get("_pending_new") and re.search(r"\b(nein|abbrechen|behalten)\b", message.lower()):
                 store.pop("_pending_new", None)
                 history[-1]["text"] = "Alles klar – deine bisherige Website bleibt bestehen. Was möchtest du daran ändern?"
+                result["ready"] = False
             elif store.get("_pending_new") and re.search(r"\b(ja|bestätige|ersetzen|mach das)\b", message.lower()):
                 old_site = site or {}
                 for media_url in list(old_site.get("images", [])) + [old_site.get("hero_image", ""), old_site.get("logo_image", "")]:
