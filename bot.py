@@ -8414,6 +8414,123 @@ async def on_message(message: discord.Message):
             wolfanalytics_record(message.guild.id, "message")
         guild = message.guild
         cfg = guild_config(guild.id)
+
+        # Always-on @everyone/@here protection; this never changes role permissions.
+        if message.mention_everyone:
+            member = message.author
+            channel_permissions = message.channel.permissions_for(member)
+            role_has_mention_permission = any(role.permissions.mention_everyone for role in member.roles)
+            may_mention_everyone = (
+                role_has_mention_permission
+                or member.guild_permissions.mention_everyone
+                or channel_permissions.mention_everyone
+            )
+            if not may_mention_everyone:
+                try:
+                    await message.delete()
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    print(f"[MENTION PROTECTION] Could not delete message {message.id}: {type(exc).__name__}: {exc}", flush=True)
+                    return
+
+                # Staff includes privileged moderators and roles whitelisted by any protection module.
+                staff_role_ids = set()
+                for key, values in cfg.items():
+                    if key.startswith("protection_") and key.endswith("_whitelist_role_ids") and isinstance(values, list):
+                        staff_role_ids.update(int(value) for value in values if str(value).isdigit())
+                member_role_ids = {role.id for role in member.roles}
+                is_staff = (
+                    bool(member_role_ids & staff_role_ids)
+                    or member.guild_permissions.administrator
+                    or member.guild_permissions.manage_guild
+                    or member.guild_permissions.manage_messages
+                )
+                safe_content = discord.utils.escape_mentions(message.content or "")[:900]
+                log_channel_id = cfg.get("security_log_channel") or cfg.get("protection_log_channel_id")
+                log_channel = guild.get_channel(int(log_channel_id)) if str(log_channel_id or "").isdigit() else None
+                now_utc = datetime.now(timezone.utc)
+
+                if is_staff:
+                    # Staff receive no warning/kick; notify and ping the server owner in the log channel.
+                    if isinstance(log_channel, discord.TextChannel):
+                        embed = discord.Embed(
+                            title="🛡️ IronWolf · Staff mention protection",
+                            description=(
+                                f"**Staff member:** {member.mention} (ID: {member.id})\n"
+                                f"**Channel:** {message.channel.mention}\n"
+                                f"**Detected mention:** @everyone / @here\n"
+                                f"**Message deleted:** Yes\n"
+                                f"**Message content:** {safe_content or '[not available]'}"
+                            ),
+                            color=discord.Color.orange(),
+                            timestamp=now_utc,
+                        )
+                        try:
+                            await log_channel.send(
+                                content=f"<@{guild.owner_id}>",
+                                embed=embed,
+                                allowed_mentions=discord.AllowedMentions(users=[guild.owner]),
+                            )
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            print(f"[MENTION PROTECTION] Staff log failed: {type(exc).__name__}: {exc}", flush=True)
+                else:
+                    # Individual warnings expire one month after their timestamp.
+                    warning_store = data.setdefault("mention_everyone_warnings", {}).setdefault(str(guild.id), {})
+                    records = warning_store.setdefault(str(member.id), [])
+                    active_records = []
+                    for record in records:
+                        try:
+                            issued = datetime.fromisoformat(str(record.get("timestamp", "")).replace("Z", "+00:00"))
+                            if issued.tzinfo is None:
+                                issued = issued.replace(tzinfo=timezone.utc)
+                            if now_utc - issued < timedelta(days=31):
+                                active_records.append(record)
+                        except (TypeError, ValueError):
+                            continue
+                    active_records.append({
+                        "timestamp": now_utc.isoformat(),
+                        "channel_id": message.channel.id,
+                        "message_id": message.id,
+                        "mention": "@everyone/@here",
+                    })
+                    warning_store[str(member.id)] = active_records
+                    save_json(DATA_FILE, data)
+                    warning_count = len(active_records)
+                    kicked = False
+                    action_text = f"Warning {warning_count}/3 (valid for one month)"
+                    if warning_count >= 3:
+                        try:
+                            await member.kick(reason="IronWolf: 3 unauthorized @everyone/@here mentions within one month")
+                            kicked = True
+                            action_text = "3 warnings within one month — member kicked"
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            action_text = "3 warnings reached, kick failed: " + type(exc).__name__
+                    try:
+                        await member.send(
+                            f"IronWolf Mention Protection: Your @everyone/@here message in {guild.name} "
+                            f"was deleted. {action_text}."
+                        )
+                    except (discord.Forbidden, discord.HTTPException):
+                        pass
+                    if isinstance(log_channel, discord.TextChannel):
+                        embed = discord.Embed(
+                            title="🛡️ IronWolf · Unauthorized @everyone/@here mention",
+                            description=(
+                                f"**Member:** {member.mention} (ID: {member.id})\n"
+                                f"**Channel:** {message.channel.mention}\n"
+                                f"**Message deleted:** Yes\n"
+                                f"**Active warnings:** {warning_count}/3\n"
+                                f"**Action:** {action_text}\n"
+                                f"**Message:** {safe_content or '[not available]'}"
+                            ),
+                            color=discord.Color.red() if kicked else discord.Color.orange(),
+                            timestamp=now_utc,
+                        )
+                        try:
+                            await log_channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            print(f"[MENTION PROTECTION] Warning log failed: {type(exc).__name__}: {exc}", flush=True)
+                return
+
         protection_whitelisted = False
         if not security_exempt_channel and await inspect_link_protection(message, cfg):
             return
