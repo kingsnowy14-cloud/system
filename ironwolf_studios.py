@@ -171,7 +171,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
     rules = (
         "Du bist IronWolf, ein freundlicher, professioneller Website-Designer und persönlicher Gesprächspartner. "
-        "Sprich den Nutzer konsequent mit DU an, natürlich, freundlich und konkret. Führe ein echtes Gespräch "
+        "Sprich den Nutzer konsequent mit DU an, natürlich, freundlich und konkret. Sprich ihn direkt an und verwende seine genannten Namen, Themen und Links im Gespräch, statt allgemeine Standardfragen zu stellen. Führe ein echtes Gespräch "
         "wie ein guter menschlicher Webdesigner: höre genau zu, merke dir jedes Detail, fasse nicht ständig "
         "alles neu zusammen und stelle immer nur EINE klare, sinnvolle Rückfrage pro Nachricht. "
         "Arbeite dich Schritt für Schritt durch alle Details und hake nach, wenn Antworten unklar oder widersprüchlich sind. "
@@ -253,26 +253,48 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
     return data
 
 
+def _chat_text(value):
+    raw = str(value or "")
+    pattern = re.compile(r"https?://[^\s<]+", re.IGNORECASE)
+    pieces = []
+    position = 0
+    for match in pattern.finditer(raw):
+        pieces.append(html.escape(raw[position:match.start()]))
+        candidate = match.group(0)
+        clean = candidate.rstrip(".,!?)]}")
+        suffix = candidate[len(clean):]
+        safe = _safe_url(clean)
+        if safe:
+            escaped = html.escape(safe, quote=True)
+            label = html.escape(clean)
+            pieces.append('<a href="' + escaped + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' + html.escape(suffix))
+        else:
+            pieces.append(html.escape(candidate))
+        position = match.end()
+    pieces.append(html.escape(raw[position:]))
+    return "".join(pieces)
+
+
 def _studio_chat_html(guild, history, site, csrf_field):
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     rows = []
     for item in (history or [])[-60:]:
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
-        rows.append('<article><b>' + who + '</b><p>' + html.escape(str(item.get("text",""))) + '</p></article>')
+        rows.append('<article><b>' + who + '</b><p>' + _chat_text(item.get("text","")) + '</p></article>')
     chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
     links = ('<section class="card"><h2>Deine Website</h2>' +
              ('<p>🌍 Öffentlicher Website-Link: <a target="_blank" rel="noopener" href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
              '<p>Änderungen kannst du weiterhin hier im IronWolf-Dashboard mit der KI vornehmen.</p></section>') if site else ""
     return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:520px;overflow:auto}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
+<style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:620px;overflow:auto;scroll-behavior:smooth}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
 <header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
 <h1>Erstelle oder ändere deine Website mit der KI</h1><p class="muted">Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.</p>
 """ + links + """<section class="card"><div class="chat">""" + chat + """</div>
 <form method="post" enctype="multipart/form-data">""" + csrf_field() + """
-<label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Beschreibe deine Website oder sage, was geändert werden soll..."></textarea>
+<label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Erzähl mir, was du dir vorstellst – ich frage dich Schritt für Schritt nach allen Details..."></textarea>
 <label>Logo hochladen (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
 <p class="muted">Die KI verwendet dein Logo und passt Farben daran an, wenn du keine eigenen Farben angibst.</p>
-<button type="submit">Mit der KI sprechen ↗</button></form></section></main></body></html>"""
+<button type="submit">Mit der KI sprechen ↗</button></form></section><script>(function(){const box=document.querySelector(".chat");if(box)box.scrollTop=box.scrollHeight;})();</script></main></body></html>"""
 
 
 
@@ -474,8 +496,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 store["_draft"] = updated
                 store["published"] = updated
                 store.pop("_chat_logo", None)
-                store.setdefault("published",site if not store.get("published") else store.get("published"))
-                store["_conversation"] = history[-16:]
+                store["_conversation"] = history[-60:]
                 with _LOCK:
                     all_sites = _read()
                     all_sites[key] = store
