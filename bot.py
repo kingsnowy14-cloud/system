@@ -5468,15 +5468,15 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     except (discord.NotFound, discord.Forbidden, discord.HTTPException):
         pass
 
-    action = "Nachricht gelöscht."
+    action = "Message deleted."
     try:
         await member.timeout(
             datetime.now(timezone.utc) + timedelta(minutes=timeout_minutes),
             reason=f"IronWolf message security: {reason}",
         )
-        action += f" Timeout: {timeout_minutes} Minuten."
+        action += f" Timeout: {timeout_minutes} minute(s)."
     except (discord.Forbidden, discord.HTTPException):
-        action += " Timeout fehlgeschlagen; Moderatoren müssen prüfen."
+        action += " Timeout failed; moderators should review the incident."
 
     await protection_log(
         message.guild,
