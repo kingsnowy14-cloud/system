@@ -140,7 +140,20 @@ def _generate_site(prompt, description, guild_name):
              for p in raw_pages[:5] if isinstance(p, dict)]
     if not pages:
         pages = [{"title": "Startseite", "content": str(data.get("about") or description)[:10000]}]
-    data["pages"] = pages
+    standard_pages = [
+        ("Startseite", "Willkommen in unserer Community! Entdecke unsere Angebote und werde Teil unserer Gemeinschaft."),
+        ("Über uns", "Hier erfährst du mehr über unsere Community, unsere Ziele und das, was uns verbindet. Ergänze hier eure Geschichte."),
+        ("Regeln", "1. Behandle alle Mitglieder respektvoll.\n2. Kein Spam oder unerlaubte Werbung.\n3. Keine Beleidigungen oder Diskriminierung.\n4. Folge den Anweisungen des Moderationsteams."),
+        ("Team", "Unser Team kümmert sich um eine freundliche und sichere Community. Ergänze hier die Namen und Aufgaben eurer Teammitglieder."),
+        ("FAQ", "Wie trete ich bei? Nutze den Discord-Beitreten-Button.\nWo finde ich Hilfe? Wende dich im Discord an das Team.\nWie kann ich mitmachen? Stelle dich vor und beteilige dich an der Community.")
+    ]
+    existing_titles = {p["title"].strip().lower() for p in pages}
+    for standard_title, standard_content in standard_pages:
+        if len(pages) >= 5:
+            break
+        if standard_title.lower() not in existing_titles:
+            pages.append({"title": standard_title, "content": standard_content})
+    data["pages"] = pages[:5]
     data["title"] = str(data.get("title") or guild_name)[:90]
     data["description"] = str(data.get("description") or description)[:300]
     data["about"] = str(data.get("about") or description)[:6000]
@@ -276,6 +289,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             description = request.form.get("description", "").strip()[:3000]
             about = request.form.get("about", "").strip()[:6000] or site.get("about", "")
             ai_prompt = request.form.get("ai_prompt", "").strip()[:3000]
+            if not site and not ai_prompt:
+                abort(400, "Für die erste Website-Erstellung musst du einen KI-Prompt eingeben.")
             slug = _slug(request.form.get("slug") or guild.name)
             if not slug:
                 abort(400, "Bitte gib einen gültigen Website-Namen ein.")
@@ -415,7 +430,14 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             stored = dict(_read().get(str(guild.id)) or {})
             draft = stored.get("_draft") if isinstance(stored.get("_draft"), dict) else stored
         if not draft or not draft.get("title"):
-            abort(404)
+            draft = {
+                "slug": _slug(guild.name), "title": guild.name,
+                "description": "Deine Community-Website wird gerade mit IronWolf Studios erstellt.",
+                "about": "Die KI erstellt deine Startseite und Standardseiten, sobald du den Editor gespeichert hast.",
+                "pages": [{"title": "Startseite", "content": "Deine neue Website-Vorschau erscheint hier nach der KI-Erstellung."}],
+                "accent": "#58c7ff", "background": "#ffffff", "text_color": "#172033",
+                "font": "modern", "layout": "wide", "images": [], "links": []
+            }
         return _page(draft)
 
     @app.route("/sites/<slug>")
