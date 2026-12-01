@@ -13327,8 +13327,9 @@ async def on_ready():
         print(f"[PREMIUM] December campaign announcement failed: {type(exc).__name__}: {exc}", flush=True)
 
     try:
-        # Keep exactly one public server-backup slash command: /serverbackup.
-        _legacy_backup_commands = {"backup", "server-backup-version", "server-backup-restore", "server-backup-versionen"}
+        # Keep exactly one public server-backup slash command: /serverbackupcode.
+        # Remove the former /serverbackup name and older backup command variants remotely.
+        _legacy_backup_commands = {"backup", "serverbackup", "server-backup-version", "server-backup-restore", "server-backup-versionen"}
         for _legacy_name in _legacy_backup_commands:
             bot.tree.remove_command(_legacy_name)
         # Discord allows at most 100 global slash commands. Keep economy commands
