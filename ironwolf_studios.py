@@ -93,17 +93,11 @@ def _upload_images(files, current):
                 image.load()
                 if image.width > 5000 or image.height > 5000 or image.width * image.height > 16_000_000:
                     raise ValueError("Das Bild ist zu groß aufgelöst (maximal 16 Megapixel).")
+                # Keep the original uploaded bytes untouched: no recompression,
+                # resizing, format conversion, or metadata stripping.
                 filename = secrets.token_hex(16) + "." + _ALLOWED_FORMATS[image_format]
                 destination = _MEDIA / filename
-                if image_format == "GIF":
-                    image.save(destination, format="GIF")
-                else:
-                    image.convert("RGB" if image.mode not in ("RGBA", "LA") else "RGBA").save(
-                        destination, format="PNG" if image.mode in ("RGBA", "LA") else "JPEG",
-                        quality=88, optimize=True
-                    )
-                    filename = destination.stem + (".png" if image.mode in ("RGBA", "LA") else ".jpg")
-                    destination = _MEDIA / filename
+                destination.write_bytes(raw)
                 saved.append("/studios-media/" + filename)
         except (UnidentifiedImageError, OSError) as exc:
             raise ValueError("Eine Datei ist kein gültiges Bild.") from exc
@@ -321,8 +315,13 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<label>Discord-Invite-Link (Pflichtfeld)</label><input name="discord_invite" type="url" required placeholder="https://discord.gg/deinserver" value="' + html.escape(site.get("discord_invite", ""), quote=True) + '">'
             + '<p class="muted">Dieser Link erscheint als „Discord beitreten“-Button direkt unter „Made with IronWolf Studios“.</p>'
             + '<label>Titelbild / Banner (JPG, PNG, WEBP, GIF; max. 4 MB)</label><input type="file" name="hero_image" accept="image/jpeg,image/png,image/webp,image/gif">'
-            + '<label>Weitere Bilder (maximal 8 insgesamt, je 4 MB)</label><input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>'
-            + '<button type="submit">✨ Mit KI erstellen / aktualisieren</button></form></section>'
+            + '<label>Weitere Bilder (maximal 8 insgesamt, je 4 MB)</label>'
+            + '<p id="studio-image-count" data-count="' + str(len(site.get("images", []))) + '" class="muted" role="status">Bereits hochgeladen: ' + str(len(site.get("images", []))) + ' von 8 Bildern. Noch verfügbar: ' + str(max(0, 8 - len(site.get("images", [])))) + '.</p>'
+            + '<input id="studio-images" type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>'
+            + '<p class="muted">Die Originaldateien bleiben unverändert. Ausgewählte Bilder werden beim Speichern hinzugefügt.</p>'
+            + '<button type="submit">✨ Mit KI erstellen / aktualisieren</button></form>'
+            + '<script>(function(){const input=document.getElementById("studio-images");const output=document.getElementById("studio-image-count");if(!input||!output)return;const already=Number(output.dataset.count||0);input.addEventListener("change",function(){const selected=input.files.length;const total=already+selected;output.textContent="Bereits hochgeladen: "+already+" von 8. Ausgewählt: "+selected+". Gesamt nach dem Speichern: "+total+" von 8."+(total>8?" Bitte entferne "+(total-8)+" Bild(er).":" Noch verfügbar: "+Math.max(0,8-total)+".");});})();</script>'
+            + '</section>'
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
         return render(guild.name + " · IronWolf Studios", body)
