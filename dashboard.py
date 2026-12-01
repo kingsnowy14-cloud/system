@@ -6794,7 +6794,7 @@ def guild_page(guild_id):
                 return _render("Speichern fehlgeschlagen", '<div class="card"><h1>Änderungen konnten nicht gespeichert werden</h1><p>Die Einstellungen wurden zurückgesetzt. Prüfe die Railway-Logs nach <code>[DASHBOARD] Failed to save settings</code>, um den genauen technischen Fehler zu sehen.</p><a class="button secondary" href="/guild/' + gid + '">Back to settings</a></div>', 500)
         else:
             abort(400, "Unbekannte Aktion.")
-        return redirect(url_for("guild_page", guild_id=gid, section=settings_section if action == "settings" else "overview", saved="1"))
+        return redirect(url_for("guild_page", guild_id=gid, section=settings_section if action == "settings" else "overview", module=request.form.get("protection_module", "") if action == "settings" else "", saved="1"))
     channels = _guild_channels(guild)
     roles = _guild_roles(guild)
     def options(items, current):
@@ -6941,6 +6941,11 @@ def guild_page(guild_id):
                         f'<input id="{timeout_key}" name="{timeout_key}" type="number" min="1" max="1440" value="{minutes}" required>'
                         '</div>'
                     )
+                    threshold_key = {"raid_action": "raid_threshold", "anti_nuke_action": "anti_nuke_threshold"}.get(key)
+                    if threshold_key:
+                        threshold_meta = NUMBER_SETTINGS[threshold_key]
+                        threshold_value = max(threshold_meta["min"], min(threshold_meta["max"], int(cfg.get(threshold_key, threshold_meta["default"]) or threshold_meta["default"])))
+                        settings_html += f'<label for="{threshold_key}">{html.escape(threshold_meta["label"])}</label><input id="{threshold_key}" name="{threshold_key}" type="number" min="{threshold_meta["min"]}" max="{threshold_meta["max"]}" value="{threshold_value}" required><small>{html.escape(threshold_meta["help"])}</small>'
                     whitelist_slug = {"raid_action": "anti_raid", "anti_ping_action": "ping"}.get(key, key.removesuffix("_action"))
                     settings_html += '<h5>Whitelist – nur ' + label + '</h5>'
                     settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":roles", roles, cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-" + whitelist_slug + "-roles")
@@ -7249,8 +7254,6 @@ def guild_security_center(guild_id):
         ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security&module=anti_link#settings-panel"),
         ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}?section=security&module=ping#settings-panel"),
         ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security&module=anti_alt#settings-panel"),
-        ("💬", "Anti-Spam", "Erkennt wiederholte oder unerwünschte Nachrichten.", f"/guild/{gid}?section=security&module=anti_spam#settings-panel"),
-        ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security&module=anti_flood#settings-panel"),
         ("💬", "Anti-Spam", "Erkennt wiederholte oder unerwünschte Nachrichten.", f"/guild/{gid}?section=security&module=anti_spam#settings-panel"),
         ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security&module=anti_flood#settings-panel"),
         ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
