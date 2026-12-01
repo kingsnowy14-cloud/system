@@ -1495,8 +1495,7 @@ def _module_navigation():
         ("games", "🎮 IronWolf-Spiele", "/games"),
 
         ("__ai_category__", "📊 STATISTIK & SYSTEM", ""),
-        ("server-statistics", "📊 Server-Statistiken", "/server-statistics"),
-        ("stats", "📈 Live-Statistiken", "/stats"),
+        ("statts", "📊 Statts · Statistiken", "/statts"),
         ("audit-log", "📜 Änderungsprotokoll", "/audit-log"),
         ("health", "🩺 Systemstatus", "/health"),
         ("backup", "🗄️ Backup & Wiederherstellung", "/backup"),
@@ -6892,6 +6891,63 @@ def guild_config_backup(guild_id):
         '<a class="button secondary" href="/guild/' + str(guild.id) + '">Zur Serververwaltung</a></p></section>'
     )
     return _render(guild.name + " · Konfigurations-Backup", body)
+
+
+
+@app.route("/guild/<guild_id>/statts")
+def guild_statts(guild_id):
+    """Unified statistics module: live server metrics and activity analytics."""
+    guild, response = _authorized_guild(guild_id)
+    if response:
+        return response
+    dashboard_data = getattr(_bot, "dashboard_data", {})
+    stats_root = dashboard_data.get("stats", {}).get(str(guild.id), {}) if isinstance(dashboard_data, dict) else {}
+    message_total = sum(max(0, int(item.get("messages", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+    voice_seconds = sum(max(0, int(item.get("voice_seconds", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+    active_users = sum(1 for item in stats_root.values() if isinstance(item, dict) and item.get("last_activity_at"))
+    commands = _command_records(guild.id)
+    modules = _module_records(guild.id)
+    cfg = _guild_config(guild.id)
+    premium_analytics = guild_has_feature(cfg, "wolfanalytics")
+    analytics_stats = wolfanalytics_get_stats(guild.id, "30day") if premium_analytics else {"joins": 0, "leaves": 0, "messages": 0}
+    cards = [
+        ("👥 Mitglieder", guild.member_count or len(guild.members)),
+        ("💬 Erfasste Nachrichten", message_total),
+        ("🎙️ Voice-Zeit", str(voice_seconds // 3600) + " Std."),
+        ("🟢 Aktive Mitglieder", active_users),
+        ("⌘ Aktivierte Befehle", sum(1 for item in commands if item.get("enabled"))),
+        ("🧩 Erkannte Module", len(modules)),
+    ]
+    metric_html = "".join(
+        '<div class="card"><small class="muted">' + html.escape(str(label)) + '</small><h2>' + html.escape(str(value)) + '</h2></div>'
+        for label, value in cards
+    )
+    analytics_html = (
+        '<section class="card"><h2>📈 Aktivitätsanalyse · letzte 30 Tage</h2>'
+        '<div class="grid"><div class="card"><strong>👋 Beitritte</strong><h2>' + format(analytics_stats["joins"], ",") + '</h2></div>'
+        '<div class="card"><strong>🚪 Austritte</strong><h2>' + format(analytics_stats["leaves"], ",") + '</h2></div>'
+        '<div class="card"><strong>💬 Nachrichten</strong><h2>' + format(analytics_stats["messages"], ",") + '</h2></div></div>'
+        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/wolfanalytics">Diagramme & Zeiträume öffnen →</a></p></section>'
+        if premium_analytics else
+        '<section class="card"><h2>📈 Erweiterte Aktivitätsanalyse</h2><p>Beitritte, Austritte, Nachrichtenverlauf und Diagramme sind mit WolfAnalytics Premium verfügbar.</p>'
+        '<a class="button secondary" href="/guild/' + str(guild.id) + '/premium">✨ Premium verwalten</a></section>'
+    )
+    body = (
+        '<section class="card"><span class="pill">STATTS · STATISTIKMODUL</span><h1>📊 Statts</h1>'
+        '<p class="muted">Alle Serverstatistiken an einem Ort: Live-Werte, Mitgliederaktivität, Befehle, Module und erweiterte Aktivitätsberichte.</p>'
+        '<div class="grid">' + metric_html + '</div>'
+        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/stats">Live-Statistikdetails öffnen →</a> '
+        '<a class="button secondary" href="/guild/' + str(guild.id) + '/server-statistics">Statistik-Sprachkanäle konfigurieren →</a></p></section>'
+        + analytics_html
+        + '<section class="card"><h2>⚙️ Statts-Funktionen</h2><ul>'
+        '<li>Live-Serverwerte: Mitglieder, Kanäle und Rollen</li>'
+        '<li>Gespeicherte Nachrichten- und Voice-Aktivität</li>'
+        '<li>Aktive Mitglieder, aktivierte Befehle und erkannte Module</li>'
+        '<li>Automatische Statistik-Sprachkanäle für Mitglieder, Bots, Booster, Rollen sowie Text- und Sprachkanäle</li>'
+        '<li>Mit Premium: Beitritte, Austritte, Nachrichten-Zeitreihen, Säulen-, Balken- und Liniendiagramme sowie Discord-Berichte</li>'
+        '</ul><p class="muted">Aktuelle Live-Werte stammen aus dem Discord-Cache. Aktivitätsaufzeichnungen beginnen erst ab dem jeweiligen Aktivierungszeitpunkt.</p></section>'
+    )
+    return _page(guild.name + " · Statts", body)
 
 
 @app.route("/guild/<guild_id>/server-statistics", methods=["GET", "POST"])
