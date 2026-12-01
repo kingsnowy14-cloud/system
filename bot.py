@@ -960,7 +960,7 @@ async def dashboard_slash_command_check(interaction):
         command.name.casefold() in website_admin_slash_commands
         and interaction.user.id != 1493110334280564807
     ):
-        message = "⛔ Dieser Befehl ist ausschließlich dem Website-Administrator vorbehalten."
+        message = "⛔ This command is reserved for the website administrator."
         if interaction.response.is_done():
             await interaction.followup.send(message, ephemeral=True)
         else:
@@ -1612,7 +1612,7 @@ BOT_TRANSLATIONS = {
         "👋 **{user}** has left **{server}**. We wish you all the best.": "👋 **{user}** hat **{server}** verlassen. Wir wünschen dir alles Gute.",
         "IronWolf has not been enabled for this server yet. A server administrator can enable it in the dashboard.": "IronWolf wurde für diesen Server noch nicht aktiviert. Ein Serveradministrator kann den Bot im Dashboard aktivieren.",
         "This prefix command has been disabled for this server in the web dashboard.": "Dieser Prefix-Befehl wurde für diesen Server im Web-Dashboard deaktiviert.",
-        "⛔ This command is reserved for the website administrator.": "⛔ Dieser Befehl ist ausschließlich dem Website-Administrator vorbehalten.",
+        "⛔ This command is reserved for the website administrator.": "⛔ This command is reserved for the website administrator.",
     },
     "en": {
         "This command has been disabled for this server in the web dashboard.": "This command has been disabled for this server in the web dashboard.",
@@ -3890,7 +3890,7 @@ async def wolfanalytics_command(interaction: discord.Interaction, period: app_co
         return
     cfg = guild_config(interaction.guild.id)
     if not guild_has_feature(cfg, "wolfanalytics"):
-        await interaction.response.send_message("📊 WolfAnalytics ist eine Premium-Funktion. Aktiviere Premium für diesen Server, um Statistiken und Berichte zu nutzen.", ephemeral=True)
+        await interaction.response.send_message("📊 WolfAnalytics is a premium feature. Activate Premium for this server to use statistics and reports.", ephemeral=True)
         return
     channel_id = cfg.get("analytics_log_channel")
     channel = interaction.guild.get_channel(int(channel_id)) if str(channel_id or "").isdigit() else None
@@ -6557,21 +6557,21 @@ async def _apply_protection_action(member: discord.Member, action: str, reason: 
             del records[:-50]
             save_json(DATA_FILE, data)
             try:
-                await member.send(f"⚠️ Du hast auf **{member.guild.name}** eine Verwarnung von IronWolf erhalten. Grund: {reason}")
-                return True, "Verwarnung gespeichert und per DM gesendet."
+                await member.send(f"⚠️ You have received an IronWolf warning in **{member.guild.name}**. Reason: {reason}")
+                return True, "Warning saved and sent by DM."
             except (discord.Forbidden, discord.HTTPException):
-                return True, "Verwarnung gespeichert; Direktnachricht konnte nicht zugestellt werden."
+                return True, "Warning saved, but the direct message could not be delivered."
         if action == "timeout":
             minutes = max(1, min(40320, int(timeout_minutes or 2)))
             await member.timeout(datetime.now(timezone.utc) + timedelta(minutes=minutes), reason=reason)
-            return True, f"Timeout für {minutes} Minute(n)."
+            return True, f"Timed out for {minutes} minute(s)."
         if action == "kick":
             await member.kick(reason=reason)
-            return True, "Mitglied gekickt."
+            return True, "Member kicked."
         await member.guild.ban(member, reason=reason, delete_message_seconds=0)
-        return True, "Mitglied gebannt."
+        return True, "Member banned."
     except (discord.Forbidden, discord.HTTPException, TypeError, ValueError) as exc:
-        return False, f"Aktion {action.upper()} fehlgeschlagen ({type(exc).__name__})."
+        return False, f"Action {action.upper()} failed ({type(exc).__name__})."
 
 
 bot._apply_protection_action = _apply_protection_action
@@ -11881,7 +11881,7 @@ async def _build_server_template(ctx, role_specs, channel_specs, template_title)
         return
 
     status = await ctx.reply(
-        f"🏗️ **{template_title}** wird eingerichtet. Vorhandene Kanäle und Rollen bleiben erhalten …",
+        f"🏗️ Setting up **{template_title}**. Existing channels and roles will be preserved …",
         mention_author=False,
     )
     created_roles = 0
@@ -11932,26 +11932,26 @@ async def _build_server_template(ctx, role_specs, channel_specs, template_title)
 
         await status.edit(content=(
             f"✅ **{template_title}** fertig!\n"
-            f"Neu erstellt: **{created_roles} Rollen**, **{created_categories} Kategorien**, "
+            f"Newly created: **{created_roles} roles**, **{created_categories} categories**, "
             f"**{created_channels} Kanäle**.\n"
-            "Bereits vorhandene Inhalte wurden beibehalten. Prüfe bitte Rollen-Hierarchie "
-            "und Berechtigungen und weise Teamrollen den richtigen Personen zu.\n\n"
-            "**Sinnvolle nächste Schritte:**\n"
+            "Existing content was preserved. Please check the role hierarchy "
+            "and permissions, and assign team roles to the appropriate people.\n\n"
+            "**Recommended next steps:**\n"
             "• `/bewerbung-panel` – Bewerbungen für Teammitglieder einrichten\n"
             "• `/security-konfigurieren` – Sicherheits- und Raid-Logkanal festlegen\n"
             "• `/serverlogs` – Aktivitätslogs in einem Kanal aktivieren\n"
             "• `/event-erstellen` – ein Serverevent veröffentlichen\n"
             "• `/bewerbung-fragen` – Bewerbungsfragen für das Team anpassen\n"
-            "• Danach: Kanalrechte prüfen, Teamrollen vergeben und Regeln/Willkommensnachricht anpassen."
+            "• Finally: review channel permissions, assign team roles, and customize your rules and welcome message."
         ))
     except discord.Forbidden:
         await status.edit(content=(
-            "❌ Discord hat die Einrichtung abgelehnt. Gib dem Bot die Berechtigungen "
-            "**Rollen verwalten** und **Kanäle verwalten** und stelle sicher, dass seine "
-            "höchste Rolle über den Rollen liegt, die er verwalten soll."
+            "❌ Discord rejected the setup. Grant the bot the permissions "
+            "**Manage Roles** and **Manage Channels**, and make sure its "
+            "highest role is above the roles it needs to manage."
         ))
     except discord.HTTPException as exc:
-        await status.edit(content=f"⚠️ Discord konnte die Einrichtung nicht vollständig abschließen: {exc}. Bereits erstellte Elemente bleiben bestehen; du kannst den Befehl nach Behebung erneut ausführen.")
+        await status.edit(content=f"⚠️ Discord could not complete the setup: {exc}. Any elements already created will remain; you can run the command again after fixing the issue.")
 
 
 async def _run_developerbuild(ctx, allow_any_server=True):
