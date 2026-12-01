@@ -564,7 +564,7 @@ def _roblox_write_store_locked(value):
 
 def _create_roblox_link_url(guild_id, discord_user_id):
     if not guild_id:
-        raise ValueError("Roblox kann nur über einen Verifizierungsbutton innerhalb eines Discord Serverss verknüpft werden.")
+        raise ValueError("Roblox kann nur über einen Verifizierungsbutton inside a Discord server verknüpft werden.")
     client_id, client_secret, callback_uri = _roblox_callback_config()
     token = secrets.token_urlsafe(32)
     now = time.time()
@@ -2267,6 +2267,53 @@ DASHBOARD_TRANSLATIONS["en"].update({
 
 # Additional local translations for older dashboard pages and server responses.
     "Standard-Cursor": "Standard Cursor",
+    "IronWolf ist ein Discord-Bot mit einer Weboberfläche zur Kontoverifizierung. Diese Erklärung beschreibt die Verarbeitung bei der freiwilligen Verknüpfung eines Roblox-Kontos mit einem Discord-Konto sowie bei der Nutzung des Web-Dashboards.": "IronWolf is a Discord bot with a web interface for account verification. This notice explains how data is processed when you voluntarily link a Roblox account to a Discord account and when you use the web dashboard.",
+    "Wofür die Daten verwendet werden": "How Your Data Is Used",
+    "Roblox OAuth und Passwörter": "Roblox OAuth and Passwords",
+    "Die Anmeldung und Zustimmung erfolgen auf Roblox. IronWolf fordert weder dein Roblox-Passwort noch deinen Roblox-Anmeldecode an. Die App verwendet die von Roblox im OAuth-Ablauf bereitgestellten Informationen für die oben genannten Funktionen.": "Sign-in and consent take place on Roblox. IronWolf never asks for your Roblox password or Roblox login code. The app uses the information provided by Roblox during the OAuth flow for the purposes described above.",
+    "Aufbewahrung und Löschung": "Data Retention and Deletion",
+    "Du musst zur Nutzung berechtigt sein, die angegebenen Konten zu verwenden. Die Roblox-Verknüpfung wird über den offiziellen OAuth-Ablauf von Roblox autorisiert. Teile IronWolf niemals dein Roblox-Passwort mit.": "You must be authorized to use the accounts you provide. Roblox linking is authorized through Roblox's official OAuth flow. Never share your Roblox password with IronWolf.",
+    "Your session is no longer valid. Melde dich erneut über Discord an, ": "Your session is no longer valid. Please sign in again through Discord. ",
+    "ausgewählt": "selected",
+    "Mitglieder über alle Server": "Members Across All Servers",
+    "Anwesen-Angebote veröffentlicht bzw. aktualisiert.": "Property listings published or updated.",
+    "Bis zu 50 Anwesen mit Preis und Bild. Vorhandene Angebote werden beim erneuten Veröffentlichen aktualisiert.": "Up to 50 properties with a price and image. Existing listings are updated when published again.",
+    "Angebotskanal": "Listing Channel",
+    "Verkaufte Anwesen – Kanal": "Sold Properties Channel",
+    "Ticket-Kategorie": "Ticket Category",
+    "Staff-Rolle zum Pingen und Verwalten": "Staff Role for Notifications and Management",
+    "Staff-Rolle wählen": "Select Staff Role",
+    "Deine Anwesen-Angebote": "Your Property Listings",
+    "Füge nur die Anwesen hinzu, die du wirklich anbieten möchtest. Maximal 50.": "Add only the properties you actually want to offer. Maximum 50.",
+    "Bild gespeichert – bleibt erhalten, wenn du kein neues auswählst.": "Image saved — it will remain unless you select a new one.",
+    "Anwesen hinzufügen": "Add Property",
+    "Änderung": "Change",
+    "Rolle auswählen": "Select Role",
+    "Server-Emoji auswählen": "Select Server Emoji",
+    "Prüft den aktuellen Bot-Prozess und die wichtigsten Berechtigungen auf diesem Server. ": "Checks the current bot process and the key permissions on this server. ",
+    "Hinweis: Discord-Berechtigungen können durch Kanal-Overrides eingeschränkt sein. ": "Note: Discord permissions may be restricted by channel overrides. ",
+    "Textkanäle": "Text Channels",
+    "Die Übersicht zeigt nur gültige Datensätze. Für aktuelle Namen muss der Spieler im Discord-Cache verfügbar sein.": "The overview shows only valid records. For current names, the player must be available in the Discord cache.",
+    "Premium-Server freischalten": "Grant Premium to Servers",
+    "Nur konfigurierte Dashboard-Administratoren sehen diese Seite. Markiere die Server, die manuell Premium erhalten sollen.": "Only configured dashboard administrators can see this page. Select the servers that should receive Premium manually.",
+    "Premium-Server speichern": "Save Premium Servers",
+    "Zur Übersicht": "Back to Overview",
+    "Standard-Pausenlänge (Minuten)": "Default Break Length (Minutes)",
+    "Eigener Kanal für ": "Custom Channel for ",
+    "Wenn ausgeschaltet, werden die Economy-Befehle in diesem Server blockiert. Andere Server bleiben unverändert.": "When disabled, economy commands are blocked on this server. Other servers remain unaffected.",
+    "Diese Werte werden in derselben SQLite-Tabelle gespeichert, die die Economy-Befehle lesen. Änderungen wirken auf die Economy-Funktionen, sobald das Economy-Modul geladen ist.": "These values are stored in the same SQLite table used by economy commands. Changes take effect when the Economy module is loaded.",
+    "Cooldowns werden in Sekunden angegeben. Bereits vorhandene Kontostände werden nicht zurückgesetzt; das Startguthaben gilt für neu angelegte Konten.": "Cooldowns are specified in seconds. Existing balances are not reset; starting balances apply to newly created accounts.",
+    "Platzhalter: ": "Placeholders: ",
+    "Übernommen": "Claimed",
+    "Emoji für Anfrage ": "Emoji for Request ",
+    "Discord-Berechtigungen fehlen": "Missing Discord Permissions",
+    "Gib dem Bot im ausgewählten Panel-Kanal diese Berechtigungen: ": "Give the bot these permissions in the selected panel channel: ",
+    "Panel konnte nicht veröffentlicht werden": "Could Not Publish Panel",
+    "Prüfe die Railway-Logs nach ": "Check the Railway logs for ",
+    "OK": "OK",
+    "Prüfen": "Check",
+    "Text- und Voice-Kanäle": "Text and Voice Channels",
+
     "Eigenschaften speichern": "Save Properties",
     "Speichern & Angebote veröffentlichen / aktualisieren": "Save & Publish / Update Listings",
     "Kauf-Tickets werden privat für Käufer und Staff erstellt. Staff kann Zahlungen eintragen; erst bei vollständiger Zahlung kann ein Anwesen als verkauft markiert werden.": "Purchase tickets are created privately for buyers and staff. Staff can record payments; a property can be marked as sold only after full payment.",
