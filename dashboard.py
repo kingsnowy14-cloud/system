@@ -1014,7 +1014,7 @@ td{{vertical-align:top;overflow-wrap:anywhere}}
 .iw-hero h1{{font-size:clamp(28px,4vw,42px);margin:10px 0 6px;letter-spacing:-.04em}}.iw-hero p{{color:#c4cbe0;margin:0 0 12px}}.iw-hero small,.iw-kicker{{font-size:10px;letter-spacing:.16em;color:#aeb9ff;font-weight:900}}
 .iw-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:0 0 32px}}.iw-metrics>div{{padding:15px 17px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.025)}}.iw-metrics small,.iw-metrics strong{{display:block}}.iw-metrics small{{color:var(--muted);font-size:11px}}.iw-metrics strong{{font-size:25px;margin-top:5px}}
 .iw-section{{margin:0 0 34px}}.iw-heading{{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:0 0 14px}}.iw-heading h2{{font-size:21px;margin:5px 0}}.iw-heading p,.iw-category-subtitle{{color:var(--muted);font-size:12px;margin:0}}.iw-heading>a{{font-size:12px;color:#b9c2ff;font-weight:800;white-space:nowrap}}
-.iw-card-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}.iw-module-card,.iw-popular-card{{display:flex;align-items:center;gap:11px;min-width:0;min-height:88px;padding:13px;border:1px solid var(--border);border-radius:13px;background:rgba(9,14,27,.34);color:var(--text);text-decoration:none;transition:transform .16s,border-color .16s,background .16s}}.iw-popular-card{{border-color:rgba(139,157,255,.22);background:linear-gradient(135deg,rgba(99,102,241,.11),rgba(255,255,255,.025))}}.iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-2px);border-color:rgba(139,157,255,.5);background:rgba(99,102,241,.09)}}.iw-icon{{display:grid;place-items:center;flex:0 0 38px;height:38px;border-radius:11px;background:rgba(139,157,255,.12);font-size:19px}}.iw-module-card>span:nth-child(2),.iw-popular-card>span:nth-child(2){{flex:1;min-width:0}}.iw-module-card strong,.iw-module-card small,.iw-popular-card strong,.iw-popular-card small{{display:block}}.iw-module-card strong,.iw-popular-card strong{{font-size:12px}}.iw-module-card small,.iw-popular-card small{{margin-top:4px;color:var(--muted);font-size:10px;line-height:1.45}}.iw-arrow{{color:#aeb9ff}}
+.iw-card-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}}.iw-module-card,.iw-popular-card{{display:flex;align-items:center;gap:14px;min-width:0;min-height:116px;padding:18px;border:1px solid var(--border);border-radius:13px;background:rgba(9,14,27,.34);color:var(--text);text-decoration:none;transition:transform .16s,border-color .16s,background .16s}}.iw-popular-card{{border-color:rgba(139,157,255,.22);background:linear-gradient(135deg,rgba(99,102,241,.11),rgba(255,255,255,.025))}}.iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-2px);border-color:rgba(139,157,255,.5);background:rgba(99,102,241,.09)}}.iw-icon{{display:grid;place-items:center;flex:0 0 48px;height:48px;border-radius:13px;background:rgba(139,157,255,.12);font-size:24px}}.iw-module-card>span:nth-child(2),.iw-popular-card>span:nth-child(2){{flex:1;min-width:0}}.iw-module-card strong,.iw-module-card small,.iw-popular-card strong,.iw-popular-card small{{display:block}}.iw-module-card strong,.iw-popular-card strong{{font-size:15px}}.iw-module-card small,.iw-popular-card small{{margin-top:6px;color:var(--muted);font-size:12px;line-height:1.5}}.iw-arrow{{color:#aeb9ff}}
 .iw-category{{margin:0 0 22px;padding:20px;border:1px solid var(--border);border-radius:17px;background:linear-gradient(145deg,rgba(255,255,255,.025),rgba(255,255,255,.008))}}.iw-category>h2{{font-size:18px;margin:0 0 4px}}.iw-category-subtitle{{margin-bottom:15px}}
 .module-nav{{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;overflow-x:auto;margin:0 0 18px;padding:10px;border:1px solid var(--border);border-radius:13px;background:rgba(9,14,27,.72);scrollbar-width:thin}}
 .module-nav-title{{flex:0 0 auto;padding:0 7px;color:var(--muted);font-size:10px;font-weight:900;letter-spacing:.12em}}
@@ -6741,7 +6741,7 @@ def guild_page(guild_id):
                             secure_cfg[config_key] = int(request.form[field]) if request.form[field] else None
                     raw_domains = request.form.get("secure_blocked_domains") if "secure_blocked_domains" in request.form else None
                     domains = []
-                    for domain in raw_domains.splitlines():
+                    for domain in (raw_domains or "").splitlines():
                         domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
                         if domain and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain):
                             if domain not in domains:
@@ -7241,14 +7241,16 @@ def guild_security_center(guild_id):
         return response
     gid = str(guild.id)
     items = [
-        ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security#protection-anti_raid_enabled"),
-        ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security#protection-anti_nuke_enabled"),
+        ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security&module=anti_raid#settings-panel"),
+        ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security&module=anti_nuke#settings-panel"),
         ("🤖", "AutoMod", "Aktiviert die automatische Spam- und Flood-Erkennung.", f"/guild/{gid}?section=general#automod_enabled"),
-        ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security#protection-anti_scam_action"),
-        ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security#protection-anti_invite_action"),
-        ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security#protection-anti_link_action"),
-        ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}/ping-protection"),
-        ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security#protection-anti_alt_action"),
+        ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security&module=anti_scam#settings-panel"),
+        ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security&module=anti_invite#settings-panel"),
+        ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security&module=anti_link#settings-panel"),
+        ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}?section=security&module=ping#settings-panel"),
+        ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security&module=anti_alt#settings-panel"),
+        ("💬", "Anti-Spam", "Erkennt wiederholte oder unerwünschte Nachrichten.", f"/guild/{gid}?section=security&module=anti_spam#settings-panel"),
+        ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security&module=anti_flood#settings-panel"),
         ("💬", "Anti-Spam", "Erkennt wiederholte oder unerwünschte Nachrichten.", f"/guild/{gid}?section=security&module=anti_spam#settings-panel"),
         ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security&module=anti_flood#settings-panel"),
         ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
