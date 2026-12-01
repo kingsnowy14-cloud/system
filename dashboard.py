@@ -6647,13 +6647,6 @@ def guild_page(guild_id):
                     if selected_bot_language not in {"auto", "en", "de"}:
                         abort(400, "Please select a supported bot language.")
                     cfg["bot_language"] = selected_bot_language
-                if settings_section == "general":
-                    for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
-                        field = f"automod_whitelist_{kind}s"
-                        selected = request.form.getlist(field)
-                        if any(value not in allowed_ids for value in selected):
-                            abort(400, "Ungültige AutoMod-Whitelist-Auswahl.")
-                        cfg[f"protection_automod_whitelist_{kind}_ids"] = sorted({int(value) for value in selected if value.isdigit()})
                 if settings_section == "channels":
                     for key in CHANNEL_SETTINGS:
                         if key not in request.form:
