@@ -7021,16 +7021,15 @@ async def security_log(guild: discord.Guild, title: str, description: str, color
             system = "ping"
         elif "link-schutz" in title_key:
             system = "anti_link"
-        elif "anti-flood" in title_key:
-            system = "anti_flood"
-        elif "nachrichtenschutz" in title_key:
-            system = "anti_spam"
+        elif "anti-flood" in title_key or "nachrichtenschutz" in title_key or "anti-spam" in title_key:
+            system = "automod"
         elif "neues discord-konto" in title_key or "new discord account" in title_key:
             system = "anti_alt"
     if system:
         translated_titles = {
-            "anti_spam": "🛡️ Anti-Spam Protection Triggered",
-            "anti_flood": "🛡️ Anti-Flood Protection Triggered",
+            "automod": "🛡️ Spam & Flood Protection Triggered",
+            "anti_spam": "🛡️ Spam & Flood Protection Triggered",
+            "anti_flood": "🛡️ Spam & Flood Protection Triggered",
             "anti_link": "🚨 Link Protection Triggered",
             "anti_scam": "🎣 Anti-Scam Protection Triggered",
             "anti_invite": "🔗 Anti-Invite Protection Triggered",
@@ -7046,7 +7045,10 @@ async def security_log(guild: discord.Guild, title: str, description: str, color
         if not isinstance(channel_map, dict):
             channel_map = {}
         target_ids = []
-        for raw_id in (channel_map.get(system), cfg.get("protection_log_channel_id")):
+        dedicated_channel_id = channel_map.get(system)
+        if system in {"automod", "anti_spam", "anti_flood"}:
+            dedicated_channel_id = dedicated_channel_id or channel_map.get("automod") or channel_map.get("anti_spam") or channel_map.get("anti_flood")
+        for raw_id in (dedicated_channel_id, cfg.get("protection_log_channel_id")):
             try:
                 channel_id = int(raw_id) if raw_id else None
             except (TypeError, ValueError):
