@@ -46,7 +46,8 @@ def guild_state(guild_id):
     changed = str(guild_id) not in db
     cfg = db.setdefault(str(guild_id), {})
     defaults = {
-        "log_channel_id": None, "verify_channel_id": None, "verified_role_id": None,
+        "log_channel_id": None, "log_channels": {}, "global_log_channel_id": None, "alert_role_id": None, "protection_logs_enabled": False,
+        "verify_channel_id": None, "verified_role_id": None,
         "unverified_role_id": None, "alt_min_days": 7, "alt_alerts_enabled": True,
         "scam_enabled": False, "blocked_domains": [], "lockdown": None,
     }
@@ -73,12 +74,47 @@ def bot_member(guild):
     return guild.me or guild.get_member(guild._state.self_id)
 
 
-async def send_log(guild, message):
+async def send_log(guild, message, system=None):
     cfg = guild_state(guild.id)
-    channel = guild.get_channel(cfg.get("log_channel_id")) if cfg.get("log_channel_id") else None
-    if isinstance(channel, discord.TextChannel):
+    if not cfg.get("protection_logs_enabled", False):
+        return
+    if system is None:
+        lower = str(message).casefold()
+        if "verification" in lower:
+            system = "verification"
+        elif "lockdown" in lower:
+            system = "lockdown"
+        elif "backup" in lower:
+            system = "backup"
+        elif "new account" in lower or "unverified role" in lower:
+            system = "anti_alt"
+        elif "link filter" in lower or "scam filter" in lower:
+            system = "anti_scam"
+        else:
+            system = "security_suite"
+    channel_map = cfg.get("log_channels", {}) if isinstance(cfg.get("log_channels", {}), dict) else {}
+    target_ids = []
+    for raw_id in (channel_map.get(system), cfg.get("global_log_channel_id"), cfg.get("log_channel_id")):
         try:
-            await channel.send(message[:1900], allowed_mentions=discord.AllowedMentions.none())
+            channel_id = int(raw_id) if raw_id else None
+        except (TypeError, ValueError):
+            channel_id = None
+        if channel_id and channel_id not in target_ids:
+            target_ids.append(channel_id)
+    channels = [guild.get_channel(channel_id) for channel_id in target_ids]
+    channels = [channel for channel in channels if isinstance(channel, discord.TextChannel)]
+    if not channels:
+        return
+    role_id = cfg.get("alert_role_id")
+    role = guild.get_role(int(role_id)) if role_id else None
+    global_id = int(cfg.get("global_log_channel_id") or 0)
+    ping_channel_id = global_id if global_id in {channel.id for channel in channels} else channels[0].id
+    for channel in channels:
+        ping_here = bool(role and channel.id == ping_channel_id)
+        content = (f"<@&{role.id}> " if ping_here else "") + message[:1800]
+        allowed = discord.AllowedMentions(roles=[role] if ping_here else [], users=False, everyone=False)
+        try:
+            await channel.send(content=content, allowed_mentions=allowed)
         except discord.HTTPException:
             pass
 
