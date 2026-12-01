@@ -1053,11 +1053,7 @@ async def id_command(interaction: discord.Interaction, user_id: str):
         )
     await interaction.followup.send(embed=embed, ephemeral=True)
 
-@bot.tree.command(name="serverbackup", description="Stellt einen IronWolf-Server-Backup-Code in diesem Server wieder her.")
-@app_commands.default_permissions(manage_guild=True)
-@app_commands.describe(code="Der 8-stellige Server-Backup-Code")
-@app_commands.guild_only()
-async def serverbackup_command(interaction: discord.Interaction, code: str):
+async def _restore_server_backup(interaction: discord.Interaction, code: str):
     """Restore a dashboard-generated snapshot; requires Manage Server in the target guild."""
     permissions = getattr(interaction.user, "guild_permissions", None)
     if not permissions or not (permissions.administrator or permissions.manage_guild):
@@ -1118,6 +1114,19 @@ async def serverbackup_command(interaction: discord.Interaction, code: str):
     embed.set_footer(text="Powered by IronWolf · This backup code has now been redeemed")
     await interaction.followup.send(embed=embed, ephemeral=True)
 
+@bot.tree.command(name="serverbackup", description="Restore a server backup using an 8-character code.")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(code="The 8-character server backup code")
+@app_commands.guild_only()
+async def serverbackup_command(interaction: discord.Interaction, code: str):
+    await _restore_server_backup(interaction, code)
+
+@bot.tree.command(name="serverbackupcode", description="Restore a server backup using an 8-character code.")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(code="The 8-character server backup code")
+@app_commands.guild_only()
+async def serverbackupcode_command(interaction: discord.Interaction, code: str):
+    await _restore_server_backup(interaction, code)
 
 @bot.listen("on_member_join")
 async def restore_member_roles_from_server_backup(member):
@@ -4484,47 +4493,6 @@ async def activity_report(interaction: discord.Interaction, tage: app_commands.R
 
 # ----------------------------- PREFIX COMMANDS -----------------------------
 
-@bot.command(name="stats")
-async def stats_command(ctx, member: discord.Member = None):
-    """Show message and voice-channel statistics for yourself or another member."""
-    # Silently ignore !stats on the specified IronWolf server.
-    if ctx.guild is not None and ctx.guild.id == 1561027077984227371:
-        return
-    if ctx.guild is None:
-        await ctx.reply("This command can only be used in a server.", mention_author=False)
-        return
-
-    target = member or ctx.author
-    stats = get_user_stats(ctx.guild.id, target.id)
-    voice_seconds = int(stats.get("voice_seconds", 0))
-
-    # Include the current voice session if the member is connected right now.
-    started_at = _active_voice_sessions.get((ctx.guild.id, target.id))
-    if started_at is not None:
-        voice_seconds += max(
-            0, int((datetime.now(timezone.utc) - started_at).total_seconds())
-        )
-
-    embed = create_embed(
-        title=f"📊 Stats for {target.display_name}",
-        color=discord.Color.blurple(),
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_thumbnail(url=target.display_avatar.url)
-    embed.add_field(
-        name="💬 Messages",
-        value=f"{int(stats.get('messages', 0)):,}".replace(",", "."),
-        inline=True,
-    )
-    embed.add_field(
-        name="🔊 Time in Voice Channels",
-        value=format_duration(voice_seconds),
-        inline=True,
-    )
-    set_ironwolf_footer(embed, ctx.guild, "Statistics are counted from the time this system was enabled.")
-    await ctx.reply(embed=embed, mention_author=False)
-
-
 @bot.command(name="anmeldepannel", aliases=["anmeldepanel"])
 @commands.has_guild_permissions(manage_guild=True)
 async def anmeldepannel(ctx):
@@ -6047,66 +6015,6 @@ async def verify_command(
         f"Rolle vergeben: {rolle_geben.mention}; Rolle entfernen: {rolle_entfernen.mention if rolle_entfernen else 'keine'}.",
         ephemeral=True,
     )
-
-
-@bot.tree.command(name="verify-setup", description="Configure verification, its method and button")
-@app_commands.checks.has_permissions(manage_guild=True)
-@app_commands.describe(
-    kanal="Kanal, in dem das Verifizierungs-Panel erscheint",
-    verifiziert="Rolle für erfolgreich verifizierte Mitglieder",
-    unverified="Optionale Rolle für noch nicht verifizierte Mitglieder",
-    modus="One click or image CAPTCHA with three answer choices",
-    button_text="Beschriftung des Verifizierungsbuttons",
-    emoji="Emoji für den Verifizierungsbutton",
-)
-@app_commands.choices(modus=[
-    app_commands.Choice(name="Ein Klick", value="click"),
-    app_commands.Choice(name="Code eingeben", value="code"),
-])
-async def verify_setup(
-    interaction: discord.Interaction,
-    kanal: discord.TextChannel,
-    verifiziert: discord.Role,
-    unverified: discord.Role = None,
-    modus: app_commands.Choice[str] = None,
-    button_text: str = "Regeln akzeptieren / Verifizieren",
-    emoji: str = "✅",
-):
-    bot_member = interaction.guild.me if interaction.guild else None
-    if not bot_member or verifiziert.is_default() or verifiziert >= bot_member.top_role or (unverified and unverified >= bot_member.top_role):
-        await interaction.response.send_message("The bot role must be above the verification roles.", ephemeral=True)
-        return
-    mode_value = modus.value if modus else "click"
-    cfg = guild_config(interaction.guild_id)
-    cfg["verify_channel"] = kanal.id
-    cfg["verified_role"] = verifiziert.id
-    cfg["unverified_role"] = unverified.id if unverified else None
-    cfg["verify_mode"] = mode_value
-    cfg["verify_button_label"] = button_text
-    cfg["verify_button_emoji"] = emoji
-    cfg["verify_embed_title"] = "✅ Server-Verifizierung"
-    cfg["verify_embed_description"] = (
-        "Lies die Serverregeln und klicke auf den Button. "
-        + ("Then solve an image CAPTCHA by selecting the matching code from three options."
-           if mode_value == "code" else "Du wirst direkt verifiziert.")
-    )
-    save_json(CONFIG_FILE, config)
-    embed = create_embed(
-        title="✅ Server-Verifizierung",
-        description=(
-            "Lies die Serverregeln und klicke auf den Button. "
-            + ("Then solve an image CAPTCHA by selecting the matching code from three options."
-               if mode_value == "code"
-               else "Du wirst direkt verifiziert.")
-        ),
-        color=discord.Color.green(),
-    )
-    verified_count = len(verifiziert.members)
-    embed.set_footer(text=f"IronWolf · Verify User: {verified_count}")
-    verification_message = await kanal.send(embed=embed, view=VerifyView(button_text, emoji, mode_value))
-    cfg["verify_message_id"] = verification_message.id
-    save_json(CONFIG_FILE, config)
-    await interaction.response.send_message(f"Verifizierungs-Panel in {kanal.mention} erstellt.", ephemeral=True)
 
 
 @bot.tree.command(name="poll", description="Create a poll with two to four options")
@@ -12238,14 +12146,6 @@ async def _run_developerbuild(ctx, allow_any_server=True):
             pass
 
 
-@bot.command(name="developerbuild")
-@commands.guild_only()
-async def developerbuild(ctx):
-    """Create the developer community structure on any server for the authorized member."""
-    # The global prefix-command check restricts this command to member ID 1493110334280564807.
-    await _run_developerbuild(ctx, allow_any_server=True)
-
-
 class _DeveloperBuildInteractionContext:
     """Small context adapter so the same builder can serve prefix and slash commands."""
     def __init__(self, interaction):
@@ -13831,13 +13731,6 @@ async def translate_command_error(ctx, error):
         original = getattr(error, "original", error)
         print(f"[TRANSLATE] Command error: {type(original).__name__}: {original}", flush=True)
         await ctx.reply("The translation channel could not be configured. Check the bot logs for details.", mention_author=False)
-
-
-@bot.command(name="language", aliases=["lang"])
-async def language_command(ctx, language: str = "en"):
-    """Keep personal language preferences fixed to English."""
-    set_user_language(ctx.author.id, "en")
-    await ctx.reply("English is the only supported language for IronWolf.", mention_author=False)
 
 
 @bot.command(name="serverlanguage", aliases=["serverlang"])
