@@ -6665,9 +6665,19 @@ def guild_page(guild_id):
                         cfg[key] = int(raw) if raw else None
                 if settings_section == "security":
                     protection_module = request.form.get("protection_module", "").strip()
-                    valid_protection_modules = {"anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
+                    valid_protection_modules = {"automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
                     if protection_module and protection_module not in valid_protection_modules:
                         abort(400, "Ungültiges Schutzmodul.")
+                    if protection_module == "automod":
+                        cfg["automod_enabled"] = request.form.get("automod_enabled") == "on"
+                        for key, minimum, maximum, default in (("automod_threshold", 3, 20, 6), ("automod_window_seconds", 3, 30, 8), ("automod_timeout_minutes", 1, 60, 2)):
+                            try:
+                                value = int(request.form.get(key, str(cfg.get(key, default))).strip())
+                            except (TypeError, ValueError):
+                                abort(400, f"{key}: Bitte eine ganze Zahl eingeben.")
+                            if not minimum <= value <= maximum:
+                                abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
+                            cfg[key] = value
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
                         if key in request.form:
                             cfg[key] = request.form.get(key) == "on"
@@ -6752,7 +6762,7 @@ def guild_page(guild_id):
                         secure_cfg["blocked_domains"] = domains
                     if any(key in request.form for key in ("secure_alt_alerts_enabled", "secure_alt_min_days", "secure_scam_enabled", "secure_log_channel", "secure_verify_channel", "secure_verified_role", "secure_unverified_role", "secure_blocked_domains")):
                         save_security_guild_state(guild.id, secure_cfg)
-                    whitelist_modules = (protection_module,) if protection_module else ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke")
+                    whitelist_modules = (protection_module,) if protection_module else ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod")
                     for module in whitelist_modules:
                         for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
                             field = f"protection_whitelist:{module}:{kind}s"
@@ -6837,17 +6847,11 @@ def guild_page(guild_id):
             settings_html += '<label for="goodbye_channel">Goodbye channel</label><select id="goodbye_channel" name="goodbye_channel">' + options(channels, cfg.get("goodbye_channel")) + '</select>'
             for key, label in TEXT_SETTINGS.items():
                 settings_html += f'<label for="{key}">{label["label"]}</label><small>{label["help"]}</small><textarea id="{key}" name="{key}" maxlength="{label["max_length"]}">{html.escape(str(cfg.get(key, "")))}</textarea>'
-            settings_html += '<h3>AutoMod-Whitelist</h3><p class="muted">Diese Ausnahmen gelten ausschließlich für AutoMod.</p>'
-            settings_html += _whitelist_picker("automod_whitelist_roles", roles, cfg.get("protection_automod_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-automod-roles")
-            settings_html += _whitelist_picker("automod_whitelist_channels", channels, cfg.get("protection_automod_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-automod-channels")
-            for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
+            for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed"):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check" id="protection-{key}"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
-            settings_html += "<h3>Configure AutoMod</h3>"
-            for key, label, minimum, maximum, default in [("automod_threshold", "Messages before spam detection", 3, 20, 6), ("automod_window_seconds", "Spam detection window (seconds)", 3, 30, 8), ("automod_timeout_minutes", "Timeout duration (minutes)", 1, 60, 2)]:
-                value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
-                settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
+
             checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
             settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
         if section == "channels":
@@ -6868,7 +6872,7 @@ def guild_page(guild_id):
             settings_html += f'<label for="tempvoice_category">{CATEGORY_SETTINGS["tempvoice_category"]}</label><select id="tempvoice_category" name="tempvoice_category">{category_options}</select>'
         if section == "security":
             protection_module = request.args.get("module", "").strip()
-            if protection_module not in {"anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}:
+            if protection_module not in {"automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}:
                 protection_module = ""
             if protection_module:
                 settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
