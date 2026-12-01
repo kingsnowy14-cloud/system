@@ -226,7 +226,7 @@ class SecuritySuite(commands.Cog):
                 failed.append(channel.name)
         cfg["lockdown"] = {"started_at": datetime.now(timezone.utc).isoformat(), "send_messages": snapshot}
         save_guild_state(guild.id, cfg)
-        await send_log(guild, f"🔒 Lockdown gestartet von {interaction.user} ({interaction.user.id}). Geänderte Kanäle: {changed}; fehlgeschlagen: {len(failed)}.")
+        await send_log(guild, f"🔒 Lockdown started by {interaction.user} ({interaction.user.id}). Channels changed: {changed}; failed: {len(failed)}.")
         details = f"🔒 Lockdown ausgeführt: {changed} Text-, Ankündigungs- und Forumkanäle gesperrt."
         if failed:
             details += "\nNicht geändert: " + ", ".join(failed[:10])
@@ -267,7 +267,7 @@ class SecuritySuite(commands.Cog):
         cfg["lockdown"] = ({"started_at": lockdown.get("started_at"), "send_messages": remaining} if remaining else None)
         save_guild_state(guild.id, cfg)
         await send_log(guild, f"🔓 Lockdown aufgehoben von {interaction.user} ({interaction.user.id}). Wiederhergestellt: {restored}; fehlgeschlagen: {len(failed)}.")
-        message = f"🔓 Rechte für {restored} Kanäle wiederhergestellt; übersprungen (gelöscht/anderer Typ): {skipped}."
+        message = f"🔓 Permissions restored for {restored} channels; skipped (deleted/different type): {skipped}."
         if failed:
             message += "\nFehlgeschlagen: " + ", ".join(failed[:10]) + "\nDer Lockdown-Zustand bleibt zur Nachbearbeitung gespeichert."
         await interaction.followup.send(message, ephemeral=True)
