@@ -653,6 +653,7 @@ DEFAULT_GUILD_CONFIG = {
     "protection_logs_enabled": False,
     "protection_log_channel_id": None,
     "protection_alert_role_id": None,
+    "protection_log_channels": {},
     "verify_channel": None,
     "verified_role": None,
     "unverified_role": None,
@@ -3354,7 +3355,7 @@ async def moderation_warn(interaction: discord.Interaction, mitglied: discord.Me
     except (discord.Forbidden, discord.HTTPException):
         pass
     await interaction.response.send_message(f"⚠️ {mitglied.mention} wurde verwarnt. Verwarnungen insgesamt: **{len(records)}**. Grund: {grund[:500]}", ephemeral=True)
-    await security_log(interaction.guild, "⚠️ Mitglied verwarnt", f"Mitglied: {mitglied.mention} (`{mitglied.id}`)\nModerator: {interaction.user.mention}\nGrund: {grund[:800]}", discord.Color.orange())
+    await security_log(interaction.guild, "⚠️ Mitglied verwarnt", f"Member: {mitglied.mention} (`{mitglied.id}`)\nModerator: {interaction.user.mention}\nGrund: {grund[:800]}", discord.Color.orange())
 
 
 @bot.tree.command(name="warnings", description="Show saved warnings for a member")
@@ -3503,7 +3504,7 @@ async def moderation_clean(
         deleted = await channel.purge(limit=anzahl, check=should_delete, bulk=True, reason=f"/clean von {interaction.user} ({interaction.user.id}); Typ: {typ.value}")
         await interaction.followup.send(
             f"🧹 **Bereinigung abgeschlossen**\n"
-            f"**Kanal:** {channel.mention}\n"
+            f"**Channel:** {channel.mention}\n"
             f"**Auswahl:** {typ.name}\n"
             f"**Durchsuchte Nachrichten:** maximal {anzahl}\n"
             f"**Gelöscht:** {len(deleted)} Nachricht(en)"
@@ -4234,7 +4235,7 @@ async def case_command(interaction: discord.Interaction, nummer: app_commands.Ra
     if not case:
         await interaction.response.send_message("This case was not found. Cases will be recorded from now on.", ephemeral=True)
         return
-    embed = create_embed(title=f"Moderationsfall #{case['id']}", description=f"**Aktion:** {case['action']}\n**Member:** <@{case['user_id']}>\n**Moderator:** <@{case['moderator_id']}>\n**Grund:** {case['reason']}\n**Zeit:** {case['timestamp']}", color=discord.Color.orange())
+    embed = create_embed(title=f"Moderationsfall #{case['id']}", description=f"**Action:** {case['action']}\n**Member:** <@{case['user_id']}>\n**Moderator:** <@{case['moderator_id']}>\n**Grund:** {case['reason']}\n**Zeit:** {case['timestamp']}", color=discord.Color.orange())
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -5192,7 +5193,7 @@ async def social_alert_status(interaction: discord.Interaction):
             last_error = str(alert.get("last_error") or "Keiner")[:160]
             embed.add_field(
                 name=f"{str(alert.get('platform', key)).capitalize()} · {str(alert.get('source', 'Quelle'))[:80]} · {state}",
-                value=f"**Kanal:** {channel.mention if channel else 'Nicht gefunden'}\n**Ping:** {role.mention if role else 'Aus'}\n**Letzter Check:** {last_check}\n**Fehler:** {last_error}",
+                value=f"**Kanal:** {channel.mention if channel else 'Nicht gefunden'}\n**Ping:** {role.mention if role else 'Aus'}\n**Letzter Check:** {last_check}\n**Error:** {last_error}",
                 inline=False,
             )
         if len(alerts) > 25:
@@ -5220,7 +5221,7 @@ async def social_alert_diagnose(interaction: discord.Interaction):
             error = "Twitch-Zugangsdaten fehlen (siehe oben)."
         embed.add_field(
             name=f"{str(alert.get('platform', key)).capitalize()} · {str(alert.get('source', 'Quelle'))[:70]}",
-            value=f"**Aktiv:** {'Ja' if alert.get('enabled') else 'Nein'}\n**Letzter Check:** {last_check}\n**Letzter Erfolg:** {last_success}\n**Letzter Fehler:** {error}",
+            value=f"**Aktiv:** {'Ja' if alert.get('enabled') else 'Nein'}\n**Letzter Check:** {last_check}\n**Letzter Erfolg:** {last_success}\n**Letzter Error:** {error}",
             inline=False,
         )
     if len(alerts) > 20:
@@ -5480,6 +5481,7 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
 
     await protection_log(
         message.guild,
+        "automod",
         "🛡️ AutoMod Protection Triggered",
         f"**Member:** {member.mention} (`{member.id}`)\n"
         f"**Detection:** {reason}\n**Action:** {action}\n"
@@ -5657,9 +5659,10 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
         if isinstance(author, discord.Member)
         else f"**Absender:** {discord.utils.escape_markdown(author_label)}\n"
     )
-    await security_log(
+    await protection_log(
         message.guild,
-        "🚨 Link-Schutz ausgelöst",
+        "link",
+        "🚨 Link Protection Triggered",
         user_log_line
         + sender_details
         + inviter_details
@@ -5711,24 +5714,40 @@ _nuke_handled = set()                   # avoid handling the same audit entry tw
 _nuke_handled_order = deque()           # bounds memory use for long-running bots
 
 
-async def protection_log(guild: discord.Guild, title: str, description: str, color=discord.Color.orange()):
-    """Send AutoMod/flood/spam incidents to the single Protection Logs destination."""
+async def protection_log(guild: discord.Guild, system: str, title: str, description: str, color=discord.Color.orange()):
+    """Send each protection event to its dedicated channel and the optional global channel."""
     cfg = guild_config(guild.id)
     if not cfg.get("protection_logs_enabled", False):
         return
-    channel_id = cfg.get("protection_log_channel_id")
-    channel = guild.get_channel(int(channel_id)) if channel_id else None
-    if not isinstance(channel, discord.TextChannel):
+    channel_map = cfg.get("protection_log_channels", {})
+    if not isinstance(channel_map, dict):
+        channel_map = {}
+    target_ids = []
+    for raw_id in (channel_map.get(system), cfg.get("protection_log_channel_id")):
+        try:
+            channel_id = int(raw_id) if raw_id else None
+        except (TypeError, ValueError):
+            channel_id = None
+        if channel_id and channel_id not in target_ids:
+            target_ids.append(channel_id)
+    channels = [guild.get_channel(channel_id) for channel_id in target_ids]
+    channels = [channel for channel in channels if isinstance(channel, discord.TextChannel)]
+    if not channels:
         return
     role_id = cfg.get("protection_alert_role_id")
     role = guild.get_role(int(role_id)) if role_id else None
-    content = f"<@&{role.id}>" if role else None
-    allowed = discord.AllowedMentions(roles=[role] if role else [], users=False, everyone=False)
-    try:
-        embed = create_embed(title=title, description=description, color=color, timestamp=datetime.now(timezone.utc))
-        await channel.send(content=content, embed=embed, allowed_mentions=allowed)
-    except discord.HTTPException:
-        pass
+    # Mention the configured role once only; never send @here or @everyone.
+    global_id = int(cfg.get("protection_log_channel_id") or 0)
+    ping_channel_id = global_id if global_id in {channel.id for channel in channels} else channels[0].id
+    embed = create_embed(title=title, description=description, color=color, timestamp=datetime.now(timezone.utc))
+    for channel in channels:
+        ping_here = bool(role and channel.id == ping_channel_id)
+        content = f"<@&{role.id}>" if ping_here else None
+        allowed = discord.AllowedMentions(roles=[role] if ping_here else [], users=False, everyone=False)
+        try:
+            await channel.send(content=content, embed=embed, allowed_mentions=allowed)
+        except discord.HTTPException:
+            pass
 
 
 async def security_log(guild: discord.Guild, title: str, description: str, color=discord.Color.orange()):
@@ -5794,30 +5813,31 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
     events.append(now)
 
     threshold = max(2, min(10, int(cfg.get("anti_nuke_threshold", 4))))
-    await security_log(
+    await protection_log(
         guild,
-        "🛡️ Anti-Nuke: Aktion erkannt",
-        f"**Akteur:** {actor.mention} (`{actor.id}`)\n"
+        "anti_nuke",
+        "🛡️ Anti-Nuke: Suspicious Action Detected",
+        f"**Actor:** {actor.mention} (`{actor.id}`)\n"
         f"**Aktion:** {discord.utils.escape_markdown(action_name)}\n"
-        f"**Ziel:** {discord.utils.escape_markdown(str(target_name))}\n"
-        f"**Aktionen in 60 Sekunden:** {len(events)}/{threshold}\n"
-        f"**Audit-Grund:** {discord.utils.escape_markdown(reason or 'Keiner')}",
+        f"**Target:** {discord.utils.escape_markdown(str(target_name))}\n"
+        f"**Actions within 60 seconds:** {len(events)}/{threshold}\n"
+        f"**Audit reason:** {discord.utils.escape_markdown(reason or 'Keiner')}",
     )
 
     if len(events) >= threshold:
         try:
             await member.kick(reason=f"Anti-Nuke: {len(events)} destructive actions in 60 seconds")
-            await security_log(
-                guild, "🚨 Anti-Nuke: Mitglied entfernt",
-                f"{actor.mention} wurde nach **{len(events)} verdächtigen Aktionen innerhalb von 60 Sekunden** gekickt.",
+            await protection_log(
+                guild, "anti_nuke", "🚨 Anti-Nuke: Member Removed",
+                f"{actor.mention} was kicked after **{len(events)} suspicious actions within 60 seconds**.",
                 discord.Color.red(),
             )
             events.clear()
         except (discord.Forbidden, discord.HTTPException) as exc:
-            await security_log(
-                guild, "⚠️ Anti-Nuke konnte nicht eingreifen",
-                f"Verdächtiger Akteur: {actor.mention}\n"
-                f"Der Bot konnte ihn nicht kicken. Prüfe die Bot-Rollenposition und die Berechtigung **Mitglieder entfernen**.\n"
+            await protection_log(
+                guild, "anti_nuke", "⚠️ Anti-Nuke Action Failed",
+                f"Suspicious actor: {actor.mention}\n"
+                f"The bot could not kick this member. Check the bot role hierarchy and the **Kick Members** permission.\n"
                 f"Fehler: `{type(exc).__name__}`",
                 discord.Color.red(),
             )
@@ -6610,9 +6630,9 @@ async def on_message(message: discord.Message):
                     except (discord.Forbidden, discord.HTTPException):
                         pass
                     try:
-                        await security_log(guild, "🛡️ Ping-Schutz ausgelöst",
+                        await protection_log(guild, "ping", "🛡️ Ping Protection Triggered",
                             f"**Member:** {message.author.mention} (`{message.author.id}`)\n**Kanal:** {message.channel.mention}\n"
-                            f"**Geschützte Ziele:** {discord.utils.escape_markdown(targets_text)}\n**Nachricht gelöscht:** Ja",
+                            f"**Protected targets:** {discord.utils.escape_markdown(targets_text)}\n**Message deleted:** Yes",
                             discord.Color.orange())
                     except Exception:
                         pass
@@ -6650,6 +6670,7 @@ async def on_message(message: discord.Message):
                 recent.clear()
                 await protection_log(
                     guild,
+                    "automod",
                     "🛡️ AutoMod Flood Protection Triggered",
                     f"**Member:** {message.author.mention} (`{message.author.id}`)\n"
                     f"**Detection:** {count} messages within {window_seconds} seconds.\n"
@@ -7593,9 +7614,10 @@ async def on_member_join(member: discord.Member):
     if not member.bot:
         account_age_seconds = max(0, (datetime.now(timezone.utc) - member.created_at).total_seconds())
         if account_age_seconds < _NEW_ACCOUNT_ALERT_AGE_SECONDS:
-            await security_log(
+            await protection_log(
                 member.guild,
-                "🔎 Neues Discord-Konto beigetreten",
+                "account_alerts",
+                "🔎 New Discord Account Joined",
                 f"{member.mention} (`{member.id}`) ist mit einem erst "
                 f"{account_age_seconds / 3600:.1f} Stunden alten Konto beigetreten. "
                 "Hinweis zur Moderatorenprüfung; keine automatische Strafe.",
@@ -7632,7 +7654,7 @@ async def on_member_join(member: discord.Member):
             joins.popleft()
         raid_threshold = max(3, min(30, int(cfg.get("raid_threshold", 8) or 8)))
         if len(joins) >= raid_threshold and (len(joins) == raid_threshold or len(joins) % raid_threshold == 0):
-            await security_log(member.guild, "Anti-Raid: Beitrittswelle erkannt", f"{len(joins)} Mitglieder sind innerhalb von 60 Sekunden beigetreten. Alarm ausgelöst; automatische Quarantäne ist nicht konfiguriert.", discord.Color.red())
+            await protection_log(member.guild, "anti_raid", "🚨 Anti-Raid: Join Wave Detected", f"{len(joins)} Mitglieder sind innerhalb von 60 Sekunden beigetreten. Alarm ausgelöst; automatische Quarantäne ist nicht konfiguriert.", discord.Color.red())
     # Attribute this join to an invite by comparing its use count with the last snapshot.
     if cfg.get("invite_tracker_enabled") and (cfg.get("invite_log_channel") or cfg.get("invite_leaderboard_channel")) and guild_has_feature(cfg, "invite_tracker"):
         guild_id = member.guild.id
@@ -7734,10 +7756,10 @@ async def on_member_join(member: discord.Member):
     if len(joins) >= threshold and now >= lockdown_until:
         lockdown_until = now + lockdown_seconds
         _raid_lockdown_until[guild_id] = lockdown_until
-        await security_log(
-            member.guild, "🚨 Anti-Raid: Beitrittswelle erkannt",
-            f"**{len(joins)} Mitglieder in {window_seconds} Sekunden.**\n"
-            f"Schutzphase: {lockdown_seconds} Sekunden · Aktion: {cfg.get('raid_action', 'timeout')}.",
+        await protection_log(
+            member.guild, "anti_raid", "🚨 Anti-Raid: Join Wave Detected",
+            f"**{len(joins)} Members in {window_seconds} Sekunden.**\n"
+            f"Protection window: {lockdown_seconds} seconds · Action: {cfg.get('raid_action', 'timeout')}.",
             discord.Color.red(),
         )
 
@@ -7756,16 +7778,16 @@ async def on_member_join(member: discord.Member):
                 age_note = f"Accountalter: {account_age_days} Tage."
                 if min_account_age_days and account_age_days < min_account_age_days:
                     age_note += f" Unter der konfigurierten Altersgrenze von {min_account_age_days} Tagen."
-                await security_log(
-                    member.guild, "🧯 Anti-Raid: Beitritt eingeschränkt",
-                    f"{member.mention} (`{member.id}`) wurde während der aktiven Schutzphase für "
-                    f"{timeout_minutes} Minute(n) timeoutet. {age_note}",
+                await protection_log(
+                    member.guild, "anti_raid", "🧯 Anti-Raid: Join Restricted",
+                    f"{member.mention} (`{member.id}`) was timed out for "
+                    f"{timeout_minutes} minute(s) during the active protection window. {age_note}",
                     discord.Color.orange(),
                 )
             except (discord.Forbidden, discord.HTTPException) as exc:
-                await security_log(
-                    member.guild, "⚠️ Anti-Raid: Timeout fehlgeschlagen",
-                    f"{member.mention} konnte nicht timeoutet werden. Prüfe Moderationsrechte und Rollenposition. "
+                await protection_log(
+                    member.guild, "anti_raid", "⚠️ Anti-Raid: Timeout Failed",
+                    f"{member.mention} could not be timed out. Check moderation permissions and role hierarchy. "
                     f"Fehler: {type(exc).__name__}.",
                     discord.Color.red(),
                 )
@@ -7777,11 +7799,11 @@ async def on_member_join(member: discord.Member):
                 age_note = f"Accountalter: {account_age_days} Tage."
                 if min_account_age_days and account_age_days < min_account_age_days:
                     age_note += f" Unter der konfigurierten Altersgrenze von {min_account_age_days} Tagen."
-                await security_log(
-                    member.guild, "🔎 Anti-Raid: Beitritt während Schutzphase",
-                    f"Mindestens ein Mitglied ist während der Schutzphase beigetreten. "
-                    f"Letzter erfasster Beitritt: {member.mention} (`{member.id}`). {age_note} "
-                    "Keine automatische Moderationsaktion konfiguriert; weitere Hinweise werden gedrosselt.",
+                await protection_log(
+                    member.guild, "anti_raid", "🔎 Anti-Raid: Join During Protection Window",
+                    f"At least one member joined during the protection window. "
+                    f"Most recent join: {member.mention} (`{member.id}`). {age_note} "
+                    "No automatic moderation action is configured; further alerts are rate-limited.",
                     discord.Color.orange(),
                 )
 
