@@ -6797,6 +6797,8 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
         generic_slug = {"links": "anti_link", "invites": "anti_invite", "webhooks": "anti_link", "scams": "anti_scam"}[module]
         allowed_roles.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_role_ids", []) or []) if str(value).isdigit())
         allowed_channels.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_channel_ids", []) or []) if str(value).isdigit())
+        allowed_roles.update(int(value) for value in (cfg.get("protection_wolfshield_whitelist_role_ids", []) or []) if str(value).isdigit())
+        allowed_channels.update(int(value) for value in (cfg.get("protection_wolfshield_whitelist_channel_ids", []) or []) if str(value).isdigit())
         return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
 
     # A role or channel on the general link allow-list bypasses every link
