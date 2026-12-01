@@ -7033,7 +7033,7 @@ def is_security_trusted(member: discord.Member, cfg: dict):
     return False
 
 
-def is_protection_whitelisted(subject, cfg: dict, module: str = None) -> bool:
+def is_protection_whitelisted(subject, cfg: dict, module: str = None, channel_id_override=None) -> bool:
     """Check independent per-protection role/channel allow-lists."""
     if isinstance(subject, discord.Message):
         member = subject.author if isinstance(subject.author, discord.Member) else None
@@ -7042,7 +7042,7 @@ def is_protection_whitelisted(subject, cfg: dict, module: str = None) -> bool:
             return False
     elif isinstance(subject, discord.Member):
         member = subject
-        channel_id = None
+        channel_id = int(channel_id_override) if str(channel_id_override or "").isdigit() else None
     else:
         return False
 
@@ -7116,7 +7116,8 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
     if actor is None or actor.bot:
         return
     member = guild.get_member(actor.id)
-    if member is None or is_security_trusted(member, cfg) or is_protection_whitelisted(member, cfg, "anti_nuke"):
+    nuke_channel_id = target_id if "channel" in str(action_name).casefold() else None
+    if member is None or is_security_trusted(member, cfg) or is_protection_whitelisted(member, cfg, "anti_nuke", nuke_channel_id):
         return
 
     now = time.monotonic()
