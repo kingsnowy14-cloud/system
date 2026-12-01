@@ -169,6 +169,11 @@ def _page(site, page_num=1):
         for i, p in enumerate(pages, 1)
     )
     accent = site.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("accent", ""))) else "#6c63ff"
+    background = site.get("background") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("background", ""))) else "#ffffff"
+    text_color = site.get("text_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("text_color", ""))) else "#172033"
+    font_map = {"modern": "Inter,ui-sans-serif,system-ui,sans-serif", "classic": "Georgia,serif", "round": "Trebuchet MS,sans-serif", "mono": "ui-monospace,monospace"}
+    font = font_map.get(site.get("font"), font_map["modern"])
+    layout_width = "900px" if site.get("layout") == "compact" else "1180px"
     hero = site.get("hero_image") or ""
     hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
     gallery = "".join(
@@ -189,8 +194,8 @@ def _page(site, page_num=1):
 <title>{title}</title><meta name="description" content="{description[:300]}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
 <style>
-:root{{--accent:{accent};--ink:#172033;--muted:#667085;--paper:#fff;--soft:#f5f6fa}}
-*{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}}
+:root{{--accent:{accent};--ink:{text_color};--muted:#667085;--paper:{background};--soft:color-mix(in srgb,{background} 93%,#7b8498);--site-font:{font};--content-width:{layout_width}}}
+*{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 var(--site-font)}}
 a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:#ffffffed;backdrop-filter:blur(14px);border-bottom:1px solid #e9ebf1}}
 .header-inner{{max-width:1180px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
 .brand{{font-size:20px;font-weight:850;letter-spacing:-.7px;text-decoration:none;max-width:38%;overflow-wrap:anywhere}}
@@ -199,7 +204,7 @@ a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:#ffff
 .nav-link{{padding:9px 13px;border-radius:9px;text-decoration:none;color:#596174;font-size:14px;font-weight:650}}
 .nav-link:hover,.nav-link.active{{background:var(--soft);color:var(--accent)}}
 .header-cta,.discord-button{{display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:12px 19px;border-radius:10px;background:var(--accent);color:white;text-decoration:none;font-weight:750;box-shadow:0 7px 20px color-mix(in srgb,var(--accent) 25%,transparent)}}
-main{{max-width:1180px;margin:auto;padding:54px 28px 90px}}
+main{{max-width:var(--content-width);margin:auto;padding:54px 28px 90px}}
 .hero{{display:grid;grid-template-columns:1.04fr .96fr;align-items:center;gap:54px;padding:52px 0 70px}}
 .eyebrow{{font-size:12px;text-transform:uppercase;letter-spacing:2px;color:var(--accent);font-weight:850}}
 h1{{font-size:clamp(42px,6vw,72px);line-height:1.04;letter-spacing:-3px;margin:17px 0 20px;max-width:760px}}
@@ -243,7 +248,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         key = str(guild.id)
         with _LOCK:
             store = _read()
-            site = dict(store.get(key) or {})
+            stored_site = dict(store.get(key) or {})
+            site = dict(stored_site.get("_draft") or stored_site)
         if request.method == "POST":
             if not csrf_ok():
                 abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
@@ -307,19 +313,49 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             updated = {
                 "guild_id": key, "guild_name": guild.name, "slug": slug,
                 "title": title, "description": description, "about": about,
-                "accent": accent, "hero_image": hero_image,
+                "accent": accent, "background": request.form.get("background", site.get("background", "#ffffff")),
+                "text_color": request.form.get("text_color", site.get("text_color", "#172033")),
+                "font": request.form.get("font", site.get("font", "modern")),
+                "layout": request.form.get("layout", site.get("layout", "wide")),
+                "hero_style": request.form.get("hero_style", site.get("hero_style", "split")),
+                "hero_image": hero_image,
                 "discord_invite": discord_invite,
                 "images": images, "links": _links(request.form.get("links", "")) or generated_links,
                 "pages": generated_pages[:5],
                 "updated_by": str(session.get("user_id", "")),
             }
+            for color_key in ("background", "text_color"):
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated[color_key])):
+                    abort(400, "Ungültige Website-Farbe.")
+            if updated["font"] not in {"modern", "classic", "round", "mono"}:
+                updated["font"] = "modern"
+            if updated["layout"] not in {"wide", "compact"}:
+                updated["layout"] = "wide"
+            if updated["hero_style"] not in {"split", "centered", "banner"}:
+                updated["hero_style"] = "split"
+            action = request.form.get("action", "publish")
             with _LOCK:
                 store = _read()
-                store[key] = updated
+                previous = dict(store.get(key) or {})
+                published = previous.get("published")
+                if not isinstance(published, dict) and "_draft" not in previous:
+                    published = {k: v for k, v in previous.items() if not k.startswith("_")}
+                record = dict(updated)
+                record["_draft"] = updated
+                if action == "publish":
+                    record["published"] = updated
+                elif isinstance(published, dict):
+                    record["published"] = published
+                store[key] = record
                 _write(store)
-            return redirect(url_for("ironwolf_studios_editor", guild_id=key, saved="1"))
+            status = "published" if action == "publish" else "draft_saved"
+            return redirect(url_for("ironwolf_studios_editor", guild_id=key, status=status))
         link_text = "\n".join(f'{item.get("label","")} | {item.get("url","")}' for item in site.get("links", []) if isinstance(item, dict))
-        saved = '<div class="notice">Website gespeichert. <a target="_blank" rel="noopener" href="/sites/' + html.escape(site.get("slug", ""), quote=True) + '">Öffentliche Website öffnen ↗</a></div>' if request.args.get("saved") and site else ""
+        saved = ""
+        if request.args.get("status") == "published" and site:
+            saved = '<div class="notice">✓ Website veröffentlicht! Die öffentliche Seite ist jetzt aktualisiert.</div>'
+        elif request.args.get("status") == "draft_saved" and site:
+            saved = '<div class="notice">Entwurf gespeichert. Öffentlich bleibt weiterhin die zuletzt veröffentlichte Version sichtbar.</div>'
         replaced_notice = '<div class="notice">Die bisherige Website wurde gelöscht. Du kannst jetzt eine neue erstellen.</div>' if request.args.get("replaced") else ""
         replace_control = (
             '<form method="post" onsubmit="return confirm(\'Achtung: Deine bisherige Website wird vollständig gelöscht. Auch ihre hochgeladenen Bilder werden entfernt. Möchtest du wirklich eine neue Website erstellen?\');">'
@@ -327,7 +363,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<button type="submit" class="danger">🗑️ Neue Website erstellen (alte ersetzen)</button></form>'
             if site else ""
         )
-        preview = ('<p class="muted">Dein öffentlicher Link: <code>' + html.escape(request.host_url.rstrip("/") + "/sites/" + site.get("slug", "")) + '</code></p>') if site else ""
+        public_url = request.host_url.rstrip("/") + "/sites/" + site.get("slug", "") if site else ""
+        private_url = request.host_url.rstrip("/") + "/guild/" + key + "/website"
+        preview = ('<section class="card"><h2>Deine Website-Links</h2><p>🔒 Privater Editor (nur Server-Admins): <a href="' + html.escape(private_url, quote=True) + '">' + html.escape(private_url) + '</a></p><p>🌍 Öffentliche Website: <a target="_blank" rel="noopener" href="' + html.escape(public_url, quote=True) + '">' + html.escape(public_url) + '</a></p></section>') if site else ""
         body = (
             '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
             '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Änderungen werden direkt veröffentlicht.</p>'
@@ -339,12 +377,18 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<p class="muted">Die KI erstellt Texte und bis zu 5 Seiten. Prompt leer lassen, um die bestehende Website nur zu speichern.</p>'
             + '<label>Discord-Invite-Link (Pflichtfeld)</label><input name="discord_invite" type="url" required placeholder="https://discord.gg/deinserver" value="' + html.escape(site.get("discord_invite", ""), quote=True) + '">'
             + '<p class="muted">Dieser Link erscheint als „Discord beitreten“-Button direkt unter „Made with IronWolf Studios“.</p>'
+            + '<h2>🎨 Design & Darstellung</h2>'
+            + '<label>Akzentfarbe</label><input type="color" name="accent" value="' + html.escape(site.get("accent", "#58c7ff"), quote=True) + '">'
+            + '<label>Hintergrundfarbe</label><input type="color" name="background" value="' + html.escape(site.get("background", "#ffffff"), quote=True) + '">'
+            + '<label>Textfarbe</label><input type="color" name="text_color" value="' + html.escape(site.get("text_color", "#172033"), quote=True) + '">'
+            + '<label>Schriftart</label><select name="font"><option value="modern"' + (' selected' if site.get("font", "modern") == "modern" else '') + '>Modern</option><option value="classic"' + (' selected' if site.get("font") == "classic" else '') + '>Klassisch</option><option value="round"' + (' selected' if site.get("font") == "round" else '') + '>Abgerundet</option><option value="mono"' + (' selected' if site.get("font") == "mono" else '') + '>Monospace</option></select>'
+            + '<label>Seitenbreite</label><select name="layout"><option value="wide"' + (' selected' if site.get("layout", "wide") == "wide" else '') + '>Breit</option><option value="compact"' + (' selected' if site.get("layout") == "compact" else '') + '>Kompakt</option></select>'
             + '<label>Titelbild / Banner (JPG, PNG, WEBP, GIF; max. 4 MB)</label><input type="file" name="hero_image" accept="image/jpeg,image/png,image/webp,image/gif">'
             + '<label>Weitere Bilder (maximal 8 insgesamt, je 4 MB)</label>'
             + '<p id="studio-image-count" data-count="' + str(len(site.get("images", []))) + '" class="muted" role="status">Bereits hochgeladen: ' + str(len(site.get("images", []))) + ' von 8 Bildern. Noch verfügbar: ' + str(max(0, 8 - len(site.get("images", [])))) + '.</p>'
             + '<input id="studio-images" type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>'
             + '<p class="muted">Die Originaldateien bleiben unverändert. Ausgewählte Bilder werden beim Speichern hinzugefügt.</p>'
-            + '<button type="submit">✨ Mit KI erstellen / aktualisieren</button></form>'
+            + '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:20px"><button type="submit" name="action" value="save_draft" style="background:#687386">💾 Entwurf speichern</button><button type="submit" name="action" value="publish">🚀 Publish / Veröffentlichen</button></div></form>'
             + '<script>(function(){const input=document.getElementById("studio-images");const output=document.getElementById("studio-image-count");if(!input||!output)return;const already=Number(output.dataset.count||0);input.addEventListener("change",function(){const selected=input.files.length;const total=already+selected;output.textContent="Bereits hochgeladen: "+already+" von 8. Ausgewählt: "+selected+". Gesamt nach dem Speichern: "+total+" von 8."+(total>8?" Bitte entferne "+(total-8)+" Bild(er).":" Noch verfügbar: "+Math.max(0,8-total)+".");});})();</script>'
             + '</section>'
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
@@ -358,7 +402,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         if not slug:
             abort(404)
         with _LOCK:
-            site = next((dict(value) for value in _read().values() if isinstance(value, dict) and value.get("slug") == slug), None)
+            stored = next((dict(value) for value in _read().values() if isinstance(value, dict) and (value.get("slug") == slug or (isinstance(value.get("published"), dict) and value["published"].get("slug") == slug))), None)
+            site = (stored.get("published") if isinstance(stored.get("published"), dict) else
+                    ({k: v for k, v in stored.items() if not k.startswith("_")} if stored and "_draft" not in stored else None))
         if not site:
             abort(404)
         pages = site.get("pages") if isinstance(site.get("pages"), list) else []
