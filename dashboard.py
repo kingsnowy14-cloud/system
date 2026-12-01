@@ -6581,12 +6581,7 @@ def guild_page(guild_id):
                             if len(value) > meta["max_length"]:
                                 abort(400, f"{meta['label']} is too long.")
                             cfg[key] = value
-                    auto_roles = {str(value) for value in cfg.get("protection_automod_whitelist_role_ids", []) if str(value).isdigit()}
-            auto_channels = {str(value) for value in cfg.get("protection_automod_whitelist_channel_ids", []) if str(value).isdigit()}
-            auto_role_options = ''.join('<option value="' + str(rid) + '"' + (' selected' if str(rid) in auto_roles else '') + '>' + html.escape(rname) + '</option>' for rid, rname in roles)
-            auto_channel_options = ''.join('<option value="' + str(cid) + '"' + (' selected' if str(cid) in auto_channels else '') + '>' + html.escape(cname) + '</option>' for cid, cname in channels)
-            settings_html += '<h3>AutoMod-Whitelist</h3><p class="muted">Diese Ausnahmen gelten ausschließlich für AutoMod.</p><label>Ausgenommene Rollen</label><select name="automod_whitelist_roles" multiple size="4">' + auto_role_options + '</select><label>Ausgenommene Kanäle</label><select name="automod_whitelist_channels" multiple size="4">' + auto_channel_options + '</select>'
-            for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
+                    for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
                         cfg[key] = request.form.get(key) == "on"
                     numeric_settings = {
                         "automod_threshold": (3, 20, 6),
@@ -6794,6 +6789,11 @@ def guild_page(guild_id):
             settings_html += '<label for="goodbye_channel">Goodbye channel</label><select id="goodbye_channel" name="goodbye_channel">' + options(channels, cfg.get("goodbye_channel")) + '</select>'
             for key, label in TEXT_SETTINGS.items():
                 settings_html += f'<label for="{key}">{label["label"]}</label><small>{label["help"]}</small><textarea id="{key}" name="{key}" maxlength="{label["max_length"]}">{html.escape(str(cfg.get(key, "")))}</textarea>'
+            auto_roles = {str(value) for value in cfg.get("protection_automod_whitelist_role_ids", []) if str(value).isdigit()}
+            auto_channels = {str(value) for value in cfg.get("protection_automod_whitelist_channel_ids", []) if str(value).isdigit()}
+            auto_role_options = ''.join('<option value="' + str(rid) + '"' + (' selected' if str(rid) in auto_roles else '') + '>' + html.escape(rname) + '</option>' for rid, rname in roles)
+            auto_channel_options = ''.join('<option value="' + str(cid) + '"' + (' selected' if str(cid) in auto_channels else '') + '>' + html.escape(cname) + '</option>' for cid, cname in channels)
+            settings_html += '<h3>AutoMod-Whitelist</h3><p class="muted">Diese Ausnahmen gelten ausschließlich für AutoMod.</p><label>Ausgenommene Rollen</label><select name="automod_whitelist_roles" multiple size="4">' + auto_role_options + '</select><label>Ausgenommene Kanäle</label><select name="automod_whitelist_channels" multiple size="4">' + auto_channel_options + '</select>'
             for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
