@@ -259,7 +259,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                         old_media.append(old_site["hero_image"])
                     for media_url in old_media:
                         filename = str(media_url).rsplit("/", 1)[-1]
-                        if re.fullmatch(r"[a-f0-9]{32}\\.(?:jpg|png|gif|webp)", filename):
+                        if re.fullmatch(r"[a-f0-9]{32}\.(?:jpg|png|gif|webp)", filename):
                             try:
                                 (_MEDIA / filename).unlink(missing_ok=True)
                             except OSError:
@@ -322,7 +322,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         saved = '<div class="notice">Website gespeichert. <a target="_blank" rel="noopener" href="/sites/' + html.escape(site.get("slug", ""), quote=True) + '">Öffentliche Website öffnen ↗</a></div>' if request.args.get("saved") and site else ""
         replaced_notice = '<div class="notice">Die bisherige Website wurde gelöscht. Du kannst jetzt eine neue erstellen.</div>' if request.args.get("replaced") else ""
         replace_control = (
-            '<form method="post" onsubmit="return confirm(\\'Achtung: Deine bisherige Website wird vollständig gelöscht. Auch ihre hochgeladenen Bilder werden entfernt. Möchtest du wirklich eine neue Website erstellen?\\');">'
+            '<form method="post" onsubmit="return confirm(\'Achtung: Deine bisherige Website wird vollständig gelöscht. Auch ihre hochgeladenen Bilder werden entfernt. Möchtest du wirklich eine neue Website erstellen?\');">'
             + csrf_field() + '<input type="hidden" name="action" value="replace_website">'
             + '<button type="submit" class="danger">🗑️ Neue Website erstellen (alte ersetzen)</button></form>'
             if site else ""
