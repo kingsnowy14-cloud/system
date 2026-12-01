@@ -1058,19 +1058,19 @@ async def _restore_server_backup(interaction: discord.Interaction, code: str):
     permissions = getattr(interaction.user, "guild_permissions", None)
     if not permissions or not (permissions.administrator or permissions.manage_guild):
         await interaction.response.send_message(
-            "⛔ Du brauchst Administrator- oder Server-verwalten-Rechte, um ein Backup einzulösen.",
+            "⛔ You need Administrator or Manage Server permissions to redeem a backup.",
             ephemeral=True,
         )
         return
     normalized = (code or "").strip().upper()
     if not __import__("re").fullmatch(r"[A-F0-9]{8}", normalized):
         await interaction.response.send_message(
-            "❌ Ungültiger Backup-Code. Bitte gib den vollständigen 8-stelligen Code ein.",
+            "❌ Invalid backup code. Enter the complete 8-character code.",
             ephemeral=True,
         )
         return
     if not interaction.guild or not interaction.guild.me:
-        await interaction.response.send_message("❌ Der Server konnte nicht ermittelt werden.", ephemeral=True)
+        await interaction.response.send_message("❌ The server could not be identified.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
@@ -1086,7 +1086,7 @@ async def _restore_server_backup(interaction: discord.Interaction, code: str):
             flush=True,
         )
         await interaction.followup.send(
-            "❌ Die Wiederherstellung ist fehlgeschlagen. Prüfe die Bot-Berechtigungen und Railway-Logs.",
+            "❌ Backup restoration failed. Check bot permissions and Railway logs.",
             ephemeral=True,
         )
         return
