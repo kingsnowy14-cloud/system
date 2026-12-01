@@ -233,16 +233,15 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
 
 
 def _studio_chat_html(guild, history, site, csrf_field):
-    private = request.host_url.rstrip("/") + "/guild/" + str(guild.id) + "/website/preview"
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     rows = []
     for item in (history or [])[-14:]:
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
         rows.append('<article><b>' + who + '</b><p>' + html.escape(str(item.get("text",""))) + '</p></article>')
     chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
-    links = ('<section class="card"><h2>Deine Website</h2><p>🔒 Privater Link: <a href="' + html.escape(private,quote=True) + '">' + html.escape(private) + '</a></p>' +
-             ('<p>🌍 Öffentlich: <a href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
-             '<p><a href="/guild/' + str(guild.id) + '/website/edit">Manuell bearbeiten →</a></p></section>') if site else ""
+    links = ('<section class="card"><h2>Deine Website</h2>' +
+             ('<p>🌍 Öffentlicher Website-Link: <a target="_blank" rel="noopener" href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
+             '<p>Änderungen kannst du weiterhin hier im IronWolf-Dashboard mit der KI vornehmen.</p></section>') if site else ""
     return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:520px;overflow:auto}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
 <header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
@@ -608,8 +607,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             if site else ""
         )
         public_url = request.host_url.rstrip("/") + "/sites/" + site.get("slug", "") if site else ""
-        private_url = request.host_url.rstrip("/") + "/guild/" + key + "/website/preview"
-        preview = ('<section class="card"><h2>Deine Website-Links</h2><p>🔒 Privater Editor (nur Server-Admins): <a href="' + html.escape(private_url, quote=True) + '">' + html.escape(private_url) + '</a></p><p>🌍 Öffentliche Website: <a target="_blank" rel="noopener" href="' + html.escape(public_url, quote=True) + '">' + html.escape(public_url) + '</a></p></section>') if site else ""
+        preview = ('<section class="card"><h2>Deine Website</h2><p>🌍 Öffentlicher Website-Link: <a target="_blank" rel="noopener" href="' + html.escape(public_url, quote=True) + '">' + html.escape(public_url) + '</a></p></section>') if site else ""
         body = (
             '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
             '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Speichere Änderungen als Entwurf oder veröffentliche sie später.</p>'
@@ -659,7 +657,7 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
 @media(max-width:600px){.top{align-items:flex-start;flex-direction:column}.card{padding:18px}main{margin-top:24px}}
 </style></head><body>
 <header class="top"><strong>🐺 IRONWOLF STUDIOS · WEBSITE EDITOR</strong>
-<a href="/guild/""" + html.escape(key, quote=True) + """/website/preview">🔒 Private Website-Ansicht öffnen</a></header>
+<span>Website-Verwaltung</span></header>
 <main>""" + body + """</main></body></html>"""
         return Response(standalone, mimetype="text/html")
 
