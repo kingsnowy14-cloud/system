@@ -154,9 +154,9 @@ def _generate_site(prompt, description, guild_name):
 
 
 def _page(site, page_num=1):
+    """Render a standalone, responsive public website (not the IronWolf dashboard)."""
     title = html.escape(site.get("title") or "Community")
     description = html.escape(site.get("description") or "")
-    about = html.escape(site.get("about") or "").replace("\n", "<br>")
     pages = site.get("pages") if isinstance(site.get("pages"), list) else []
     pages = pages[:5]
     if pages:
@@ -165,55 +165,80 @@ def _page(site, page_num=1):
         page_title = html.escape(str(current_page.get("title", "Seite")))
         page_content = html.escape(str(current_page.get("content", ""))).replace("\n", "<br>")
     else:
-        page_title, page_content = "Über uns", about
+        page_title = "Über uns"
+        page_content = html.escape(str(site.get("about") or "")).replace("\n", "<br>")
     page_nav = "".join(
-        '<a class="page-link" href="/sites/' + html.escape(site.get("slug", ""), quote=True) +
-        '/' + str(i) + '">' + html.escape(str(p.get("title", "Seite"))) + '</a>'
+        '<a class="nav-link' + (' active' if i == page_num else '') +
+        '" href="/sites/' + html.escape(site.get("slug", ""), quote=True) +
+        ('' if i == 1 else '/' + str(i)) + '">' +
+        html.escape(str(p.get("title", "Seite"))) + '</a>'
         for i, p in enumerate(pages, 1)
     )
-    accent = site.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("accent", ""))) else "#58c7ff"
+    accent = site.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("accent", ""))) else "#6c63ff"
     hero = site.get("hero_image") or ""
-    hero_html = f'<div class="hero-image"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
+    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
     gallery = "".join(
         f'<figure><img loading="lazy" src="{html.escape(src, quote=True)}" alt="{title}"></figure>'
         for src in site.get("images", []) if isinstance(src, str) and src.startswith("/studios-media/")
     )
     links = "".join(
-        f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(item["label"])} <span>↗</span></a>'
+        f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(item["label"])}</span><b>↗</b></a>'
         for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url"))
     )
     invite = _discord_invite(site.get("discord_invite"))
     invite_html = (
-        f'<a class="discord-invite" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">💬 Discord beitreten</a>'
-        if invite else '<span class="invite-missing">Discord-Invite folgt</span>'
+        f'<a class="discord-button" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">Discord beitreten <span>↗</span></a>'
+        if invite else ""
     )
-    return f"""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · IronWolf Studios</title><meta name="description" content="{description[:300]}">
+    return f"""<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title><meta name="description" content="{description[:300]}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
 <style>
-:root{{--accent:{accent};--bg:#080d18;--panel:#101c2c;--muted:#a9bacb}}
-*{{box-sizing:border-box}}body{{margin:0;background:radial-gradient(ellipse at 50% -10%,color-mix(in srgb,var(--accent) 23%,transparent),transparent 42%),var(--bg);color:#f4f8fc;font:16px/1.7 Inter,system-ui,sans-serif}}
-nav{{position:sticky;top:0;background:#080d18dd;backdrop-filter:blur(16px);border-bottom:1px solid #ffffff18;padding:17px max(22px,calc((100vw - 1100px)/2));font-weight:900;letter-spacing:1px}}
-nav span{{color:var(--accent)}}main{{max-width:1100px;margin:48px auto;padding:0 22px 80px}}
-.hero{{padding:clamp(28px,6vw,72px);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:26px;background:linear-gradient(135deg,#14263a,#0d1726);box-shadow:0 24px 80px #0006}}
-.eyebrow{{color:var(--accent);font-size:12px;font-weight:900;letter-spacing:2px;text-transform:uppercase}}
-h1{{font-size:clamp(38px,7vw,72px);line-height:1.04;margin:14px 0}}.lead{{color:var(--muted);font-size:18px;max-width:760px}}
-.hero-image{{margin-top:28px;max-height:430px;overflow:hidden;border-radius:18px}}.hero-image img{{width:100%;max-height:430px;object-fit:cover;display:block}}
-section{{margin-top:34px;padding:28px;border:1px solid #ffffff16;border-radius:20px;background:var(--panel)}}h2{{margin:0 0 14px;font-size:25px}}
-.gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}}figure{{margin:0;overflow:hidden;border-radius:14px;background:#0004}}figure img{{width:100%;height:230px;object-fit:cover;display:block}}
-.links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}}.link-card{{padding:16px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:13px;background:#ffffff08;color:#f4f8fc;text-decoration:none;font-weight:800}}.link-card span{{float:right;color:var(--accent)}}
-footer{{text-align:center;color:#71869a;font-size:12px;padding:28px;border-top:1px solid #ffffff12}}footer strong{{color:#a7dfff}}
-.discord-invite{{display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:var(--accent);color:#07111d;text-decoration:none;font-weight:900;font-size:14px}}
-.invite-missing{{display:block;margin-top:10px;color:#71869a}}
-.page-nav{{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}}.page-link{{color:var(--accent);padding:9px 14px;border:1px solid #ffffff22;border-radius:999px;text-decoration:none}}
-@media(max-width:600px){{main{{margin:24px auto}}section{{padding:20px}}}}
-</style></head><body><nav>🐺 IRONWOLF <span>STUDIOS</span></nav><main><div class="page-nav">{page_nav}</div>
-<header class="hero"><div class="eyebrow">Community website</div><h1>{title}</h1><p class="lead">{description}</p>{hero_html}</header>
-<section><h2>{page_title}</h2><p>{page_content}</p></section>
-{('<section><h2>Galerie</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
-{('<section><h2>Links & Community</h2><div class="links">'+links+'</div></section>') if links else ''}
-</main><footer>Made with <strong>IronWolf Studios</strong><br>{invite_html}</footer></body></html>"""
-
+:root{{--accent:{accent};--ink:#172033;--muted:#667085;--paper:#fff;--soft:#f5f6fa}}
+*{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}}
+a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:#ffffffed;backdrop-filter:blur(14px);border-bottom:1px solid #e9ebf1}}
+.header-inner{{max-width:1180px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
+.brand{{font-size:20px;font-weight:850;letter-spacing:-.7px;text-decoration:none;max-width:38%;overflow-wrap:anywhere}}
+.brand-mark{{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--accent);color:white;margin-right:9px}}
+.site-nav{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}
+.nav-link{{padding:9px 13px;border-radius:9px;text-decoration:none;color:#596174;font-size:14px;font-weight:650}}
+.nav-link:hover,.nav-link.active{{background:var(--soft);color:var(--accent)}}
+.header-cta,.discord-button{{display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:12px 19px;border-radius:10px;background:var(--accent);color:white;text-decoration:none;font-weight:750;box-shadow:0 7px 20px color-mix(in srgb,var(--accent) 25%,transparent)}}
+main{{max-width:1180px;margin:auto;padding:54px 28px 90px}}
+.hero{{display:grid;grid-template-columns:1.04fr .96fr;align-items:center;gap:54px;padding:52px 0 70px}}
+.eyebrow{{font-size:12px;text-transform:uppercase;letter-spacing:2px;color:var(--accent);font-weight:850}}
+h1{{font-size:clamp(42px,6vw,72px);line-height:1.04;letter-spacing:-3px;margin:17px 0 20px;max-width:760px}}
+.lead{{font-size:19px;color:var(--muted);max-width:620px;line-height:1.75}}
+.hero-visual{{border-radius:24px;overflow:hidden;min-height:300px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 25%,white),#e9ecf7);box-shadow:0 25px 65px #1a25401c}}
+.hero-visual img{{width:100%;height:390px;object-fit:cover;display:block}}
+.content-section{{max-width:850px;margin:0 auto 54px;padding:42px 48px;background:var(--soft);border-radius:20px}}
+h2{{font-size:clamp(27px,4vw,38px);line-height:1.2;letter-spacing:-1px;margin:0 0 20px}}
+.page-content{{font-size:17px;color:#4f596c;line-height:1.9}}
+.gallery-section,.links-section{{margin:70px 0}}
+.gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px}}
+figure{{margin:0;border-radius:16px;overflow:hidden;background:var(--soft);box-shadow:0 8px 25px #18213a12}}
+figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:transform .35s}}figure:hover img{{transform:scale(1.035)}}
+.links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}}
+.link-card{{display:flex;justify-content:space-between;align-items:center;padding:19px 21px;border:1px solid #e7e9f0;border-radius:13px;text-decoration:none;font-weight:700;background:white;transition:.2s}}
+.link-card:hover{{border-color:var(--accent);transform:translateY(-2px)}}.link-card b{{color:var(--accent)}}
+.site-footer{{background:#151b2b;color:#dce1ed;padding:42px 24px;text-align:center}}
+.site-footer p{{margin:0 0 13px;color:#aab2c3;font-size:13px}}.site-footer strong{{color:white}}
+.site-footer .discord-button{{background:white;color:#1b2233;box-shadow:none}}
+@media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:260px}}.content-section{{padding:27px 23px}}}}
+</style></head><body>
+<header class="site-header"><div class="header-inner">
+<a class="brand" href="/sites/{html.escape(site.get("slug", ""), quote=True)}"><span class="brand-mark">✦</span>{title}</a>
+<nav class="site-nav">{page_nav}</nav>{invite_html.replace('class="discord-button"', 'class="header-cta"')}
+</div></header>
+<main>
+<section class="hero"><div><div class="eyebrow">Offizielle Community-Website</div><h1>{title}</h1><p class="lead">{description}</p></div>{hero_html}</section>
+<section class="content-section"><h2>{page_title}</h2><div class="page-content">{page_content}</div></section>
+{('<section class="gallery-section"><h2>Einblicke in unsere Community</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
+{('<section class="links-section"><h2>Entdecke mehr</h2><div class="links">'+links+'</div></section>') if links else ''}
+</main>
+<footer class="site-footer"><p>Diese Website wurde mit <strong>IronWolf Studios</strong> erstellt.</p>{invite_html}</footer>
+</body></html>"""
 
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
     @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
