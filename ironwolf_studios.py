@@ -216,6 +216,19 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
     site["links"] = [{"label":str(x.get("label") or "")[:60],"url":_safe_url(x.get("url"))}
                      for x in (site.get("links") or [])[:20] if isinstance(x,dict) and _safe_url(x.get("url"))]
     data["site"] = site
+    if data["ready"]:
+        missing = []
+        if not existing and not site.get("title"):
+            missing.append("den Namen der Website")
+        if not existing and not site.get("description"):
+            missing.append("die Serverbeschreibung")
+        if not site.get("pages"):
+            missing.append("mindestens eine Seite mit Inhalt")
+        if not _discord_invite(site.get("discord_invite")) and not _discord_invite((existing or {}).get("discord_invite")):
+            missing.append("den Discord-Einladungslink")
+        if missing:
+            data["ready"] = False
+            data["reply"] = "Mir fehlen noch " + ", ".join(missing) + ". Kannst du mir diese Angaben geben?"
     return data
 
 
