@@ -4293,7 +4293,16 @@ def premium_page():
         for guild in sorted(_bot.guilds, key=lambda item: item.name.casefold()):
             cfg = _config.setdefault(str(guild.id), {}) if _config is not None else {}
             enabled = cfg.get("premium_server_override") in {"premium", "premium_plus"}
-            status = '<span style="color:#62e6b4;font-weight:800">● PREMIUM AKTIV</span>' if enabled else '<span class="muted">● FREE</span>'
+            effective_premium = guild_plan(cfg) == "premium"
+            trial_active = guild_trial_active(cfg)
+            if enabled:
+                status = '<span style="color:#62e6b4;font-weight:800">● PREMIUM AKTIV · MANUELL</span>'
+            elif effective_premium and trial_active:
+                status = '<span style="color:#7dd3fc;font-weight:800">● PREMIUM AKTIV · TESTPHASE</span>'
+            elif effective_premium:
+                status = '<span style="color:#f6c76b;font-weight:800">● FREE PREMIUM AKTIV</span>'
+            else:
+                status = '<span class="muted">● FREE</span>'
             action = "disable" if enabled else "enable"
             button = "Premium deaktivieren" if enabled else "Premium aktivieren"
             guild_rows.append(
@@ -4310,8 +4319,8 @@ def premium_page():
     body = (
         '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · ADMIN CENTER</span>'
         '<h1>🛡️ Server-Premium verwalten</h1>'
-        '<p>Premium wird direkt einem Discord-Server zugewiesen – nicht einem Benutzerkonto. '
-        'Suche nach Servername oder ID und aktiviere oder deaktiviere Premium mit einem Klick.</p>'
+        '<p>Hier siehst du den tatsächlichen Premium-Status jedes Servers – einschließlich kostenlosem Aktions-Premium, Großserver-Premium und Testphasen. '
+        'Manuelles Premium kannst du weiterhin pro Server aktivieren oder deaktivieren.</p>'
         '</section>' + notice
         + '<section class="card"><h2>Discord-Server auswählen</h2>'
         '<input id="premium-server-search" type="search" placeholder="Servername oder Discord-ID suchen" '
