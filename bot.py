@@ -11790,11 +11790,15 @@ class ServerLogs(commands.Cog):
         channel = getattr(execution, 'channel', None)
         action_type = getattr(getattr(execution, 'action', None), 'type', 'Unbekannt')
         content_text = discord.utils.escape_mentions(getattr(execution, 'content', '') or 'Nicht verfügbar')
-        await self.log(execution.guild, 'AutoMod action triggered',
-                       f'**Regel-ID:** `{execution.rule_id}`\n**Mitglied:** {member or execution.user_id}\n'
-                       f'**Kanal:** {channel.mention if channel else "Unbekannt"}\n'
-                       f'**Aktion:** {action_type}\n**Inhalt:** {content_text[:1200]}',
-                       discord.Color.orange(), target=member or f'User {execution.user_id}')
+        await security_log(
+            execution.guild,
+            "AutoMod Action Triggered",
+            f"**Rule ID:** `{execution.rule_id}`\n**Member:** {member or execution.user_id}\n"
+            f"**Channel:** {channel.mention if channel else 'Unknown'}\n"
+            f"**Action:** {action_type}\n**Content:** {content_text[:1200]}",
+            discord.Color.orange(),
+            system="automod",
+        )
     @commands.Cog.listener()
     async def on_invite_create(self, invite):
         await self.log(invite.guild, "Invite created",
