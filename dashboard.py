@@ -10356,6 +10356,38 @@ def guild_server_statistics(guild_id):
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         action = request.form.get("action", "save")
+        if action == "save_embed":
+            raw_channel_id = request.form.get("embed_channel", "").strip()
+            destination = next(
+                (channel for channel in guild.text_channels if str(channel.id) == raw_channel_id),
+                None,
+            ) if raw_channel_id.isdigit() else None
+            if destination is None:
+                abort(400, "Bitte einen gültigen Textkanal auswählen.")
+            me = guild.me
+            permissions = destination.permissions_for(me) if me else None
+            if not permissions or not permissions.view_channel or not permissions.send_messages or not permissions.embed_links:
+                abort(403, "IronWolf benötigt im ausgewählten Kanal die Rechte Kanal ansehen, Nachrichten senden und Links einbetten.")
+            valid_stats = {item[0] for item in stats_types}
+            selected_stats = sorted(set(request.form.getlist("embed_stat")))
+            if not set(selected_stats).issubset(valid_stats):
+                abort(400, "Ungültige Statistik-Auswahl.")
+            previous = cfg.get("server_statistics_embed", {})
+            previous = previous if isinstance(previous, dict) else {}
+            embed_settings = {
+                "channel_id": destination.id,
+                "selected_stats": selected_stats,
+            }
+            if str(previous.get("channel_id")) == str(destination.id) and previous.get("message_id"):
+                embed_settings["message_id"] = previous["message_id"]
+            cfg["server_statistics_embed"] = embed_settings
+            # Disable the old individual voice-channel counters.
+            cfg["server_statistics_channels"] = {}
+            cfg.pop("server_statistics_channel", None)
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(guild.id, "Server-Statistik-Embed", session.get("user_id"),
+                                    f"Embed-Kanal #{destination.name}; ausgewählt: {len(selected_stats)}/6")
+            return redirect(url_for("guild_server_statistics", guild_id=gid, saved="1"))
         if action == "post_report":
             raw_channel_id = request.form.get("report_channel", "").strip()
             report_channel = next(
@@ -10459,37 +10491,31 @@ def guild_server_statistics(guild_id):
             options.append(f'<option value="{channel.id}"{mark}>{html.escape(channel.name)}</option>')
         return ''.join(options)
 
-    options_by_type = {}
-    for key, _label, _template, _counter in stats_types:
-        options_by_type[key] = channel_options(saved.get(key))
-    rows = []
-    for key, label, template, counter in stats_types:
-        channel_id = saved.get(key) or (legacy if key == "members" else None)
-        channel = guild.get_channel(int(channel_id)) if str(channel_id or "").isdigit() else None
-        current_preview = template.format(count=counter()) if channel else "Nicht aktiviert"
-        rows.append(
-            '<div class="stat-setting" style="padding:12px 0;border-bottom:1px solid var(--border)">'
-            + '<label>' + html.escape(label) + '</label>'
-            + '<select name="stat_' + key + '">' + options_by_type[key] + '</select>'
-            + '<small class="muted">Vorschau: ' + html.escape(current_preview) + '</small></div>'
+    saved_embed = cfg.get("server_statistics_embed", {})
+    if not isinstance(saved_embed, dict):
+        saved_embed = {}
+    saved_channel = saved_embed.get("channel_id", cfg.get("server_statistics_report_channel"))
+    selected_stats = set(saved_embed.get("selected_stats", [item[0] for item in stats_types]))
+    stat_checks = []
+    for key, label, _template, _counter in stats_types:
+        checked = " checked" if key in selected_stats else ""
+        stat_checks.append(
+            '<label style="display:flex;align-items:center;gap:10px;padding:8px 0">'
+            '<input type="checkbox" name="embed_stat" value="' + key + '"' + checked + '>'
+            + html.escape(label) + '</label>'
         )
     body = (
-        '<section class="card"><h1>📊 Server-Statistik</h1>'
-        '<p class="muted">Wähle für jede Statistik einen eigenen Sprachkanal oder „Nicht verwenden“. Die Statistik „Rollen“ zählt alle aktuell auf diesem Discord-Server vorhandenen Rollen zusammen. Mitglieder zählt nur menschliche Accounts; Bots und Booster werden separat gezählt. Die Namen werden etwa alle fünf Minuten aktualisiert.</p>'
+        '<section class="card"><h1>📊 Server-Statistik · Embed</h1>'
+        '<p class="muted">Wähle einen normalen Discord-Textkanal und alle sechs Statistikwerte aus. IronWolf erstellt dort eine einzige Embed-Nachricht und aktualisiert sie automatisch alle fünf Minuten. Wenn nicht alle sechs Werte ausgewählt sind, wird die Statistiknachricht ausgeblendet.</p>'
         + ('<p class="pill">Einstellungen gespeichert</p>' if request.args.get("saved") == "1" else '')
-        + '<form method="post">' + _csrf_field() + ''.join(rows)
-        + '<button type="submit">Statistikkanäle speichern</button></form>'
-        + '<hr><h2>📨 Send statistics as a Discord message</h2>'
-        + '<p class="muted">Post the current server counters and tracked activity as one readable message in a text channel.</p>'
-        + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="post_report">'
-        + '<label>Destination text channel<select name="report_channel" required>'
-        + '<option value="">— Select a text channel —</option>'
-        + guild_text_channel_options(guild, cfg.get("server_statistics_report_channel"))
-        + '</select></label><button type="submit">📨 Send statistics report</button></form>'
-        + ('<p class="pill">Statistics report sent successfully.</p>' if request.args.get("report_sent") == "1" else '')
-        + '<h2>Beispiele</h2><p><code>👥・Mitglieder: 1250</code></p>'
-        + '<p><code>🤖・Bots: 18</code></p><p><code>🚀・Booster: 24</code></p>'
-        + '<p class="muted">Der Bot benötigt „Kanäle verwalten“. Die Mitglieder- und Bot-Zahlen richten sich nach den Mitgliederdaten, die Discord dem Bot bereitstellt.</p>'
+        + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="save_embed">'
+        + '<label>Discord-Textkanal<select name="embed_channel" required>'
+        + '<option value="">— Textkanal auswählen —</option>'
+        + guild_text_channel_options(guild, saved_channel)
+        + '</select></label><h3>Statistiken (alle sechs müssen ausgewählt sein)</h3>'
+        + ''.join(stat_checks)
+        + '<button type="submit">💾 Embed-Einstellungen speichern</button></form>'
+        + '<p class="muted">Benötigte Bot-Rechte im Kanal: Kanal ansehen, Nachrichten senden und Links einbetten. Die alten einzelnen Statistik-Sprachkanäle werden nicht mehr aktualisiert.</p>'
         + '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serverübersicht</a></p></section>'
     )
     return _render(guild.name + " · Server-Statistik", body)
