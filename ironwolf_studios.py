@@ -530,7 +530,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
                     "hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":"modern","layout":"wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"translations":patch.get("translations") or {},"translations":patch.get("translations") or {}
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {}
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
@@ -558,6 +558,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     updated["discord_invite"] = site.get("discord_invite", "")
                 if logo_path:
                     updated["logo_image"] = logo_path
+                if "translations" in patch:
+                    updated["translations"] = patch["translations"] or {}
                 store["_draft"] = updated
                 store["published"] = updated
                 store.pop("_chat_logo", None)
@@ -581,7 +583,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
                     "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":"#101827","text_color":"#f2f5fb","font":"modern","layout":"wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {}
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
@@ -764,7 +766,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
         standalone = """<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{active_language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IronWolf Studios · Website bearbeiten</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 Inter,system-ui,sans-serif}
