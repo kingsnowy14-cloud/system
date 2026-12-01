@@ -1,4 +1,5 @@
 """IronWolf Studios: user-managed public server websites."""
+import base64
 import html
 import json
 import os
@@ -171,7 +172,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Du bist ein deutscher KI-Webdesigner. Führe ein echtes Gespräch und frage nach fehlenden "
         "Informationen, bis die Website gut erstellt oder geändert werden kann. Pro Antwort maximal "
         "zwei gezielte Fragen. Sammle Website-Name, Serverbeschreibung, Zielgruppe, gewünschte Seiten "
-        "und deren Inhalte, Stil, Farben und Logo. Maximal 5 Seiten. Wenn ein Logo hochgeladen ist, "
+        "und deren Inhalte, Stil, Farben und Logo. Frage auch nach gewünschter Seitenanzahl (1 bis 5) und was auf jeder Seite stehen soll. Maximal 5 Seiten. Wenn ein Logo hochgeladen ist, "
         "verwende es als Logo und leite passende Farben daraus ab, außer der Nutzer nennt eigene Farben. Frage auch nach dem Discord-Einladungslink, wenn er noch fehlt. "
         "Erfinde keine Fakten, Teamnamen oder URLs. Bei vorhandener Website bedeuten Änderungswünsche "
         "immer UPDATE; nur ausdrücklich 'erstelle mir eine neue Website' oder gleichwertig bedeutet NEW. "
@@ -183,11 +184,18 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
     for item in (history or [])[-14:]:
         if isinstance(item, dict) and item.get("role") in {"user","model"}:
             contents.append({"role":item["role"],"parts":[{"text":str(item.get("text",""))[:3500]}]})
-    contents.append({"role":"user","parts":[{"text":
+    user_parts = [{"text":
         "Discord-Server: " + guild_name +
         "\\nBestehende Website: " + json.dumps(existing or {}, ensure_ascii=False)[:10000] +
         ("\\nLogo hochgeladen: " + logo if logo else "") +
-        "\\nNeue Nachricht: " + message[:3500]}]})
+        "\\nNeue Nachricht: " + message[:3500]}]
+    if logo:
+        logo_file = _MEDIA / str(logo).rsplit("/", 1)[-1]
+        if logo_file.is_file():
+            extension = logo_file.suffix.lower()
+            mime = {".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",".gif":"image/gif"}.get(extension,"image/png")
+            user_parts.append({"inline_data":{"mime_type":mime,"data":base64.b64encode(logo_file.read_bytes()).decode("ascii")}})
+    contents.append({"role":"user","parts":user_parts})
     model = os.getenv("GEMINI_MODEL","gemini-2.0-flash")
     response = requests.post(
         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key,
