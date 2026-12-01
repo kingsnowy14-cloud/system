@@ -6735,8 +6735,8 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
         message.guild,
         "🛡️ Nachrichtenschutz ausgelöst",
         f"**Member:** {member.mention} (`{member.id}`)\n"
-        f"**Detection:** {reason}\n**Aktion:** {action}\n"
-        f"**Kanal:** {message.channel.mention}",
+        f"**Detection:** {reason}\n**Action:** {action}\n"
+        f"**Channel:** {message.channel.mention}",
         discord.Color.orange(),
     )
     return True
@@ -6844,9 +6844,9 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
             if matching_hook:
                 sender_details += f"**Webhook-Name:** {discord.utils.escape_markdown(matching_hook.name or 'Unbekannt')}\n"
                 if matching_hook.user:
-                    sender_details += f"**Webhook erstellt von:** {matching_hook.user.mention} ({discord.utils.escape_markdown(str(matching_hook.user))} · ID `{matching_hook.user.id}`)\n"
+                    sender_details += f"**Webhook created by:** {matching_hook.user.mention} ({discord.utils.escape_markdown(str(matching_hook.user))} · ID `{matching_hook.user.id}`)\n"
         except (discord.Forbidden, discord.HTTPException) as exc:
-            sender_details += "**Webhook-Details:** Nicht lesbar – Berechtigung „Webhooks verwalten“ prüfen.\n"
+            sender_details += "**Webhook details:** Unavailable – check the Manage Webhooks permission.\n"
             print(f"[LINK PROTECTION] Could not inspect webhook {message.webhook_id}: {type(exc).__name__}: {exc}", flush=True)
 
     inviter_details = ""
@@ -6947,6 +6947,11 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
         if isinstance(author, discord.Member)
         else f"**Sender:** {discord.utils.escape_markdown(author_label)}\n"
     )
+    link_log_system = (
+        "anti_scam" if any("Scam-Link" in finding for finding in findings)
+        else "anti_invite" if any("Invite-Link" in finding for finding in findings)
+        else "anti_link"
+    )
     await security_log(
         message.guild,
         "🚨 Link-Schutz ausgelöst",
@@ -6959,6 +6964,7 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
         + f"**Message deleted:** {'Ja' if deleted else 'Nein – Bot-Rechte prüfen'}\n"
         + f"**Action:** {punishment_note}",
         discord.Color.red(),
+        system=link_log_system,
     )
     if isinstance(author, discord.Member):
         try:
@@ -6977,7 +6983,7 @@ async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
             elif warning_count is not None:
                 dm_text = (
                     f"Deine Nachricht auf **{message.guild.name}** wurde wegen des Link-Schutzes "
-                    f"entfernt. Grund: {', '.join(findings)}. Verwarnung: {warning_count}/3."
+                    f"entfernt. Grund: {', '.join(findings)}. Warning: {warning_count}/3."
                 )
             else:
                 dm_text = (
@@ -7026,6 +7032,8 @@ async def security_log(guild: discord.Guild, title: str, description: str, color
             "anti_spam": "🛡️ Anti-Spam Protection Triggered",
             "anti_flood": "🛡️ Anti-Flood Protection Triggered",
             "anti_link": "🚨 Link Protection Triggered",
+            "anti_scam": "🎣 Anti-Scam Protection Triggered",
+            "anti_invite": "🔗 Anti-Invite Protection Triggered",
             "anti_nuke": "🛡️ Anti-Nuke Security Event",
             "anti_raid": "🚨 Anti-Raid Security Event",
             "ping": "🛡️ Ping Protection Triggered",
