@@ -4211,6 +4211,12 @@ async def help_command(interaction: discord.Interaction):
                 slash_commands.append((f"/{full_name}", description, "Slash"))
 
     collect_slash(bot.tree.get_commands())
+    # Include commands registered only for individual servers as well.
+    for guild in bot.guilds:
+        collect_slash(bot.tree.get_commands(guild=discord.Object(id=guild.id)))
+    slash_commands = list({
+        entry[0].casefold(): entry for entry in slash_commands
+    }.values())
 
     for command in bot.commands:
         if command.hidden or command.name == "help":
