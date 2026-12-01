@@ -1743,7 +1743,6 @@ def _module_navigation():
         ("applications", "📝 Applications", "/applications"),
         ("tickets", "🎟️ Support Tickets", "/tickets"),
         ("quick-support", "🆘 Quick Support", "/quick-support"),
-        ("voice-support", "🎧 Voice Support", "/voice-support"),
         ("messages", "✉️ Message Editor", "/messages"),
 
         ("__ai_category__", "🧑‍🤝‍🧑 TEAM & MANAGEMENT", ""),
@@ -1784,7 +1783,6 @@ def _module_navigation():
 
         ("__ai_category__", "🧠 AI & CREATIVITY", ""),
         ("ai", "🧠 AI Assistant & Knowledge", "/ai"),
-        ("image-generator", "🖼️ Image Generation", "/image-generator"),
 
         ("__ai_category__", "🎮 GAMING", ""),
         ("games", "🎮 IronWolf Games", "/games"),
@@ -1799,12 +1797,6 @@ def _module_navigation():
 
         ("__ai_category__", "👑 PREMIUM FEATURES", ""),
         ("premium", "✨ Premium Overview", "/premium"),
-        ("premium-ticket", "🎟️ Ticket System Pro", "/tickets"),
-        ("premium-branding", "🎨 Custom Branding Pro", "/branding"),
-        ("premium-custom-bot", "🤖 Custom Bot Profile Pro", "/custom-bot"),
-        ("premium-security", "🛡️ Security Pro", "/commands"),
-        ("premium-automation", "📣 Automation Pro", "/automation"),
-        ("premium-applications", "📝 Applications Pro", "/applications"),
         ("premium-analytics", "📊 WolfAnalytics", "/wolfanalytics"),
     )
     links = []
@@ -1815,8 +1807,6 @@ def _module_navigation():
     except Exception:
         modules = tuple(item for item in modules if item[0] != "custom-bot")
     for key, label, target in modules:
-        if key == "voice-support" and not site_admin:
-            continue
         if key == "__ai_category__":
             links.append('<div class="module-nav-group-title">' + html.escape(label) + '</div>')
             continue
@@ -7176,7 +7166,6 @@ def guild_page(guild_id):
             ("📝", "Applications", "Manage member and staff applications", "/applications"),
             ("🎟️", "Support Tickets", "Ticket panels and support teams", "/tickets"),
             ("🆘", "Quick Support", "Automatic support-team pings in tickets", "/quick-support"),
-            ("🎧", "Voice Support", "Voice waiting rooms, claim buttons and looping audio support", "/voice-support"),
             ("📨", "Invite Tracker (Free)", "Track member invitations and rewards", "?section=general#settings-panel"),
         ]),
         ("🎭 Roles & Member Access", [
@@ -7208,7 +7197,6 @@ def guild_page(guild_id):
         ]),
         ("🤖 AI & Creativity", [
             ("🧠", "AI Assistant", "Configure the server knowledge assistant and its dedicated response channel", "/ai"),
-            ("🖼️", "Image Generation", "Generate images from dashboard prompts", "/image-generator"),
         ]),
         ("🎮 Gaming & Community Fun", [
             ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
@@ -7225,7 +7213,6 @@ def guild_page(guild_id):
             ("🗄️", "Backup & Restore", "Export and restore server settings", "/backup"),
             ("🧩", "Module Manager", "Enable or disable bot modules", "?section=modules"),
             ("🛠️", "Module Templates", "Create a downloadable module starter", "?section=template"),
-            ("🪪", "Member ID Cards", "Member identity cards", "/ausweis"),
         ]),
         ("👑 Premium Modules", [
             ("✨", "Premium Overview", "View premium features and availability", "/premium"),
