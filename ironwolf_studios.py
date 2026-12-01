@@ -549,7 +549,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     all_sites[key]=store
                     _write(all_sites)
                 return redirect(url_for("ironwolf_studios_ai_designer",guild_id=key))
-            store["_conversation"] = history[-16:]
+            store["_conversation"] = history[-60:]
             with _LOCK:
                 all_sites = _read()
                 all_sites[key] = store
