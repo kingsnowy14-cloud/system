@@ -12486,9 +12486,9 @@ async def ironwolf_global_stats_worker():
 
 
 async def server_statistics_worker():
-    """Keep one selected server-statistics embed updated every five minutes."""
+    """Update configured statistic voice-channel names and one embed every five minutes."""
     await bot.wait_until_ready()
-    print("[SERVER-STATS] Embed worker started; refresh interval is 5 minutes.", flush=True)
+    print("[SERVER-STATS] Voice counters and embed worker started; refresh interval is 5 minutes.", flush=True)
     stat_keys = ("members", "bots", "boosters", "roles", "text_channels", "voice_channels")
     labels = {
         "members": "👥 Members",
@@ -12498,24 +12498,60 @@ async def server_statistics_worker():
         "text_channels": "💬 Text channels",
         "voice_channels": "🔊 Voice channels",
     }
+    voice_templates = {
+        "members": "👥・Members: {count}",
+        "bots": "🤖・Bots: {count}",
+        "boosters": "🚀・Boosters: {count}",
+        "roles": "🎭・Roles: {count}",
+        "text_channels": "💬・Text channels: {count}",
+        "voice_channels": "🔊・Voice channels: {count}",
+    }
     while not bot.is_closed():
         for guild in list(bot.guilds):
             try:
                 cfg = guild_config(guild.id)
                 if cfg.get("bot_enabled", True) is False:
                     continue
+                members = list(guild.members)
+                counts = {
+                    "members": sum(1 for member in members if not member.bot),
+                    "bots": sum(1 for member in members if member.bot),
+                    "boosters": int(guild.premium_subscription_count or 0),
+                    "roles": len(guild.roles),
+                    "text_channels": len(guild.text_channels),
+                    "voice_channels": len(guild.voice_channels),
+                }
+
+                # Keep the six individual voice-channel counters, if configured.
+                voice_settings = cfg.get("server_statistics_channels", {})
+                if not isinstance(voice_settings, dict):
+                    voice_settings = {}
+                for key in stat_keys:
+                    raw_id = voice_settings.get(key)
+                    if not raw_id:
+                        continue
+                    channel = guild.get_channel(int(raw_id))
+                    if not isinstance(channel, discord.VoiceChannel):
+                        continue
+                    wanted_name = voice_templates[key].format(count=f"{counts[key]:,}")
+                    if channel.name != wanted_name:
+                        permissions = channel.permissions_for(guild.me) if guild.me else None
+                        if permissions and permissions.manage_channels:
+                            await channel.edit(name=wanted_name, reason="Automatic server statistics refresh")
+                        else:
+                            print(f"[SERVER-STATS] Missing Manage Channels permission for #{channel.name} ({guild.id}).", flush=True)
+
+                # Keep one embed message in the configured text channel.
                 settings = cfg.get("server_statistics_embed", {})
                 if not isinstance(settings, dict):
                     continue
                 channel_id = settings.get("channel_id")
                 selected = set(settings.get("selected_stats", []))
                 message_id = settings.get("message_id")
-                # The statistics message is intentionally visible only when all six
-                # counters are selected and a destination channel is configured.
                 if set(stat_keys) != selected or not channel_id:
                     if channel_id and message_id:
                         old_channel = guild.get_channel(int(channel_id))
-                        if old_channel is not None and hasattr(old_channel, "fetch_message"):
+                        if old_channel is not None:
                             try:
                                 old_message = await old_channel.fetch_message(int(message_id))
                                 await old_message.delete()
@@ -12527,23 +12563,12 @@ async def server_statistics_worker():
 
                 channel = guild.get_channel(int(channel_id))
                 if not isinstance(channel, discord.TextChannel):
-                    print(f"[SERVER-STATS] Configured embed destination {channel_id} is not a text channel in guild {guild.id}.", flush=True)
                     continue
                 me = guild.me
                 permissions = channel.permissions_for(me) if me else None
                 if not permissions or not permissions.view_channel or not permissions.send_messages or not permissions.embed_links:
                     print(f"[SERVER-STATS] Missing View Channel, Send Messages or Embed Links permission in #{channel.name} ({guild.id}).", flush=True)
                     continue
-
-                members = list(guild.members)
-                counts = {
-                    "members": sum(1 for member in members if not member.bot),
-                    "bots": sum(1 for member in members if member.bot),
-                    "boosters": int(guild.premium_subscription_count or 0),
-                    "roles": len(guild.roles),
-                    "text_channels": len(guild.text_channels),
-                    "voice_channels": len(guild.voice_channels),
-                }
                 embed = discord.Embed(
                     title=f"📊 {guild.name} · Server Statistics",
                     color=discord.Color.blurple(),
@@ -12564,7 +12589,7 @@ async def server_statistics_worker():
                     save_json(CONFIG_FILE, config)
                 else:
                     await message.edit(embed=embed)
-                print(f"[SERVER-STATS] Updated embed in #{channel.name} for guild {guild.id}.", flush=True)
+                print(f"[SERVER-STATS] Updated embed and voice counters for guild {guild.id}.", flush=True)
             except Exception as exc:
                 print(f"[SERVER-STATS] Unexpected error in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
         await asyncio.sleep(300)
