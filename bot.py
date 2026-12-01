@@ -3115,7 +3115,11 @@ class TicketControlView(discord.ui.View):
             view=TicketControlView(),
         )
         await interaction.channel.send(
-            f"🐺 **Ticket übernommen**\nDieses Ticket wurde von {interaction.user.mention} geclaimt.",
+            _voice_support_text(
+                interaction.guild_id,
+                f"🐺 **Ticket claimed**\nThis ticket has been claimed by {interaction.user.mention}.",
+                f"🐺 **Ticket übernommen**\nDieses Ticket wurde von {interaction.user.mention} geclaimt.",
+            ),
             allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
         )
 
@@ -3147,8 +3151,13 @@ class TicketControlView(discord.ui.View):
             view=TicketControlView(),
         )
         await interaction.channel.send(
-            f"↩️ **Ticket freigegeben**\n{interaction.user.mention} hat das Ticket freigegeben. "
-            f"Zuvor geclaimt von <@{previous_claimer}>.",
+            _voice_support_text(
+                interaction.guild_id,
+                f"↩️ **Ticket released**\n{interaction.user.mention} released this ticket. "
+                f"Previously claimed by <@{previous_claimer}>.",
+                f"↩️ **Ticket freigegeben**\n{interaction.user.mention} hat das Ticket freigegeben. "
+                f"Zuvor geclaimt von <@{previous_claimer}>.",
+            ),
             allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
         )
 
