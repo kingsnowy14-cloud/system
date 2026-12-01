@@ -363,8 +363,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
                 abort(400,str(exc) or "KI-Antwort konnte nicht verarbeitet werden.")
             history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
-            explicit_new = bool(re.search(r"\b(neue website|website neu erstellen|erstelle mir eine website|erstelle eine website)\b",message.lower()))
-            if store.get("_pending_new") and re.search(r"\\b(ja|bestätige|ersetzen|mach das)\\b", message.lower()):
+            explicit_new = bool(re.search(r"\b(erstelle|erstell|mach)\s+(mir\s+)?(bitte\s+)?(eine?\s+)?(neue?\s+)?(discord[- ]?)?(website|webseite)\b|\b(neue website|website neu erstellen)\b",message.lower())) or any(re.search(r"\b(erstelle|erstell)\s+(mir\s+)?(eine?\s+)?(neue?\s+)?website\b", str(item.get("text","")).lower()) for item in history if item.get("role")=="user")
+            if store.get("_pending_new") and re.search(r"\b(ja|bestätige|ersetzen|mach das)\b", message.lower()):
                 patch = store.pop("_pending_new")
                 accent = patch.get("accent") or "#58c7ff"
                 if not re.fullmatch(r"#[0-9a-fA-F]{6}",str(accent)):
