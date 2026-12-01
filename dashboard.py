@@ -1726,7 +1726,6 @@ def _module_navigation():
     if len(parts) not in (2, 3) or not parts[1].isdigit():
         return ""
     gid = parts[1]
-    site_admin = str(session.get("user_id", "")) == "1493110334280564807"
     active = parts[2] if len(parts) == 3 else request.args.get("section", "overview")
     if active == "overview":
         active = "starter"
@@ -7216,17 +7215,9 @@ def guild_page(guild_id):
         ]),
         ("👑 Premium Modules", [
             ("✨", "Premium Overview", "View premium features and availability", "/premium"),
-            ("🎟️", "Ticket System Pro", "Advanced ticket-system features", "/tickets"),
-            ("🛡️", "Security Pro", "Premium security command controls", "/commands"),
             ("📊", "WolfAnalytics", "Advanced server analytics", "/wolfanalytics"),
         ]),
     ]
-    # Voice Support is a private website-admin tool, not a regular server-admin module.
-    if str(session.get("user_id", "")) != "1493110334280564807":
-        categories = [
-            (category_title, [item for item in category_items if item[3] != "/voice-support"])
-            for category_title, category_items in categories
-        ]
     def module_cards(items, popular_style=False):
         css_class = "iw-popular-card" if popular_style else "iw-module-card"
         cards = []
