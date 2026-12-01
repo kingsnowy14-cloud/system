@@ -86,7 +86,7 @@ async def send_log(guild, message, system=None):
             system = "lockdown"
         elif "backup" in lower:
             system = "backup"
-        elif "new account" in lower or "unverified role" in lower:
+        elif "new account" in lower or "neuer account" in lower or "unverified role" in lower or "unverified-rolle" in lower:
             system = "anti_alt"
         elif "link filter" in lower or "scam filter" in lower:
             system = "anti_scam"
@@ -94,7 +94,7 @@ async def send_log(guild, message, system=None):
             system = "security_suite"
     channel_map = cfg.get("log_channels", {}) if isinstance(cfg.get("log_channels", {}), dict) else {}
     target_ids = []
-    for raw_id in (channel_map.get(system), cfg.get("global_log_channel_id"), cfg.get("log_channel_id")):
+    for raw_id in (channel_map.get(system), cfg.get("global_log_channel_id")):
         try:
             channel_id = int(raw_id) if raw_id else None
         except (TypeError, ValueError):
