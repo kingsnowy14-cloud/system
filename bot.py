@@ -12486,77 +12486,85 @@ async def ironwolf_global_stats_worker():
 
 
 async def server_statistics_worker():
-    """Refresh configured server-statistics voice-channel names independently."""
+    """Keep one selected server-statistics embed updated every five minutes."""
     await bot.wait_until_ready()
-    print("[SERVER-STATS] Worker started; refresh interval is 5 minutes.", flush=True)
+    print("[SERVER-STATS] Embed worker started; refresh interval is 5 minutes.", flush=True)
+    stat_keys = ("members", "bots", "boosters", "roles", "text_channels", "voice_channels")
+    labels = {
+        "members": "👥 Members",
+        "bots": "🤖 Bots",
+        "boosters": "🚀 Boosters",
+        "roles": "🎭 Roles",
+        "text_channels": "💬 Text channels",
+        "voice_channels": "🔊 Voice channels",
+    }
     while not bot.is_closed():
         for guild in list(bot.guilds):
             try:
                 cfg = guild_config(guild.id)
                 if cfg.get("bot_enabled", True) is False:
                     continue
-                configured = cfg.get("server_statistics_channels")
-                if not isinstance(configured, dict):
-                    legacy = cfg.get("server_statistics_channel")
-                    configured = {"members": legacy} if legacy else {}
-                if not configured:
+                settings = cfg.get("server_statistics_embed", {})
+                if not isinstance(settings, dict):
+                    continue
+                channel_id = settings.get("channel_id")
+                selected = set(settings.get("selected_stats", []))
+                message_id = settings.get("message_id")
+                # The statistics message is intentionally visible only when all six
+                # counters are selected and a destination channel is configured.
+                if set(stat_keys) != selected or not channel_id:
+                    if channel_id and message_id:
+                        old_channel = guild.get_channel(int(channel_id))
+                        if old_channel is not None and hasattr(old_channel, "fetch_message"):
+                            try:
+                                old_message = await old_channel.fetch_message(int(message_id))
+                                await old_message.delete()
+                            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                                pass
+                    settings.pop("message_id", None)
+                    save_json(CONFIG_FILE, config)
                     continue
 
+                channel = guild.get_channel(int(channel_id))
+                if not isinstance(channel, discord.TextChannel):
+                    print(f"[SERVER-STATS] Configured embed destination {channel_id} is not a text channel in guild {guild.id}.", flush=True)
+                    continue
                 me = guild.me
-                if me is None or not me.guild_permissions.manage_channels:
-                    print(f"[SERVER-STATS] Missing Manage Channels permission in guild {guild.id}.", flush=True)
+                permissions = channel.permissions_for(me) if me else None
+                if not permissions or not permissions.view_channel or not permissions.send_messages or not permissions.embed_links:
+                    print(f"[SERVER-STATS] Missing View Channel, Send Messages or Embed Links permission in #{channel.name} ({guild.id}).", flush=True)
                     continue
 
                 members = list(guild.members)
-                bot_count = sum(1 for member in members if member.bot)
                 counts = {
-                    # Count human users only; bot accounts are displayed separately.
                     "members": sum(1 for member in members if not member.bot),
-                    "bots": bot_count,
+                    "bots": sum(1 for member in members if member.bot),
                     "boosters": int(guild.premium_subscription_count or 0),
                     "roles": len(guild.roles),
                     "text_channels": len(guild.text_channels),
                     "voice_channels": len(guild.voice_channels),
                 }
-                templates = {
-                    "members": "👥・Members: {count}",
-                    "bots": "🤖・Bots: {count}",
-                    "boosters": "🚀・Boosters: {count}",
-                    "roles": "🎭・Roles: {count}",
-                    "text_channels": "💬・Text Channels: {count}",
-                    "voice_channels": "🔊・Voice Channels: {count}",
-                }
-
-                statistics_to_update = []
-                for stat_key, raw_channel_id in configured.items():
-                    if raw_channel_id and stat_key in templates:
-                        statistics_to_update.append((stat_key, raw_channel_id, templates[stat_key].format(count=counts[stat_key])))
-
-                for stat_key, raw_channel_id, desired_name in statistics_to_update:
+                embed = discord.Embed(
+                    title=f"📊 {guild.name} · Server Statistics",
+                    color=discord.Color.blurple(),
+                    timestamp=datetime.now(timezone.utc),
+                )
+                for key in stat_keys:
+                    embed.add_field(name=labels[key], value=f"**{counts[key]:,}**", inline=True)
+                embed.set_footer(text="IronWolf · Updates every 5 minutes")
+                message = None
+                if message_id:
                     try:
-                        channel_id = int(raw_channel_id)
-                    except (ValueError, TypeError):
-                        print(f"[SERVER-STATS] Invalid {stat_key} channel ID in guild {guild.id}: {raw_channel_id!r}", flush=True)
-                        continue
-
-                    channel = guild.get_channel(channel_id)
-                    if channel is None:
-                        print(f"[SERVER-STATS] Configured {stat_key} channel {channel_id} was not found in guild {guild.id}; reselect it in the dashboard.", flush=True)
-                        continue
-                    if not isinstance(channel, discord.VoiceChannel):
-                        print(f"[SERVER-STATS] Configured {stat_key} channel {channel_id} is {type(channel).__name__}, not a voice channel.", flush=True)
-                        continue
-
-                    new_name = desired_name[:100]
-                    if channel.name == new_name:
-                        continue
-                    try:
-                        await channel.edit(name=new_name, reason="IronWolf: update server statistics")
-                        print(f"[SERVER-STATS] Updated {stat_key} channel {channel.id} in guild {guild.id}: {new_name}", flush=True)
-                    except (discord.Forbidden, discord.HTTPException) as exc:
-                        print(f"[SERVER-STATS] Could not rename {stat_key} channel {channel.id} in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
-                    except Exception as exc:
-                        print(f"[SERVER-STATS] Unexpected error renaming {stat_key} channel {channel.id} in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+                        message = await channel.fetch_message(int(message_id))
+                    except discord.NotFound:
+                        message = None
+                if message is None:
+                    message = await channel.send(embed=embed)
+                    settings["message_id"] = message.id
+                    save_json(CONFIG_FILE, config)
+                else:
+                    await message.edit(embed=embed)
+                print(f"[SERVER-STATS] Updated embed in #{channel.name} for guild {guild.id}.", flush=True)
             except Exception as exc:
                 print(f"[SERVER-STATS] Unexpected error in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
         await asyncio.sleep(300)
