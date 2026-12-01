@@ -3114,6 +3114,10 @@ class TicketControlView(discord.ui.View):
             embed=ticket_status_embed(meta, interaction.channel_id),
             view=TicketControlView(),
         )
+        await interaction.channel.send(
+            f"🐺 **Ticket übernommen**\nDieses Ticket wurde von {interaction.user.mention} geclaimt.",
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+        )
 
     async def release(self, interaction: discord.Interaction):
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
@@ -3141,6 +3145,11 @@ class TicketControlView(discord.ui.View):
             content=None,
             embed=ticket_status_embed(meta, interaction.channel_id),
             view=TicketControlView(),
+        )
+        await interaction.channel.send(
+            f"↩️ **Ticket freigegeben**\n{interaction.user.mention} hat das Ticket freigegeben. "
+            f"Zuvor geclaimt von <@{previous_claimer}>.",
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
         )
 
     async def priority(self, interaction: discord.Interaction):
