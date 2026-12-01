@@ -6678,7 +6678,7 @@ def guild_page(guild_id):
                         domains = []
                         for domain in request.form.get("link_blocked_domains", "").splitlines():
                             domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
-                            if domain and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", domain) and domain not in domains:
+                            if domain and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain) and domain not in domains:
                                 domains.append(domain)
                         if len(domains) > 100:
                             abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
