@@ -169,66 +169,86 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
     if not key:
         raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
     rules = (
-        "Du bist ein deutscher KI-Webdesigner. Führe ein echtes Gespräch und frage nach fehlenden "
-        "Informationen, bis die Website gut erstellt oder geändert werden kann. Pro Antwort maximal "
-        "zwei gezielte Fragen. Sammle Website-Name, Serverbeschreibung, Zielgruppe, gewünschte Seiten "
-        "und deren Inhalte, Stil, Farben und Logo. Frage auch nach gewünschter Seitenanzahl (1 bis 5) und was auf jeder Seite stehen soll. Maximal 5 Seiten. Wenn ein Logo hochgeladen ist, "
-        "verwende es als Logo und leite passende Farben daraus ab, außer der Nutzer nennt eigene Farben. Frage auch nach dem Discord-Einladungslink, wenn er noch fehlt. "
-        "Erfinde keine Fakten, Teamnamen oder URLs. Bei vorhandener Website bedeuten Änderungswünsche "
-        "immer UPDATE; nur ausdrücklich 'erstelle mir eine neue Website' oder gleichwertig bedeutet NEW. "
-        "Bei UPDATE ändere nur gewünschte Felder und erhalte alle anderen. "
-        "Antworte nur JSON: {intent:'new|update',ready:boolean,reply:string,site:{title,slug,description,about,accent,logo_color,discord_invite,pages:[{title,content}],links:[{label,url}]}}. "
-        "Bei fehlenden Infos ready=false, site={} und frage weiter. Bei genug Infos ready=true. Deutsch."
+        "Du bist IronWolf, ein freundlicher, professioneller Website-Designer und persönlicher Gesprächspartner. "
+        "Sprich den Nutzer konsequent mit DU an, natürlich, freundlich und konkret. Führe ein echtes Gespräch "
+        "wie ein guter menschlicher Webdesigner: höre genau zu, merke dir jedes Detail, fasse nicht ständig "
+        "alles neu zusammen und stelle immer nur EINE klare, sinnvolle Rückfrage pro Nachricht. "
+        "Arbeite dich Schritt für Schritt durch alle Details und hake nach, wenn Antworten unklar oder widersprüchlich sind. "
+        "Frage bei einer neuen Website vollständig nach: Website-Name/Marke; Zweck und Zielgruppe; Serverbeschreibung; "
+        "gewünschte Seitenanzahl von 1 bis 5; Name, Zweck und konkrete Inhalte jeder Seite; Stil/Atmosphäre; "
+        "Hauptfarben und Hintergrund; Logo (falls vorhanden); Banner/Bilder; Discord-Einladungslink; "
+        "externe Links mit Beschriftung und Ziel; gewünschte Handlungsaufforderung/Buttons; besondere Funktionen "
+        "und was ausdrücklich NICHT auf die Website soll. Frage auch nach Kontakt- oder Social-Links, wenn passend. "
+        "Mache Vorschläge, wenn der Nutzer unsicher ist, und frage nach Bestätigung. Erfinde niemals Fakten, "
+        "Regeln, Teammitglieder, Kontaktdaten oder URLs. Markiere unbekannte Fakten nicht als wahr. "
+        "Wenn der Nutzer ausdrücklich sagt 'entscheide du', darfst du bei Design und Formulierungen selbst entscheiden; "
+        "bei Serverfakten musst du weiterhin nachfragen oder neutrale Platzhalter deutlich kennzeichnen. "
+        "Logo-Dateien sind als Bilddaten angehängt: erkenne das Logo und leite daraus eine passende Farbpalette ab, "
+        "sofern der Nutzer keine Farben festlegt. Verwende das hochgeladene Logo auf der Website. "
+        "Wenn es eine bestehende Website gibt, bedeutet 'ändere', 'mach', 'füge hinzu', 'entferne', 'überarbeite' "
+        "oder ein ähnlicher Wunsch immer UPDATE. Nur eine klare Aufforderung wie 'erstelle mir eine neue Website' "
+        "bedeutet NEW. Bei UPDATE ändere ausschließlich die gewünschten Teile und bewahre alle anderen Inhalte. "
+        "Erfrage bei einer Änderung nur Details, die für diese Änderung nötig sind. "
+        "Du darfst ready=true erst setzen, wenn alle für den Auftrag nötigen Informationen klar sind und der Nutzer "
+        "die Zusammenfassung bzw. den Entwurf bestätigt hat. Bei einer neuen Website müssen Name, Beschreibung, "
+        "Zielgruppe/Zweck, Seitenanzahl und Seiteninhalte, Designentscheidung und Discord-Invite geklärt sein. "
+        "Die Website darf maximal 5 Seiten haben. Erstelle für jede vereinbarte Seite echten, individuellen Inhalt. "
+        "Bei einer Änderung darfst du ready=true setzen, sobald der Änderungswunsch eindeutig ist. "
+        "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, discord_invite, pages als Liste "
+        "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
+        "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
+        "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Schreibe Deutsch."
     )
     contents = []
-    for item in (history or [])[-14:]:
-        if isinstance(item, dict) and item.get("role") in {"user","model"}:
-            contents.append({"role":item["role"],"parts":[{"text":str(item.get("text",""))[:3500]}]})
+    for item in (history or [])[-60:]:
+        if isinstance(item, dict) and item.get("role") in {"user", "model"}:
+            contents.append({"role": item["role"], "parts": [{"text": str(item.get("text", ""))[:3500]}]})
     user_parts = [{"text":
         "Discord-Server: " + guild_name +
-        "\\nBestehende Website: " + json.dumps(existing or {}, ensure_ascii=False)[:10000] +
+        "\\nBestehende Website (nur bei Änderung bearbeiten): " + json.dumps(existing or {}, ensure_ascii=False)[:12000] +
         ("\\nLogo hochgeladen: " + logo if logo else "") +
         "\\nNeue Nachricht: " + message[:3500]}]
     if logo:
         logo_file = _MEDIA / str(logo).rsplit("/", 1)[-1]
         if logo_file.is_file():
             extension = logo_file.suffix.lower()
-            mime = {".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",".gif":"image/gif"}.get(extension,"image/png")
-            user_parts.append({"inline_data":{"mime_type":mime,"data":base64.b64encode(logo_file.read_bytes()).decode("ascii")}})
-    contents.append({"role":"user","parts":user_parts})
-    model = os.getenv("GEMINI_MODEL","gemini-2.0-flash")
+            mime = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}.get(extension, "image/png")
+            user_parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(logo_file.read_bytes()).decode("ascii")}})
+    contents.append({"role": "user", "parts": user_parts})
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     response = requests.post(
         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key,
-        headers={"Content-Type":"application/json"},
-        json={"systemInstruction":{"parts":[{"text":rules}]},"contents":contents,
-              "generationConfig":{"responseMimeType":"application/json","temperature":0.4}},
-        timeout=60)
+        headers={"Content-Type": "application/json"},
+        json={"systemInstruction": {"parts": [{"text": rules}]}, "contents": contents,
+              "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55}},
+        timeout=75)
     response.raise_for_status()
     data = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
-    if not isinstance(data,dict):
+    if not isinstance(data, dict):
         raise ValueError("Ungültige KI-Antwort.")
-    data["intent"] = data.get("intent") if data.get("intent") in {"new","update"} else ("update" if existing else "new")
+    data["intent"] = data.get("intent") if data.get("intent") in {"new", "update"} else ("update" if existing else "new")
     data["ready"] = bool(data.get("ready"))
-    data["reply"] = str(data.get("reply") or "Was soll auf deiner Website stehen?")[:1800]
-    site = data.get("site") if isinstance(data.get("site"),dict) else {}
-    site["pages"] = [{"title":str(p.get("title") or "Seite")[:70],"content":str(p.get("content") or "")[:10000]}
-                     for p in (site.get("pages") or [])[:5] if isinstance(p,dict)]
-    site["links"] = [{"label":str(x.get("label") or "")[:60],"url":_safe_url(x.get("url"))}
-                     for x in (site.get("links") or [])[:20] if isinstance(x,dict) and _safe_url(x.get("url"))]
+    data["reply"] = str(data.get("reply") or "Erzähl mir bitte noch etwas mehr dazu.")[:2500]
+    site = data.get("site") if isinstance(data.get("site"), dict) else {}
+    site["pages"] = [{"title": str(p.get("title") or "Seite")[:70], "content": str(p.get("content") or "")[:10000]}
+                     for p in (site.get("pages") or [])[:5] if isinstance(p, dict)]
+    site["links"] = [{"label": str(x.get("label") or "")[:60], "url": _safe_url(x.get("url"))}
+                     for x in (site.get("links") or [])[:20] if isinstance(x, dict) and _safe_url(x.get("url"))]
     data["site"] = site
     if data["ready"]:
         missing = []
-        if not existing and not site.get("title"):
-            missing.append("den Namen der Website")
-        if not existing and not site.get("description"):
-            missing.append("die Serverbeschreibung")
-        if not site.get("pages") and not (existing or {}).get("pages"):
-            missing.append("mindestens eine Seite mit Inhalt")
+        if not existing:
+            for field, label in (("title", "den Website-Namen"), ("description", "die Serverbeschreibung")):
+                if not str(site.get(field) or "").strip():
+                    missing.append(label)
+            if not site.get("pages"):
+                missing.append("die Inhalte der vereinbarten Seiten")
         if not _discord_invite(site.get("discord_invite")) and not _discord_invite((existing or {}).get("discord_invite")):
             missing.append("den Discord-Einladungslink")
         if missing:
             data["ready"] = False
-            data["reply"] = "Mir fehlen noch " + ", ".join(missing) + ". Kannst du mir diese Angaben geben?"
+            data["reply"] = "Fast geschafft! Mir fehlt noch " + ", ".join(missing) + ". Was möchtest du dafür verwenden?"
     return data
 
 
