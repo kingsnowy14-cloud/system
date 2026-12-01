@@ -1035,20 +1035,20 @@ async def id_command(interaction: discord.Interaction, user_id: str):
     )
     username = discord.utils.escape_markdown(str(user))
     embed = discord.Embed(
-        title="👤 " + ("Servermitglied gefunden" if is_server_member else "Discord-Account gefunden"),
-        description=None if is_server_member else "Dieser Account ist nicht Mitglied dieses Servers.",
+        title="👤 " + ("Server member found" if is_server_member else "Discord account found"),
+        description=None if is_server_member else "This account is not a member of this server.",
         color=discord.Color.blurple(),
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_thumbnail(url=user.display_avatar.url)
-    embed.add_field(name="Anzeigename", value=display_name, inline=True)
-    embed.add_field(name="Benutzername", value=username, inline=True)
+    embed.add_field(name="Display Name", value=display_name, inline=True)
+    embed.add_field(name="Username", value=username, inline=True)
     embed.add_field(name="User-ID", value=f"`{user.id}`", inline=False)
-    embed.add_field(name="Erwähnung", value=user.mention, inline=True)
+    embed.add_field(name="Mention", value=user.mention, inline=True)
     if is_server_member:
         embed.add_field(
-            name="Serverbeitritt",
-            value=discord.utils.format_dt(member.joined_at, style="F") if member.joined_at else "Unbekannt",
+            name="Joined Server",
+            value=discord.utils.format_dt(member.joined_at, style="F") if member.joined_at else "Unknown",
             inline=False,
         )
     await interaction.followup.send(embed=embed, ephemeral=True)
@@ -11535,7 +11535,7 @@ class ServerLogs(commands.Cog):
         new_files = ", ".join(item.get("filename", "Datei") for item in data_payload.get("attachments", [])) or "Keine"
         if before and before.content == data_payload.get("content") and old_files == new_files:
             return
-        author_label = f"{author} · `{author.id}`" if author else (f"User-ID `{author_id}`" if author_id else "Unbekannt")
+        author_label = f"{author} · `{author.id}`" if author else (f"User-ID `{author_id}`" if author_id else "Unknown")
         await self.log(
             guild, "Message edited",
             f"**Kanal:** {channel.mention} · `{channel.id}`\n"
