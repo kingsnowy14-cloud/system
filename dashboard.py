@@ -6683,7 +6683,7 @@ def guild_page(guild_id):
                             else:
                                 cfg["protection_log_channels"].pop(log_system, None)
                     protection_module = request.form.get("protection_module", "").strip()
-                    valid_protection_modules = {"automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
+                    valid_protection_modules = {"automod", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
                     if protection_module and protection_module not in valid_protection_modules:
                         abort(400, "Ungültiges Schutzmodul.")
                     if protection_module == "automod":
@@ -6909,7 +6909,7 @@ def guild_page(guild_id):
             settings_html += f'<label for="tempvoice_category">{CATEGORY_SETTINGS["tempvoice_category"]}</label><select id="tempvoice_category" name="tempvoice_category">{category_options}</select>'
         if section == "security":
             protection_module = request.args.get("module", "").strip()
-            if protection_module not in {"automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}:
+            if protection_module not in {"automod", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}:
                 protection_module = ""
             if not protection_module:
                 logs_enabled = " checked" if cfg.get("protection_logs_enabled", False) else ""
@@ -6917,22 +6917,22 @@ def guild_page(guild_id):
                 settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_enabled + '><label for="protection_logs_enabled">Enable Protection Logs</label></div>'
                 settings_html += '<label for="protection_log_channel_id">Global log channel (all protection systems)</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select>'
                 settings_html += '<label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select><h4>Dedicated log channels</h4>'
-                log_labels = [("automod","AutoMod"),("anti_spam","Anti-Spam"),("anti_flood","Anti-Flood"),("anti_scam","Anti-Scam"),("anti_invite","Anti-Invite"),("anti_link","Anti-Link / Webhook"),("ping","Ping Protection"),("anti_alt","Anti-Alt / New Accounts"),("anti_raid","Anti-Raid"),("anti_nuke","Anti-Nuke"),("verification","Verification"),("lockdown","Lockdown"),("backup","Backups")]
+                log_labels = [("automod","Spam & Flood Protection"),("anti_scam","Anti-Scam"),("anti_invite","Anti-Invite"),("anti_link","Anti-Link / Webhook"),("ping","Ping Protection"),("anti_alt","Anti-Alt / New Accounts"),("anti_raid","Anti-Raid"),("anti_nuke","Anti-Nuke"),("verification","Verification"),("lockdown","Lockdown"),("backup","Backups")]
                 for log_system, log_label in log_labels:
                     current_log = cfg.get("protection_log_channels", {}).get(log_system)
                     settings_html += f'<label for="protection_log_{log_system}">{log_label}</label><select id="protection_log_{log_system}" name="protection_log_{log_system}">{options(channels, current_log)}</select>'
                 settings_html += '</section>'
             if protection_module:
                 settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
-                settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. Andere Schutzmodule bleiben unverändert.</p>'
+                settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. AutoMod, Anti-Spam und Anti-Flood sind hier zu einem gemeinsamen Modul zusammengefasst.</p>'
             if protection_module == "automod":
-                settings_html += '<h3>🤖 AutoMod</h3><p class="muted">AutoMod hat eigene Einstellungen und eine eigene Whitelist. Welcome-Nachrichten werden hier nicht angezeigt.</p>'
+                settings_html += '<h3>🛡️ Spam & Flood Protection</h3><p class="muted">Ein gemeinsames Schutzmodul: AutoMod, Anti-Spam und Anti-Flood arbeiten zusammen und werden über einen einzigen Schalter gesteuert.</p>'
                 checked = " checked" if cfg.get("automod_enabled", False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="automod_enabled" name="automod_enabled"{checked}><label for="automod_enabled">AutoMod aktivieren</label></div>'
                 for key, label, minimum, maximum, default in (("automod_threshold", "Nachrichten bis zur Spam-Erkennung", 3, 20, 6), ("automod_window_seconds", "Erkennungszeitraum (Sekunden)", 3, 30, 8), ("automod_timeout_minutes", "Timeout-Dauer (Minuten)", 1, 60, 2)):
                     value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
                     settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
-                settings_html += '<h4>AutoMod-Whitelist</h4>'
+                settings_html += '<h4>Gemeinsame Schutz-Ausnahmen</h4>'
                 settings_html += _whitelist_picker("protection_whitelist:automod:roles", roles, cfg.get("protection_automod_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-automod-roles")
                 settings_html += _whitelist_picker("protection_whitelist:automod:channels", channels, cfg.get("protection_automod_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-automod-channels")
             if protection_module == "anti_invite":
@@ -7320,14 +7320,12 @@ def guild_security_center(guild_id):
     items = [
         ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security&module=anti_raid#settings-panel"),
         ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security&module=anti_nuke#settings-panel"),
-        ("🤖", "AutoMod", "Aktiviert die automatische Spam- und Flood-Erkennung.", f"/guild/{gid}?section=security&module=automod#settings-panel"),
+        ("🛡️", "Spam & Flood Protection", "Kombiniert AutoMod, Anti-Spam und Anti-Flood in einem starken Schutzmodul.", f"/guild/{gid}?section=security&module=automod#settings-panel"),
         ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security&module=anti_scam#settings-panel"),
         ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security&module=anti_invite#settings-panel"),
         ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security&module=anti_link#settings-panel"),
         ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}?section=security&module=ping#settings-panel"),
         ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security&module=anti_alt#settings-panel"),
-        ("💬", "Anti-Spam", "Erkennt wiederholte oder unerwünschte Nachrichten.", f"/guild/{gid}?section=security&module=anti_spam#settings-panel"),
-        ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security&module=anti_flood#settings-panel"),
         ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
         ("🧪", "Security Lab", "Führt sichere, nicht-destruktive Sicherheitschecks aus.", f"/guild/{gid}/security-lab"),
     ]
