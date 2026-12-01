@@ -1611,6 +1611,32 @@ a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,s
 
 {_selection_menu_script()}
 <script>
+(function () {
+  // Keep the user's position when a dashboard form saves and redirects/reloads.
+  try {
+    history.scrollRestoration = 'manual';
+    const key = 'ironwolf-dashboard-scroll:' + location.pathname;
+    const saved = sessionStorage.getItem(key);
+    if (saved !== null) {
+      sessionStorage.removeItem(key);
+      const position = Number(saved);
+      if (Number.isFinite(position) && position >= 0) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { window.scrollTo(0, position); });
+        });
+      }
+    }
+    function rememberPosition() {
+      sessionStorage.setItem(key, String(window.scrollY || window.pageYOffset || 0));
+    }
+    document.addEventListener('submit', rememberPosition, true);
+    window.addEventListener('pagehide', rememberPosition);
+  } catch (error) {
+    // Scroll restoration is an enhancement; never block dashboard forms.
+  }
+})();
+</script>
+<script>
 (function(){{
  const picker=document.getElementById('iw-cursor-choice');if(!picker)return;
  const sizePicker=document.getElementById('iw-cursor-size');const sizeOutput=document.getElementById('iw-cursor-size-value');
@@ -10332,17 +10358,22 @@ def guild_server_statistics(guild_id):
         action = request.form.get("action", "save")
         if action == "post_report":
             raw_channel_id = request.form.get("report_channel", "").strip()
-            report_channel = guild.get_channel(int(raw_channel_id)) if raw_channel_id.isdigit() else None
-            if not isinstance(report_channel, discord.TextChannel):
-                abort(400, "Please select a valid text channel for the statistics report.")
+            report_channel = next(
+                (channel for channel in guild.text_channels if str(channel.id) == raw_channel_id),
+                None,
+            ) if raw_channel_id.isdigit() else None
+            if report_channel is None:
+                abort(400, "Please select a valid text channel in this server.")
             me = guild.me
             permissions = report_channel.permissions_for(me) if me else None
-            if not permissions or not permissions.send_messages:
-                abort(403, "IronWolf needs Send Messages permission in the selected text channel.")
+            if not permissions or not permissions.view_channel or not permissions.send_messages:
+                abort(403, "IronWolf needs View Channel and Send Messages permissions in the selected text channel.")
             members = list(guild.members)
+            cached_bots = sum(1 for member in members if member.bot)
+            known_total = int(guild.member_count or len(members))
             counts = {
-                "members": sum(1 for member in members if not member.bot),
-                "bots": sum(1 for member in members if member.bot),
+                "members": max(0, known_total - cached_bots),
+                "bots": cached_bots,
                 "boosters": int(guild.premium_subscription_count or 0),
                 "roles": len(guild.roles),
                 "text_channels": len(guild.text_channels),
@@ -10375,7 +10406,10 @@ def guild_server_statistics(guild_id):
                     f"💬 Messages: **{analytics['messages']:,}**",
                 ])
             async def _send_statistics_report():
-                await report_channel.send("\n".join(report_lines))
+                await report_channel.send(
+                    "\n".join(report_lines),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
             if not _bot or not getattr(_bot, "loop", None) or not _bot.loop.is_running():
                 abort(503, "The bot is not ready to send the statistics report.")
             try:
