@@ -104,7 +104,7 @@ def _upload_images(files, current):
         except (UnidentifiedImageError, OSError) as exc:
             raise ValueError("Eine Datei ist kein gültiges Bild.") from exc
     if len(saved) > _MAX_IMAGES:
-        raise ValueError("Maximal 8 Bilder pro Website.")
+        raise ValueError("Maximal 20 Bilder pro Website.")
     return saved
 
 
@@ -444,7 +444,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif logo_path:
                 store["_chat_logo"] = logo_path
             try:
-                extra_images = _upload_images(request.files.getlist("images"), store.get("_chat_images", []))
+                extra_images = _upload_images(request.files.getlist("images"), (site or {}).get("images", store.get("_chat_images", [])))
             except ValueError as exc:
                 abort(400, str(exc))
             store["_chat_images"] = extra_images
@@ -506,7 +506,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "description":str(patch.get("description") or "")[:3000],"about":str(patch.get("about") or "")[:6000],
                     "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
                     "hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
-                    "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
+                    "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
@@ -525,6 +525,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
+                updated["images"] = store.get("_chat_images", site.get("images", []))
                 updated["slug"] = _slug(updated.get("slug") or updated.get("title") or guild.name)
                 if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated.get("accent") or "")):
                     updated["accent"] = site.get("accent", "#58c7ff")
