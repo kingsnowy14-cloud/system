@@ -6671,6 +6671,21 @@ def guild_page(guild_id):
                             if not minimum <= value <= maximum:
                                 abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
                             cfg[key] = value
+                    if protection_module == "anti_invite":
+                        cfg["invite_link_protection_enabled"] = request.form.get("invite_link_protection_enabled") == "on"
+                    if protection_module == "anti_scam":
+                        cfg["scam_link_protection_enabled"] = request.form.get("scam_link_protection_enabled") == "on"
+                        domains = []
+                        for domain in request.form.get("link_blocked_domains", "").splitlines():
+                            domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
+                            if domain and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", domain) and domain not in domains:
+                                domains.append(domain)
+                        if len(domains) > 100:
+                            abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
+                        cfg["link_blocked_domains"] = domains
+                    if protection_module == "anti_link":
+                        cfg["link_protection_enabled"] = request.form.get("link_protection_enabled") == "on"
+                        cfg["webhook_link_protection_enabled"] = request.form.get("webhook_link_protection_enabled") == "on"
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
                         if key in request.form:
                             cfg[key] = request.form.get(key) == "on"
@@ -6880,6 +6895,18 @@ def guild_page(guild_id):
                 settings_html += '<h4>AutoMod-Whitelist</h4>'
                 settings_html += _whitelist_picker("protection_whitelist:automod:roles", roles, cfg.get("protection_automod_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-automod-roles")
                 settings_html += _whitelist_picker("protection_whitelist:automod:channels", channels, cfg.get("protection_automod_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-automod-channels")
+            if protection_module == "anti_invite":
+                checked = " checked" if cfg.get("invite_link_protection_enabled", False) else ""
+                settings_html += '<h3>🔗 Anti-Invite</h3><div class="check"><input type="checkbox" id="invite_link_protection_enabled" name="invite_link_protection_enabled"' + checked + '><label for="invite_link_protection_enabled">Discord-Einladungslinks erkennen und blockieren</label></div>'
+            if protection_module == "anti_scam":
+                checked = " checked" if cfg.get("scam_link_protection_enabled", False) else ""
+                settings_html += '<h3>🎣 Anti-Scam</h3><div class="check"><input type="checkbox" id="scam_link_protection_enabled" name="scam_link_protection_enabled"' + checked + '><label for="scam_link_protection_enabled">Scam-Links und verdächtige Domains erkennen</label></div>'
+                settings_html += '<label for="link_blocked_domains">Gesperrte Domains (eine pro Zeile)</label><small>Zum Beispiel: example.invalid · Maximal 100 Domains</small><textarea id="link_blocked_domains" name="link_blocked_domains" maxlength="10000">' + html.escape("\n".join(cfg.get("link_blocked_domains", []) or [])) + '</textarea>'
+            if protection_module == "anti_link":
+                checked = " checked" if cfg.get("link_protection_enabled", False) else ""
+                settings_html += '<h3>🧱 Anti-Link</h3><div class="check"><input type="checkbox" id="link_protection_enabled" name="link_protection_enabled"' + checked + '><label for="link_protection_enabled">Link-Schutz aktivieren</label></div>'
+                checked = " checked" if cfg.get("webhook_link_protection_enabled", False) else ""
+                settings_html += '<div class="check"><input type="checkbox" id="webhook_link_protection_enabled" name="webhook_link_protection_enabled"' + checked + '><label for="webhook_link_protection_enabled">Links in Webhook-Nachrichten erkennen</label></div>'
             if protection_module != "automod":
                 settings_html += (
                     '<div class="notice" style="margin-bottom:18px"><strong>One control panel for your server protection.</strong> '
@@ -6978,19 +7005,14 @@ def guild_page(guild_id):
                         settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">Enable alerts for very new accounts</label></div>'
                         alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
                         settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
-                    if not protection_module or protection_module == "anti_scam":
-                        key = "secure_scam_enabled"
-                        checked = " checked" if secure_cfg.get("scam_enabled", False) else ""
-                        settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">Enable scam filter</label></div>'
+
                     if not protection_module:
                         secure_channels = options(channels, secure_cfg.get("log_channel_id"))
                         settings_html += '<label for="secure_log_channel">Security log channel</label><select id="secure_log_channel" name="secure_log_channel">' + secure_channels + '</select>'
                         settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
                         settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
                         settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
-                    if not protection_module or protection_module in {"anti_scam", "anti_link"}:
-                        blocked_domains = secure_cfg.get("blocked_domains", [])
-                        settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea>'
+
                     settings_html += '</section>'
 
         if request.args.get("saved") == "1":
