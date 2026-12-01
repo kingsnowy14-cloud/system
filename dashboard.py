@@ -10864,7 +10864,7 @@ def guild_wolfshield(guild_id):
             for channel in sorted_channels
         )
         return (
-            '<article class="shield-module"><div class="shield-module-head"><div><span class="shield-kicker">EIGENE WHITELIST</span>'
+            '<article class="shield-module"><div class="shield-module-head"><div><span class="shield-kicker">GLOBALE WHITELIST</span>'
             '<h3>' + title + '</h3><p>' + description + '</p></div><span class="shield-count" data-module-count>0 freigegeben</span></div>'
             '<div class="shield-picker-grid"><div class="shield-picker"><strong>Freigegebene Rollen</strong>'
             '<input class="shield-search" type="search" placeholder="Rolle suchen …" oninput="filterShieldPicker(this)">'
