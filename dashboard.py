@@ -903,7 +903,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
     def _promote_inline_styles(fragment):
         def _replace_tag(match):
             tag = match.group(0)
-            style_match = re.search(r"\sstyle\s*=\s*(["'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+            style_match = re.search(r"\sstyle\s*=\s*(\"|')(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
             if not style_match:
                 return tag
             style_value = html.unescape(style_match.group(2)).strip()
@@ -914,7 +914,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
                 class_name = "iw-inline-" + str(len(inline_style_classes) + 1)
                 inline_style_classes[style_value] = class_name
             tag = tag[:style_match.start()] + tag[style_match.end():]
-            class_match = re.search(r"\sclass\s*=\s*(["'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+            class_match = re.search(r"\sclass\s*=\s*(\"|')(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
             if class_match:
                 existing = class_match.group(2).strip()
                 combined = (existing + " " + class_name).strip()
