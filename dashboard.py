@@ -1570,6 +1570,39 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
 @media(prefers-reduced-motion:reduce){{body::before,body::after{{animation:none!important;}}}}
  
 {home_motion_css}
+/* Unified IronWolf design system: one palette, one surface language, one control style. */
+:root{{
+  --iw-surface:var(--panel,#101d31);
+  --iw-surface-raised:var(--panel2,#172842);
+  --iw-control-bg:rgba(5,14,27,.82);
+  --iw-radius:16px;
+  --iw-radius-small:11px;
+  --iw-focus:rgba(125,211,252,.22);
+}}
+body{{background:radial-gradient(ellipse at 12% 0%,var(--glow,rgba(56,189,248,.12)),transparent 38%),var(--bg,#08111f)!important;color:var(--text,#edf6ff);}}
+.top-nav{{background:rgba(8,17,31,.96)!important;border-bottom:1px solid var(--border)!important;box-shadow:0 8px 26px rgba(0,0,0,.24)!important;}}
+.module-nav{{background:linear-gradient(180deg,var(--iw-surface),var(--bg))!important;border-color:var(--border)!important;}}
+.module-nav-link{{border-radius:10px!important;}}
+.module-nav-link:hover,.module-nav-link.is-active,.module-nav-link[aria-current="page"]{{border-color:var(--accent)!important;}}
+.card,.dashboard-metric,.command-group,.iw-module-card,.iw-popular-card,.scnx-panel{{background:linear-gradient(145deg,var(--iw-surface-raised),var(--iw-surface))!important;border:1px solid var(--border)!important;border-radius:var(--iw-radius)!important;box-shadow:0 12px 32px rgba(0,0,0,.22)!important;}}
+.card::before{{background:linear-gradient(90deg,var(--accent),transparent)!important;}}
+.card::after{{pointer-events:none;}}
+.notice,.section-nav,.ticket-nav,.protection-group,.protection-card{{background:rgba(8,20,36,.72)!important;border:1px solid var(--border)!important;border-radius:var(--iw-radius-small)!important;}}
+button,.button{{border:1px solid rgba(255,255,255,.12)!important;border-radius:var(--iw-radius-small)!important;background:var(--iw-btn-primary,linear-gradient(120deg,var(--accent),var(--accent2)))!important;color:#071321!important;box-shadow:0 6px 18px rgba(0,0,0,.2)!important;font-weight:850!important;}}
+button.secondary,.button.secondary{{background:var(--iw-btn-secondary,#26364f)!important;color:var(--text)!important;border-color:var(--border)!important;box-shadow:none!important;}}
+button.danger,.button.danger{{background:var(--iw-btn-danger,#a93257)!important;color:#fff!important;}}
+button:disabled,.button[aria-disabled="true"]{{opacity:.48;cursor:not-allowed;transform:none!important;}}
+input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea{{background:var(--iw-control-bg)!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:var(--iw-radius-small)!important;}}
+input:focus,select:focus,textarea:focus{{outline:none!important;border-color:var(--accent)!important;box-shadow:0 0 0 3px var(--iw-focus)!important;}}
+label{{color:var(--text)!important;}}
+h1,h2,h3{{color:var(--text);}}
+table{{width:100%;border-collapse:collapse;border:1px solid var(--border);border-radius:12px;overflow:hidden;}}
+th{{background:var(--iw-surface-raised);color:var(--text);}}
+td,th{{border-bottom:1px solid var(--border);}}
+a{{text-underline-offset:3px;}}
+a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{{outline:2px solid var(--accent)!important;outline-offset:3px;}}
+@media(max-width:899px){{main{{padding-left:15px!important;padding-right:15px!important;}}.card{{padding:19px!important;}}}}
+@media(prefers-reduced-motion:reduce){{*,*::before,*::after{{scroll-behavior:auto!important;transition:none!important;animation:none!important;}}}}
 {page_styles_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}</main>
 <aside class="iw-site-corner" aria-label="IronWolf website information">
   <a class="iw-copyright-toggle" href="/copyright">© Copyright</a>
