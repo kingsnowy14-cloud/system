@@ -2268,6 +2268,21 @@ DASHBOARD_TRANSLATIONS["en"].update({
 
 # Additional local translations for older dashboard pages and server responses.
     "Standard-Cursor": "Standard Cursor",
+    "Status direkt aus dem laufenden Bot-Prozess": "Status from the live bot process",
+    "Live system telemetry · Status direkt aus dem laufenden Bot-Prozess": "Live system telemetry · Status from the live bot process",
+    "SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.": "SYSTEM INFO · Values are collected live when the page loads.",
+    "WolfPulse · Server-Check": "WolfPulse · Server Check",
+    "Server-Check": "Server Check",
+    "Bot-Berechtigungen": "Bot Permissions",
+    "Abschlussnotiz (optional, wird nur bei „Abgeschlossen“ gespeichert)": "Completion Note (Optional; Saved Only When Marked Completed)",
+    "— Keine —": "— None —",
+    "Kanal wählen": "Choose Channel",
+    "Kategorie wählen": "Choose Category",
+    "Staff-Rolle wählen": "Choose Staff Role",
+    "Deine Steam-ID ": "Your Steam ID ",
+    "Dein Discord-Konto ist bereits mit einem anderen Steam-Konto verknüpft. Bitte wende dich an die Serveradministration.": "Your Discord account is already linked to another Steam account. Contact the server administrators.",
+    "Dein Discord-Konto ist bereits mit einem anderen Roblox-Konto verknüpft. Bitte wende dich an die Serveradministration.": "Your Discord account is already linked to another Roblox account. Contact the server administrators.",
+
     "IronWolf – Datenschutzerklärung": "IronWolf – Privacy Policy",
     "Welche Daten verarbeitet werden": "What Data Is Processed",
     "Deine Wahl": "Your Choice",
@@ -10324,7 +10339,7 @@ def guild_live_stats(guild_id):
         '<section class="card"><h1>📊 Live-Statistiken</h1><p class="muted">Werte aus dem aktuellen Bot-Prozess; Aktualisierung beim Neuladen.</p>'
         '<div class="grid"><div class="notice"><small>Mitglieder (Discord-Cache)</small><h2>' + str(guild.member_count or len(guild.members)) + '</h2></div>'
         '<div class="notice"><small>Textkanäle</small><h2>' + str(len(guild.text_channels)) + '</h2></div>'
-        '<div class="notice"><small>Rollen</small><h2>' + str(len(guild.roles)) + '</h2></div>'
+        '<div class="notice"><small>Roles</small><h2>' + str(len(guild.roles)) + '</h2></div>'
         '<div class="notice"><small>Enablede Befehle</small><h2>' + str(sum(1 for item in commands if item["enabled"])) + '</h2></div>'
         '<div class="notice"><small>Erkannte Module</small><h2>' + str(len(modules)) + '</h2></div>'
         '<div class="notice"><small>Erfasste Nachrichten</small><h2>' + str(message_total) + '</h2></div>'
@@ -11427,7 +11442,7 @@ def guild_tickets(guild_id):
             panel_key = secrets.token_hex(4)
             while panel_key in panels:
                 panel_key = secrets.token_hex(4)
-            panel = {"title": "Support-Ticket", "description": "", "labels": ["Allgemeiner Support"], "channel_id": None, "category_id": None, "support_role_id": None}
+            panel = {"title": "Support Ticket", "description": "", "labels": ["Allgemeiner Support"], "channel_id": None, "category_id": None, "support_role_id": None}
             panels[panel_key] = panel
         else:
             panel = panels.get(panel_key)
@@ -11650,7 +11665,7 @@ def guild_tickets(guild_id):
         '<p class="muted">Erstellt und veröffentlicht ein neues Ticket-Panel direkt aus dem Dashboard.</p>'
         '<form method="post" enctype="multipart/form-data">' + _csrf_field()
         + '<input type="hidden" name="panel_id" value="__new__">'
-        + '<label>Titel</label><input name="title" maxlength="256" required value="Support-Ticket">'
+        + '<label>Title</label><input name="title" maxlength="256" required value="Support Ticket">'
         + '<label>Description</label><textarea name="description" maxlength="4000">Wähle unten die passende Anfrage aus.</textarea>'
         + '<label>Button 1</label><input name="button1" maxlength="80" required value="Allgemeiner Support">'
         + '<label>Emoji für Anfrage 1</label>' + _ticket_emoji_select("button_emoji1", guild=guild) + ''
@@ -11689,13 +11704,13 @@ def guild_tickets(guild_id):
                 button_fields += f'<label>Button {i} ' + ('(erforderlich)' if i == 1 else '(optional)') + f'</label><input type="text" name="button{i}" maxlength="80" value="{html.escape(str(value), quote=True)}" placeholder="z. B. Allgemeiner Support">'
                 button_fields += f'<label>Emoji für Anfrage {i}</label>' + _ticket_emoji_select(f"button_emoji{i}", option_emoji, guild=guild)
                 button_fields += f'<div class="ticket-option-description" hidden><label>Dropdown-Description für Anfrage {i} (optional)</label><input type="text" name="button_description{i}" maxlength="100" value="{html.escape(str(option_description), quote=True)}" placeholder="Kurze Erklärung für diese Anfrageart"></div>'
-        panel_summary = html.escape(str(panel.get("title", "Support-Ticket")))
+        panel_summary = html.escape(str(panel.get("title", "Support Ticket")))
         panel_channel = guild.get_channel(int(panel.get("channel_id") or 0))
         panel_channel_label = ('#' + panel_channel.name) if panel_channel else 'Kein Kanal ausgewählt'
         body += (
             '<details class="ticket-panel-details"><summary><span>🎫 ' + panel_summary + '</span><span class="ticket-count">' + html.escape(panel_channel_label) + ' · ID ' + html.escape(str(panel_key)) + '</span></summary><div class="ticket-panel-content"><span class="pill">PANEL-ID ' + html.escape(str(panel_key)) + '</span>'
             '<form method="post" enctype="multipart/form-data">' + _csrf_field() + '<input type="hidden" name="panel_id" value="' + html.escape(str(panel_key), quote=True) + '">'
-            '<label>Titel</label><input type="text" name="title" maxlength="256" required value="' + html.escape(str(panel.get("title", "Support-Ticket")), quote=True) + '">'
+            '<label>Title</label><input type="text" name="title" maxlength="256" required value="' + html.escape(str(panel.get("title", "Support Ticket")), quote=True) + '">'
             '<label>Description</label><textarea name="description" maxlength="4000">' + html.escape(str(panel.get("description", ""))) + '</textarea>'
             + button_fields
             + (('<label>Darstellung (Premium)</label><select name="display_mode" class="ticket-display-mode"><option value="buttons"' + (' selected' if panel.get("display_mode", "buttons") == "buttons" else '') + '>Buttons (bis zu 10)</option><option value="select"' + (' selected' if panel.get("display_mode") == "select" else '') + '>Dropdown-Menü (bis zu 10 Optionen)</option><option value="one_button"' + (' selected' if panel.get("display_mode") == "one_button" else '') + '>One Button – Open Ticket + privates Kategorie-Dropdown</option></select>') if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><select disabled><option>Mehrere Buttons / Dropdown</option></select></div>')
@@ -12066,7 +12081,7 @@ def guild_actions(guild_id):
     announcement = (
         '<section class="card"><h2>📣 Nachricht senden</h2><p>Sendet eine Nachricht ohne automatische @everyone- oder Rollen-Erwähnungen.</p>'
         f'<form method="post">{base}<input type="hidden" name="action" value="announce">'
-        f'<label>Kanal</label><select name="channel_id" required>{channel_options}</select>'
+        f'<label>Channel</label><select name="channel_id" required>{channel_options}</select>'
         '<label>Nachricht (max. 2000 Zeichen)</label><textarea name="message" maxlength="2000" required></textarea>'
         '<button type="submit">Nachricht senden</button></form></section>'
     )
@@ -12091,7 +12106,7 @@ def guild_actions(guild_id):
     cleanup = (
         '<section class="card"><h2>🧹 Nachrichten löschen</h2><p>Unwiderruflich; es können 1–100 aktuelle Nachrichten entfernt werden.</p>'
         f'<form method="post">{base}<input type="hidden" name="action" value="purge">'
-        f'<label>Kanal</label><select name="channel_id" required>{channel_options}</select>'
+        f'<label>Channel</label><select name="channel_id" required>{channel_options}</select>'
         '<label>Anzahl (1–100)</label><input type="text" name="amount" value="10" inputmode="numeric" required>'
         '<label>Grund (optional)</label><input type="text" name="reason" maxlength="400">'
         '<label>Zur Bestätigung LOESCHEN eingeben</label><input type="text" name="confirm" required>'
@@ -12278,7 +12293,7 @@ def guild_wolfpulse(guild_id):
         '<div class="grid">'
         '<div class="card"><div class="muted">Mitglieder</div><h2>' + str(guild.member_count or len(guild.members)) + '</h2></div>'
         '<div class="card"><div class="muted">Text- und Voice-Kanäle</div><h2>' + str(len(guild.channels)) + '</h2></div>'
-        '<div class="card"><div class="muted">Rollen</div><h2>' + str(len(guild.roles)) + '</h2></div>'
+        '<div class="card"><div class="muted">Roles</div><h2>' + str(len(guild.roles)) + '</h2></div>'
         '<div class="card"><div class="muted">Konfigurationschecks</div><h2>' + str(ready) + '/' + str(len(checks)) + '</h2></div>'
         '</div></section><section class="card"><h2>Konfiguration</h2>' + ''.join(rows) +
         '</section><section class="card"><h2>Bot-Berechtigungen</h2>' + ''.join(permission_rows) +
