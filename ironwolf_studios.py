@@ -372,7 +372,20 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400,str(exc) or "KI-Antwort konnte nicht verarbeitet werden.")
             history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
             explicit_new = bool(re.search(r"\b(erstelle|erstell|mach)\s+(mir\s+)?(bitte\s+)?(eine?\s+)?(neue?\s+)?(discord[- ]?)?(website|webseite)\b|\b(neue website|website neu erstellen)\b",message.lower())) or any(re.search(r"\b(erstelle|erstell)\s+(mir\s+)?(eine?\s+)?(neue?\s+)?website\b", str(item.get("text","")).lower()) for item in history if item.get("role")=="user")
-            if store.get("_pending_new") and re.search(r"\b(ja|bestätige|ersetzen|mach das)\b", message.lower()):
+            if site and explicit_new:
+                result["intent"] = "new"
+            if store.get("_pending_new") and re.search(r"\b(nein|abbrechen|behalten)\b", message.lower()):
+                store.pop("_pending_new", None)
+                history[-1]["text"] = "Alles klar – deine bisherige Website bleibt bestehen. Was möchtest du daran ändern?"
+            elif store.get("_pending_new") and re.search(r"\b(ja|bestätige|ersetzen|mach das)\b", message.lower()):
+                old_site = site or {}
+                for media_url in list(old_site.get("images", [])) + [old_site.get("hero_image", ""), old_site.get("logo_image", "")]:
+                    filename = str(media_url).rsplit("/", 1)[-1]
+                    if re.fullmatch(r"[a-f0-9]{32}\.(?:jpg|png|gif|webp)", filename):
+                        try:
+                            (_MEDIA / filename).unlink(missing_ok=True)
+                        except OSError:
+                            pass
                 patch = store.pop("_pending_new")
                 accent = patch.get("accent") or "#58c7ff"
                 if not re.fullmatch(r"#[0-9a-fA-F]{6}",str(accent)):
