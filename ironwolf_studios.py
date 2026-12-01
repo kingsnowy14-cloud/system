@@ -378,12 +378,12 @@ def _reset_legacy_sites_once():
             return
         _write({})
         for path in _MEDIA.iterdir():
-            if path.is_file() and re.fullmatch(r"[a-f0-9]{32}\\.(?:jpg|png|gif|webp)", path.name):
+            if path.is_file() and re.fullmatch(r"[a-f0-9]{32}\.(?:jpg|png|gif|webp)", path.name):
                 try:
                     path.unlink()
                 except OSError:
                     pass
-        _RESET_MARKER.write_text("legacy websites cleared\\n", encoding="utf-8")
+        _RESET_MARKER.write_text("legacy websites cleared\n", encoding="utf-8")
 
 
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
@@ -497,12 +497,12 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
-                store={"_draft":updated,"published":None,"_conversation":history[-16:]}
+                store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
                     all_sites=_read()
                     all_sites[key]=store
                     _write(all_sites)
-                return redirect(url_for("ironwolf_studios_editor",guild_id=key))
+                return redirect(url_for("ironwolf_studios_ai_designer",guild_id=key))
             store["_conversation"] = history[-16:]
             with _LOCK:
                 all_sites = _read()
@@ -545,7 +545,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                                 (_MEDIA / filename).unlink(missing_ok=True)
                             except OSError:
                                 pass
-                return redirect(url_for("ironwolf_studios_editor", guild_id=key, replaced="1"))
+                return redirect(url_for("ironwolf_studios_ai_designer", guild_id=key))
             title = request.form.get("title", "").strip()[:90] or guild.name
             description = request.form.get("description", "").strip()[:3000]
             about = request.form.get("about", "").strip()[:6000] or site.get("about", "")
@@ -631,7 +631,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 store[key] = record
                 _write(store)
             status = "published" if action == "publish" else "draft_saved"
-            return redirect(url_for("ironwolf_studios_editor", guild_id=key, status=status))
+            return redirect(url_for("ironwolf_studios_ai_designer", guild_id=key))
         link_text = "\n".join(f'{item.get("label","")} | {item.get("url","")}' for item in site.get("links", []) if isinstance(item, dict))
         saved = ""
         if request.args.get("status") == "published" and site:
