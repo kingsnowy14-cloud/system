@@ -5092,6 +5092,15 @@ def guild_page(guild_id):
                         abort(400, "Select a valid Protection alert role.")
                     cfg["protection_log_channel_id"] = int(protection_channel) if protection_channel else None
                     cfg["protection_alert_role_id"] = int(protection_role) if protection_role else None
+                    protection_systems = ("automod", "ping", "link", "anti_nuke", "anti_raid", "account_alerts")
+                    protection_log_channels = {}
+                    for system in protection_systems:
+                        raw_channel = request.form.get(f"protection_log_{system}", "").strip()
+                        if raw_channel and raw_channel not in channel_ids:
+                            abort(400, f"Select a valid log channel for {system}.")
+                        if raw_channel:
+                            protection_log_channels[system] = int(raw_channel)
+                    cfg["protection_log_channels"] = protection_log_channels
                     for key, (minimum, maximum, default) in {
                         "automod_threshold": (3, 20, 6),
                         "automod_window_seconds": (3, 30, 8),
@@ -5117,6 +5126,17 @@ def guild_page(guild_id):
                         cfg[key] = value
                     from security_suite import guild_state as security_guild_state, save_guild_state as save_security_guild_state
                     secure_cfg = security_guild_state(guild.id)
+                    secure_cfg["protection_logs_enabled"] = cfg.get("protection_logs_enabled", False)
+                    secure_cfg["global_log_channel_id"] = cfg.get("protection_log_channel_id")
+                    secure_cfg["alert_role_id"] = cfg.get("protection_alert_role_id")
+                    suite_log_channels = {}
+                    for system in ("verification", "lockdown", "backup", "scam_filter"):
+                        raw_channel = request.form.get(f"secure_log_{system}", "").strip()
+                        if raw_channel and raw_channel not in channel_ids:
+                            abort(400, f"Select a valid {system} log channel.")
+                        if raw_channel:
+                            suite_log_channels[system] = int(raw_channel)
+                    secure_cfg["log_channels"] = suite_log_channels
                     secure_cfg["alt_alerts_enabled"] = request.form.get("secure_alt_alerts_enabled") == "on"
                     try:
                         alt_days = int(request.form.get("secure_alt_min_days", str(secure_cfg.get("alt_min_days", 7))).strip())
@@ -5126,7 +5146,7 @@ def guild_page(guild_id):
                         abort(400, "Mindestalter muss zwischen 1 und 365 Tagen liegen.")
                     secure_cfg["alt_min_days"] = alt_days
                     secure_cfg["scam_enabled"] = request.form.get("secure_scam_enabled") == "on"
-                    secure_cfg["log_channel_id"] = int(request.form["secure_log_channel"]) if request.form.get("secure_log_channel") else None
+                    secure_cfg["log_channel_id"] = secure_cfg.get("log_channel_id")
                     secure_cfg["verify_channel_id"] = int(request.form["secure_verify_channel"]) if request.form.get("secure_verify_channel") else None
                     secure_cfg["verified_role_id"] = int(request.form["secure_verified_role"]) if request.form.get("secure_verified_role") else None
                     secure_cfg["unverified_role_id"] = int(request.form["secure_unverified_role"]) if request.form.get("secure_unverified_role") else None
@@ -5250,6 +5270,10 @@ def guild_page(guild_id):
             settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_checked + '><label for="protection_logs_enabled">Enable Protection Logs</label></div>'
             settings_html += '<label for="protection_log_channel_id">Protection log channel</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select>'
             settings_html += '<label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select>'
+            settings_html += '<h4>Per-system log channels</h4><p class="muted">Each event is sent to its selected system channel and also to the global channel, if configured. The alert role is pinged once per incident.</p>'
+            for system, label in [("automod", "AutoMod · Flood & Spam"), ("ping", "Ping Protection"), ("link", "Link & Scam Protection"), ("anti_nuke", "Anti-Nuke"), ("anti_raid", "Anti-Raid"), ("account_alerts", "New Account Alerts")]:
+                current = cfg.get("protection_log_channels", {}).get(system)
+                settings_html += f'<label for="protection_log_{system}">{label}</label><select id="protection_log_{system}" name="protection_log_{system}">{options(channels, current)}</select>'
             settings_html += '<h3>🔐 Advanced security features</h3><p class="muted">These options are saved per server. The link and scam filter only works when enabled.</p>'
             for key, label in [("secure_alt_alerts_enabled", "Enable alerts for very new accounts"), ("secure_scam_enabled", "Enable link and scam filter")]:
                 source_key = "alt_alerts_enabled" if key == "secure_alt_alerts_enabled" else "scam_enabled"
@@ -5257,8 +5281,10 @@ def guild_page(guild_id):
                 settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{label}</label></div>'
             alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
             settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
-            secure_channels = options(channels, secure_cfg.get("log_channel_id"))
-            settings_html += '<label for="secure_log_channel">Security log channel</label><select id="secure_log_channel" name="secure_log_channel">' + secure_channels + '</select>'
+            settings_html += '<h4>Security Suite · Per-system log channels</h4>'
+            for system, label in [("verification", "Verification Logs"), ("lockdown", "Lockdown Logs"), ("backup", "Backup Logs"), ("scam_filter", "Scam Filter Logs")]:
+                current = secure_cfg.get("log_channels", {}).get(system)
+                settings_html += f'<label for="secure_log_{system}">{label}</label><select id="secure_log_{system}" name="secure_log_{system}">{options(channels, current)}</select>'
             settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
             settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
             settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
