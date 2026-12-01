@@ -4514,9 +4514,6 @@ async def personal_stats(ctx, mitglied: discord.Member = None):
 # ----------------------------- PREFIX COMMANDS -----------------------------
 
 
-# ----------------------------- MODERATION
-
-
 # ----------------------------- MODERATION -----------------------------
 
 def _moderation_log(guild_id):
