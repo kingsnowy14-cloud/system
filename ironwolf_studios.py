@@ -112,10 +112,11 @@ def _generate_site(prompt, description, guild_name):
     if not api_key:
         raise ValueError("Die KI ist noch nicht verbunden. Auf Railway muss GEMINI_API_KEY gesetzt werden.")
     system_prompt = (
-        "Du bist ein professioneller deutscher Webdesigner. Erstelle eine fertige Discord-Community-Website. "
-        "Antworte ausschließlich als JSON mit title, description, about, pages (1 bis 5 Objekte mit title "
-        "und content) und links (Objekte mit label und url). Erfinde keine URLs oder Fakten. "
-        "Erstelle eine moderne, ansprechende Website mit maximal 5 klar abgegrenzten Seiten."
+        "Du bist ein professioneller deutscher Webdesigner. Erstelle eine fertig ausgefüllte Discord-Community-Website. "
+        "Antworte ausschließlich als JSON mit title, description, about, pages (genau 5 Objekte mit title und content) "
+        "und links. Standardseiten: Startseite, Über uns, Regeln, Team und FAQ. Schreibe sinnvolle deutsche "
+        "Standardtexte für alle fünf Seiten. Erfinde keine Fakten oder URLs; nutze bei unbekannten Angaben "
+        "neutrale, klar erkennbare Platzhalter. Einheitliches modernes Design und hilfreiche Inhalte."
     )
     model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     response = requests.post(
@@ -378,8 +379,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
-            + '<label>KI-Website-Generator – optional</label><textarea name="ai_prompt" maxlength="3000" rows="4" placeholder="Optional: Erstelle eine moderne Gaming-Website mit Startseite, Regeln, Team und FAQ..."></textarea>'
-            + '<p class="muted">Du kannst Inhalte auch manuell bearbeiten. Mit einem KI-Prompt erstellt die KI die Seiten neu.</p>'
+            + '<label>KI-Website-Generator' + (' (Pflicht für die erste Erstellung)' if not site else ' – optional') + '</label><textarea name="ai_prompt" maxlength="3000" rows="4" ' + ('required' if not site else '') + ' placeholder="Beschreibe deine Community und den gewünschten Stil: z. B. Gaming-Community, dunkles Neon-Design..."></textarea>'
+            + '<p class="muted">' + ('Für die erste Website ist die KI-Erstellung Pflicht. Sie füllt Startseite, Über uns, Regeln, Team und FAQ mit passenden Standardinhalten.' if not site else 'Bearbeite deinen Entwurf und prüfe ihn rechts in der Vorschau. Erst „Publish“ macht Änderungen öffentlich.') + '</p>'
             + '<label>Startseiten-Überschrift</label><input name="page_title" maxlength="70" value="' + html.escape((site.get("pages") or [{}])[0].get("title", "Startseite"), quote=True) + '">'
             + '<label>Startseiten-Inhalt</label><textarea name="page_content" maxlength="10000" rows="9" placeholder="Schreibe hier deinen Website-Text...">' + html.escape((site.get("pages") or [{}])[0].get("content", site.get("about", ""))) + '</textarea>'
             + '<label>Links (eine Zeile pro Link: Name | https://...)</label><textarea name="links" rows="4" placeholder="Regeln | https://example.com/regeln">' + html.escape(link_text) + '</textarea>'
@@ -401,7 +402,21 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '</section>'
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
-        return render(guild.name + " · IronWolf Studios", body)
+        preview_frame = '<section class="card"><h2>Live-Vorschau deiner Website</h2><p class="muted">Hier siehst du die Website wie Besucher. Nach dem Speichern des Entwurfs wird die Vorschau aktualisiert.</p><iframe id="studio-live-preview" title="Website-Vorschau" src="/guild/' + html.escape(key, quote=True) + '/website/preview" style="width:100%;height:780px;border:1px solid #dfe3eb;border-radius:14px;background:white"></iframe></section>'
+        editor_shell = '<style>.studio-editor-grid{display:grid;grid-template-columns:minmax(320px,.85fr) minmax(0,1.15fr);gap:22px;align-items:start}.studio-editor-grid>*{min-width:0}@media(max-width:900px){.studio-editor-grid{grid-template-columns:1fr}}</style><div class="studio-editor-grid"><div>' + body + '</div><div>' + preview_frame + '</div></div>'
+        return render(guild.name + " · IronWolf Studios Editor", editor_shell)
+
+    @app.route("/guild/<guild_id>/website/preview")
+    def ironwolf_studios_preview(guild_id):
+        guild, response = authorized_guild(guild_id)
+        if response:
+            return response
+        with _LOCK:
+            stored = dict(_read().get(str(guild.id)) or {})
+            draft = stored.get("_draft") if isinstance(stored.get("_draft"), dict) else stored
+        if not draft or not draft.get("title"):
+            abort(404)
+        return _page(draft)
 
     @app.route("/sites/<slug>")
     @app.route("/sites/<slug>/<int:page_num>")
