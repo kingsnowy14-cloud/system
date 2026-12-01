@@ -5034,7 +5034,7 @@ def guild_page(guild_id):
                             if len(value) > meta["max_length"]:
                                 abort(400, f"{meta['label']} is too long.")
                             cfg[key] = value
-                    for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
+                    for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed"):
                         cfg[key] = request.form.get(key) == "on"
                     numeric_settings = {
                         "automod_threshold": (3, 20, 6),
@@ -5082,6 +5082,16 @@ def guild_page(guild_id):
                             abort(400, "Ungültiger Kanal oder ungültige Kategorie ausgewählt.")
                         cfg[key] = int(raw) if raw else None
                 if settings_section == "security":
+                    cfg["automod_enabled"] = request.form.get("automod_enabled") == "on"
+                    cfg["protection_logs_enabled"] = request.form.get("protection_logs_enabled") == "on"
+                    protection_channel = request.form.get("protection_log_channel_id", "").strip()
+                    protection_role = request.form.get("protection_alert_role_id", "").strip()
+                    if protection_channel and protection_channel not in channel_ids:
+                        abort(400, "Select a valid Protection Logs text channel.")
+                    if protection_role and protection_role not in role_ids:
+                        abort(400, "Select a valid Protection alert role.")
+                    cfg["protection_log_channel_id"] = int(protection_channel) if protection_channel else None
+                    cfg["protection_alert_role_id"] = int(protection_role) if protection_role else None
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
                         cfg[key] = request.form.get(key) == "on"
                     for key, meta in NUMBER_SETTINGS.items():
@@ -5211,16 +5221,27 @@ def guild_page(guild_id):
             settings_html += f'<label for="tempvoice_trigger">{VOICE_CHANNEL_SETTINGS["tempvoice_trigger"]}</label><select id="tempvoice_trigger" name="tempvoice_trigger">{voice_options}</select>'
             settings_html += f'<label for="tempvoice_category">{CATEGORY_SETTINGS["tempvoice_category"]}</label><select id="tempvoice_category" name="tempvoice_category">{category_options}</select>'
         if section == "security":
+            automod_checked = " checked" if cfg.get("automod_enabled", False) else ""
+            logs_checked = " checked" if cfg.get("protection_logs_enabled", False) else ""
+            settings_html += '<h3>🛡️ AutoMod · Flood & Spam Protection</h3><p class="muted">One unified protection switch controls Discord AutoMod, flood detection, repeated-message detection and mass-mention protection.</p>'
+            settings_html += '<div class="check"><input type="checkbox" id="automod_enabled" name="automod_enabled"' + automod_checked + '><label for="automod_enabled">Enable unified AutoMod protection</label></div>'
             for key in ("anti_nuke_enabled", "anti_raid_enabled"):
                 label = BOOL_SETTINGS[key]
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+            for key, label, minimum, maximum, default in [("automod_threshold", "Flood threshold (messages)", 3, 20, 6), ("automod_window_seconds", "Flood time window (seconds)", 3, 30, 8), ("automod_timeout_minutes", "AutoMod timeout (minutes)", 1, 60, 2)]:
+                value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
+                settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
             for key, meta in NUMBER_SETTINGS.items():
                 value = int(cfg.get(key, meta["default"]) or meta["default"])
                 value = max(meta["min"], min(meta["max"], value))
                 settings_html += f'<label for="{key}">{html.escape(meta["label"])}</label><small>{html.escape(meta["help"])}</small><input id="{key}" name="{key}" type="number" min="{meta["min"]}" max="{meta["max"]}" step="1" value="{value}" required>'
             from security_suite import guild_state as security_guild_state
             secure_cfg = security_guild_state(guild.id)
+            settings_html += '<h3>📋 Protection Logs · Centralized logging</h3><p class="muted">A single dedicated log destination for all AutoMod, flood and spam incidents. Optionally ping one role whenever a protection is triggered. This is separate from other modules’ log channels.</p>'
+            settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_checked + '><label for="protection_logs_enabled">Enable Protection Logs</label></div>'
+            settings_html += '<label for="protection_log_channel_id">Protection log channel</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select>'
+            settings_html += '<label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select>'
             settings_html += '<h3>🔐 Advanced security features</h3><p class="muted">These options are saved per server. The link and scam filter only works when enabled.</p>'
             for key, label in [("secure_alt_alerts_enabled", "Enable alerts for very new accounts"), ("secure_scam_enabled", "Enable link and scam filter")]:
                 source_key = "alt_alerts_enabled" if key == "secure_alt_alerts_enabled" else "scam_enabled"
