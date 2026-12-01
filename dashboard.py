@@ -1611,7 +1611,7 @@ a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,s
 
 {_selection_menu_script()}
 <script>
-(function () {
+(function () {{
   // Keep the user's position when a dashboard form saves and redirects/reloads.
   try {{
     history.scrollRestoration = 'manual';
@@ -1634,7 +1634,7 @@ a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,s
   }} catch (error) {{
     // Scroll restoration is an enhancement; never block dashboard forms.
   }}
-})();
+}})();
 </script>
 <script>
 (function(){{
