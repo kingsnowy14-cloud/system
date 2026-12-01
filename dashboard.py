@@ -1772,7 +1772,6 @@ def _module_navigation():
 
         ("__ai_category__", "🛡️ SECURITY & MODERATION", ""),
         ("security-lab", "🛡️ Security Center", "/security-lab"),
-        ("wolfshield", "🧱 Protection Settings", "/wolfshield"),
         ("honeypot", "🍯 Honeypot", "/honeypot"),
         ("ping-protection", "📡 Ping Protection", "/ping-protection"),
         ("actions", "⚔️ Action Center", "/actions"),
@@ -6701,7 +6700,7 @@ def guild_page(guild_id):
                         abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
                     secure_cfg["blocked_domains"] = domains
                     save_security_guild_state(guild.id, secure_cfg)
-                    whitelist_modules = ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod", "wolfshield", "honeypot")
+                    whitelist_modules = ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod", "honeypot")
                     for module in whitelist_modules:
                         for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
                             field = f"protection_whitelist:{module}:{kind}s"
@@ -6903,7 +6902,8 @@ def guild_page(guild_id):
                 ("anti_scam", "Anti-Scam"),
                 ("anti_invite", "Anti-Invite"), ("anti_link", "Anti-Link / Webhook"), ("ping", "Ping Protection"),
                 ("anti_alt", "Anti-Alt"), ("anti_raid", "Anti-Raid"), ("anti_nuke", "Anti-Nuke"),
-                ("automod", "AutoMod"), ("wolfshield", "WolfShield"), ("honeypot", "Honeypot"),
+                ("anti_spam", "Anti-Spam"), ("anti_flood", "Anti-Flood"),
+                ("automod", "AutoMod"), ("honeypot", "Honeypot"),
             ]
             settings_html += '<section class="protection-group"><h3>🧾 Separate Whitelists</h3><p class="muted">Jedes Schutzsystem hat eine eigene Whitelist. Rollen oder Kanäle hier gelten nur für das jeweilige System und sind nicht an andere Regeln gebunden.</p><div class="protection-grid">'
             for slug, label in whitelist_cards:
@@ -7186,7 +7186,6 @@ def guild_security_center(guild_id):
         ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security#protection-anti_link_action"),
         ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}/ping-protection"),
         ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security#protection-anti_alt_action"),
-        ("🛡️", "WolfShield", "Zentrale Link-, Invite-, Webhook- und Scam-Whitelist.", f"/guild/{gid}/wolfshield"),
         ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
         ("🧪", "Security Lab", "Führt sichere, nicht-destruktive Sicherheitschecks aus.", f"/guild/{gid}/security-lab"),
     ]
@@ -7353,6 +7352,14 @@ def guild_honeypot(guild_id):
         cfg["honeypot_action"] = action
         cfg["honeypot_message"] = message
         cfg["honeypot_enabled"] = enabled
+        valid_roles = {str(role.id) for role in guild.roles if not role.is_default() and not role.managed}
+        valid_channels = {str(ch.id) for ch in guild.text_channels}
+        selected_roles = list(dict.fromkeys(request.form.getlist("honeypot_whitelist_roles")))[:100]
+        selected_channels = list(dict.fromkeys(request.form.getlist("honeypot_whitelist_channels")))[:100]
+        if any(value not in valid_roles for value in selected_roles) or any(value not in valid_channels for value in selected_channels):
+            abort(400, "Ungültige Honeypot-Whitelist-Auswahl.")
+        cfg["protection_honeypot_whitelist_role_ids"] = [int(value) for value in selected_roles]
+        cfg["protection_honeypot_whitelist_channel_ids"] = [int(value) for value in selected_channels]
         _save_json(data_path("config.json"), _config)
         _audit_dashboard_change(guild.id, "Honeypot-Modul", session.get("user_id"), f"Honeypot {'aktiviert' if enabled else 'deaktiviert'}; Kanal #{channel.name}; Aktion {action}")
         if request.form.get("action") == "publish":
@@ -7399,6 +7406,11 @@ def guild_honeypot(guild_id):
     body += '<label for="honeypot_action">Aktion bei Nachricht</label><select id="honeypot_action" name="honeypot_action">' + action_options + '</select>'
     body += '<label for="honeypot_message">Nachricht für den Honeypot-Kanal</label><textarea id="honeypot_message" name="honeypot_message" maxlength="1900" rows="5" required>' + message + '</textarea>'
     body += '<div class="check"><input type="checkbox" id="honeypot_enabled" name="honeypot_enabled"' + enabled + '><label for="honeypot_enabled">Honeypot-Schutz aktivieren</label></div>'
+    selected_wl_roles = {str(value) for value in cfg.get("protection_honeypot_whitelist_role_ids", []) if str(value).isdigit()}
+    selected_wl_channels = {str(value) for value in cfg.get("protection_honeypot_whitelist_channel_ids", []) if str(value).isdigit()}
+    role_wl_options = "".join('<option value="' + str(rid) + '"' + (' selected' if str(rid) in selected_wl_roles else '') + '>' + html.escape(rname) + '</option>' for rid, rname in _guild_roles(guild) if str(rid) in {str(role.id) for role in guild.roles if not role.is_default() and not role.managed})
+    channel_wl_options = "".join('<option value="' + str(cid) + '"' + (' selected' if str(cid) in selected_wl_channels else '') + '>' + html.escape(cname) + '</option>' for cid, cname in channels)
+    body += '<h3>🍯 Honeypot-Whitelist</h3><p class="muted">Diese Ausnahmen gelten nur für Honeypot.</p><label>Ausgenommene Rollen</label><select name="honeypot_whitelist_roles" multiple size="5">' + role_wl_options + '</select><label>Ausgenommene Kanäle</label><select name="honeypot_whitelist_channels" multiple size="5">' + channel_wl_options + '</select><small>Mehrere Einträge mit Strg/Cmd auswählen.</small>'
     body += '<p class="muted">Hinweis: Die Schutzaktion wird nur auf normale Mitglieder angewendet; Serverinhaber und Administratoren werden vom vorhandenen Bot-Handler ausgenommen.</p>'
     body += '<button type="submit" name="action" value="save">💾 Einstellungen speichern</button> <button type="submit" name="action" value="publish" class="secondary">📨 Nachricht veröffentlichen</button></form></section>'
     body += '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serververwaltung</a></p>'
@@ -10774,7 +10786,6 @@ def guild_wolfpulse(guild_id):
     return _page("WolfPulse", body)
 
 
-@app.route("/guild/<guild_id>/wolfshield", methods=["GET", "POST"])
 @app.route("/guild/<guild_id>/link-protection", methods=["GET", "POST"])
 def guild_wolfshield(guild_id):
     """Configure the server's anti-raid detection and response safely."""
