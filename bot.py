@@ -650,6 +650,9 @@ DEFAULT_GUILD_CONFIG = {
     "automod_threshold": 6,
     "automod_window_seconds": 8,
     "automod_timeout_minutes": 2,
+    "protection_logs_enabled": False,
+    "protection_log_channel_id": None,
+    "protection_alert_role_id": None,
     "verify_channel": None,
     "verified_role": None,
     "unverified_role": None,
@@ -4356,9 +4359,7 @@ async def automod_set(interaction: discord.Interaction, enabled: bool):
         save_json(CONFIG_FILE, config)
         await interaction.response.send_message(
             f"Discord AutoMod is **{status}**. "
-            + ("Discord will block messages it detects as spam. " if enabled else "")
-            + "Bloodfang's additional local anti-spam protection is "
-            + ("also enabled." if enabled else "disabled."),
+            + ("The unified flood, duplicate-message and mass-mention protection is enabled." if enabled else "The unified flood, duplicate-message and mass-mention protection is disabled."),
             ephemeral=True,
         )
     except discord.Forbidden:
@@ -5477,12 +5478,12 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     except (discord.Forbidden, discord.HTTPException):
         action += " Timeout fehlgeschlagen; Moderatoren müssen prüfen."
 
-    await security_log(
+    await protection_log(
         message.guild,
-        "🛡️ Nachrichtenschutz ausgelöst",
-        f"**Mitglied:** {member.mention} (`{member.id}`)\n"
-        f"**Erkennung:** {reason}\n**Aktion:** {action}\n"
-        f"**Kanal:** {message.channel.mention}",
+        "🛡️ AutoMod Protection Triggered",
+        f"**Member:** {member.mention} (`{member.id}`)\n"
+        f"**Detection:** {reason}\n**Action:** {action}\n"
+        f"**Channel:** {message.channel.mention}",
         discord.Color.orange(),
     )
     return True
@@ -5708,6 +5709,26 @@ _raid_lockdown_until = {}               # guild_id -> monotonic timestamp
 _raid_last_alert_at = {}               # guild_id -> monotonic timestamp
 _nuke_handled = set()                   # avoid handling the same audit entry twice
 _nuke_handled_order = deque()           # bounds memory use for long-running bots
+
+
+async def protection_log(guild: discord.Guild, title: str, description: str, color=discord.Color.orange()):
+    """Send AutoMod/flood/spam incidents to the single Protection Logs destination."""
+    cfg = guild_config(guild.id)
+    if not cfg.get("protection_logs_enabled", False):
+        return
+    channel_id = cfg.get("protection_log_channel_id")
+    channel = guild.get_channel(int(channel_id)) if channel_id else None
+    if not isinstance(channel, discord.TextChannel):
+        return
+    role_id = cfg.get("protection_alert_role_id")
+    role = guild.get_role(int(role_id)) if role_id else None
+    content = f"<@&{role.id}>" if role else None
+    allowed = discord.AllowedMentions(roles=[role] if role else [], users=False, everyone=False)
+    try:
+        embed = create_embed(title=title, description=description, color=color, timestamp=datetime.now(timezone.utc))
+        await channel.send(content=content, embed=embed, allowed_mentions=allowed)
+    except discord.HTTPException:
+        pass
 
 
 async def security_log(guild: discord.Guild, title: str, description: str, color=discord.Color.orange()):
@@ -6610,15 +6631,32 @@ async def on_message(message: discord.Message):
             recent.append(now_mono)
             while recent and now_mono - recent[0] > window_seconds:
                 recent.popleft()
-            if len(recent) >= threshold and not message.author.guild_permissions.manage_messages:
+            if len(recent) >= threshold and not (
+                message.author.id == guild.owner_id
+                or message.author.guild_permissions.administrator
+                or message.author.guild_permissions.manage_messages
+                or is_security_trusted(message.author, cfg)
+            ):
+                count = len(recent)
                 try:
                     await message.delete()
-                    await message.author.timeout(timedelta(minutes=timeout_minutes), reason="AutoMod: Nachrichten-Spam")
-                    recent.clear()
-                    await security_log(guild, "🛡️ AutoMod: Spam erkannt", f"Mitglied: {message.author.mention} (`{message.author.id}`)\nKanal: {message.channel.mention}\nAktion: Nachrichten gelöscht und 2 Minuten Timeout.", discord.Color.orange())
-                    return
-                except (discord.Forbidden, discord.HTTPException):
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                     pass
+                try:
+                    await message.author.timeout(timedelta(minutes=timeout_minutes), reason="AutoMod: Flood protection triggered")
+                    action = f"Message deleted; member timed out for {timeout_minutes} minute(s)."
+                except (discord.Forbidden, discord.HTTPException):
+                    action = "Message deletion attempted; timeout failed because of missing permissions."
+                recent.clear()
+                await protection_log(
+                    guild,
+                    "🛡️ AutoMod Flood Protection Triggered",
+                    f"**Member:** {message.author.mention} (`{message.author.id}`)\n"
+                    f"**Detection:** {count} messages within {window_seconds} seconds.\n"
+                    f"**Action:** {action}\n**Channel:** {message.channel.mention}",
+                    discord.Color.orange(),
+                )
+                return
 
         # Count messages and update member activity only; leveling has been removed.
         stats = get_user_stats(guild.id, message.author.id)
