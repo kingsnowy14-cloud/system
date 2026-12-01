@@ -230,7 +230,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
             title = request.form.get("title", "").strip()[:90] or guild.name
             description = request.form.get("description", "").strip()[:3000]
-            about = request.form.get("about", "").strip()[:6000]
+            about = request.form.get("about", "").strip()[:6000] or site.get("about", "")
             ai_prompt = request.form.get("ai_prompt", "").strip()[:3000]
             slug = _slug(request.form.get("slug") or guild.name)
             if not slug:
@@ -243,7 +243,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             discord_invite = _discord_invite(request.form.get("discord_invite", ""))
             if not discord_invite:
                 abort(400, "Bitte gib einen gültigen Discord-Invite-Link ein (discord.gg/... oder discord.com/invite/...).")
-            accent = request.form.get("accent", "#58c7ff")
+            accent = request.form.get("accent", site.get("accent", "#58c7ff"))
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
                 abort(400, "Ungültige Akzentfarbe.")
             try:
@@ -266,7 +266,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 generated_links = generated["links"]
             else:
                 generated_pages = site.get("pages", [])[:5]
-                generated_links = _links(request.form.get("links", ""))
+                generated_links = site.get("links", [])
             updated = {
                 "guild_id": key, "guild_name": guild.name, "slug": slug,
                 "title": title, "description": description, "about": about,
@@ -291,15 +291,12 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
-            + '<label>Dein KI-Prompt – wie soll die Website aussehen?</label><textarea name="ai_prompt" maxlength="3000" rows="5" placeholder="Erstelle eine moderne Gaming-Website mit Startseite, Regeln, Team und FAQ..."></textarea>'
+            + '<label>Dein KI-Prompt – wie soll die Website aussehen?</label><textarea name="ai_prompt" maxlength="3000" rows="5" required placeholder="Erstelle eine moderne Gaming-Website mit Startseite, Regeln, Team und FAQ..."></textarea>'
             + '<p class="muted">Die KI erstellt Texte und bis zu 5 Seiten. Prompt leer lassen, um die bestehende Website nur zu speichern.</p>'
             + '<label>Discord-Invite-Link (Pflichtfeld)</label><input name="discord_invite" type="url" required placeholder="https://discord.gg/deinserver" value="' + html.escape(site.get("discord_invite", ""), quote=True) + '">'
             + '<p class="muted">Dieser Link erscheint als „Discord beitreten“-Button direkt unter „Made with IronWolf Studios“.</p>'
-            + '<label>Zusätzliche Infos (optional)</label><textarea name="about" maxlength="6000" rows="4">' + html.escape(site.get("about", "")) + '</textarea>'
-            + '<label>Akzentfarbe</label><input type="color" name="accent" value="' + html.escape(site.get("accent", "#58c7ff"), quote=True) + '">'
             + '<label>Titelbild / Banner (JPG, PNG, WEBP, GIF; max. 4 MB)</label><input type="file" name="hero_image" accept="image/jpeg,image/png,image/webp,image/gif">'
             + '<label>Weitere Bilder (maximal 8 insgesamt, je 4 MB)</label><input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>'
-            + '<label>Externe Links – eine Zeile pro Link: Name | https://adresse</label><textarea name="links" rows="5" placeholder="Discord | https://discord.gg/...&#10;YouTube | https://youtube.com/...">' + html.escape(link_text) + '</textarea>'
             + '<button type="submit">✨ Mit KI erstellen / aktualisieren</button></form></section>'
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
