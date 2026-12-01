@@ -54,14 +54,14 @@ class PaymentModal(discord.ui.Modal):
         settings = _settings(self.guild_id)
         item = next((x for x in settings.get("items", []) if x.get("id") == self.property_id), None)
         if not item or not self.cog.is_staff(interaction, settings):
-            await interaction.response.send_message("Keine Berechtigung oder Anwesen nicht gefunden.", ephemeral=True)
+            await interaction.response.send_message("You do not have permission, or the property could not be found.", ephemeral=True)
             return
         try:
             paid = int(str(self.amount.value).strip().replace(".", "").replace(",", ""))
             if paid < 0 or paid > int(item["price"]):
                 raise ValueError
         except ValueError:
-            await interaction.response.send_message("Bitte einen gültigen Betrag bis zum Kaufpreis eingeben.", ephemeral=True)
+            await interaction.response.send_message("Please enter a valid amount up to the purchase price.", ephemeral=True)
             return
         item["paid"] = paid
         _save()
@@ -78,7 +78,7 @@ class PropertyTicketView(discord.ui.View):
     async def payment(self, interaction, button):
         settings = _settings(self.guild_id)
         if not self.cog.is_staff(interaction, settings):
-            await interaction.response.send_message("Nur Staff darf den Zahlungsstand ändern.", ephemeral=True)
+            await interaction.response.send_message("Only staff members can change the payment status.", ephemeral=True)
             return
         await interaction.response.send_modal(PaymentModal(self.cog, self.guild_id, self.property_id))
 
@@ -90,25 +90,25 @@ class PropertyTicketView(discord.ui.View):
             await interaction.response.send_message("Nur Staff darf Anwesen verkaufen.", ephemeral=True)
             return
         if not item:
-            await interaction.response.send_message("Anwesen nicht gefunden.", ephemeral=True)
+            await interaction.response.send_message("Property not found.", ephemeral=True)
             return
         match = re.search(r"Property buyer: (\d+)", getattr(interaction.channel, "topic", "") or "")
         if not match:
-            await interaction.response.send_message("Käufer konnte nicht ermittelt werden.", ephemeral=True)
+            await interaction.response.send_message("Could not identify the buyer.", ephemeral=True)
             return
         item.update({"sold": True, "buyer_id": match.group(1), "sold_by": str(interaction.user.id)})
         _save()
         await self.cog.refresh_listing(interaction.guild, item)
-        await interaction.response.send_message(f"🏡 {item['name']} wurde an <@{match.group(1)}> verkauft.")
+        await interaction.response.send_message(f"🏡 {item['name']} was sold to <@{match.group(1)}> .")
 
-    @discord.ui.button(label="Ticket schließen", style=discord.ButtonStyle.danger, custom_id="bloodfang:property:close")
+    @discord.ui.button(label="Close ticket", style=discord.ButtonStyle.danger, custom_id="bloodfang:property:close")
     async def close(self, interaction, button):
         settings = _settings(self.guild_id)
         topic = getattr(interaction.channel, "topic", "") or ""
         match = re.search(r"Property buyer: (\d+)", topic)
         buyer_id = int(match.group(1)) if match else 0
         if not self.cog.is_staff(interaction, settings) and interaction.user.id != buyer_id:
-            await interaction.response.send_message("Nur Käufer oder Staff können dieses Ticket schließen.", ephemeral=True)
+            await interaction.response.send_message("Only the buyer or staff can close this ticket.", ephemeral=True)
             return
         await interaction.response.send_message("Ticket wird geschlossen …")
         await interaction.channel.delete(reason=f"Property ticket closed by {interaction.user}")
@@ -138,7 +138,7 @@ class PropertyPurchaseSelectView(discord.ui.View):
                 default=False,
             ))
         select = discord.ui.Select(
-            placeholder="Welches Anwesen möchtest du kaufen?",
+            placeholder="Which property would you like to buy?",
             min_values=1, max_values=1, options=options,
             custom_id=f"bloodfang:property:choose:{self.guild_id}",
         )
@@ -165,7 +165,7 @@ class PropertyCatalogView(discord.ui.View):
 
         async def buy_callback(interaction):
             if not available_items:
-                await interaction.response.send_message("Auf dieser Seite ist derzeit kein Anwesen verfügbar.", ephemeral=True)
+                await interaction.response.send_message("No property is currently available on this page.", ephemeral=True)
                 return
             await interaction.response.send_message(
                 "Bitte wähle das Anwesen aus, für das du ein Kauf-Ticket erstellen möchtest:",
@@ -175,7 +175,7 @@ class PropertyCatalogView(discord.ui.View):
 
         buy.callback = buy_callback
         self.add_item(buy)
-        prev = discord.ui.Button(label="Zurück", emoji="◀️", style=discord.ButtonStyle.secondary,
+        prev = discord.ui.Button(label="Back", emoji="◀️", style=discord.ButtonStyle.secondary,
             custom_id=f"bloodfang:property:page:{self.page}:prev", row=4, disabled=self.page == 0)
         nxt = discord.ui.Button(label="Weiter", emoji="▶️", style=discord.ButtonStyle.primary,
             custom_id=f"bloodfang:property:page:{self.page}:next", row=4,
@@ -203,7 +203,7 @@ class PropertyStaffView(discord.ui.View):
     async def payment(self, interaction, button):
         settings = _settings(self.guild_id)
         if not self.cog.is_staff(interaction, settings):
-            await interaction.response.send_message("Nur Staff darf den Zahlungsstand ändern.", ephemeral=True)
+            await interaction.response.send_message("Only staff members can change the payment status.", ephemeral=True)
             return
         await interaction.response.send_modal(PaymentModal(self.cog, self.guild_id, self.property_id))
 
@@ -215,7 +215,7 @@ class PropertyStaffView(discord.ui.View):
             await interaction.response.send_message("Nur Staff darf Anwesen verkaufen.", ephemeral=True)
             return
         if not item:
-            await interaction.response.send_message("Anwesen nicht gefunden.", ephemeral=True)
+            await interaction.response.send_message("Property not found.", ephemeral=True)
             return
         buyer_id = item.get("buyer_id")
         if not buyer_id:
@@ -248,17 +248,17 @@ class PropertySales(commands.Cog):
         settings = _settings(interaction.guild.id)
         item = next((x for x in settings.get("items", []) if x.get("id") == str(property_id)), None)
         if not item or item.get("sold"):
-            await interaction.response.send_message("Dieses Anwesen ist nicht mehr verfügbar.", ephemeral=True)
+            await interaction.response.send_message("This property is no longer available.", ephemeral=True)
             return
         if not settings.get("staff_role_id") or not settings.get("ticket_category_id"):
-            await interaction.response.send_message("Das Anwesen-System ist noch nicht vollständig eingerichtet.", ephemeral=True)
+            await interaction.response.send_message("The property system has not been fully configured yet.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         guild = interaction.guild
         category = guild.get_channel(int(settings["ticket_category_id"]))
         staff_role = guild.get_role(int(settings["staff_role_id"]))
         if not isinstance(category, discord.CategoryChannel) or staff_role is None:
-            await interaction.followup.send("Ticket-Kategorie oder Staff-Rolle ist ungültig.", ephemeral=True)
+            await interaction.followup.send("The ticket category or staff role is invalid.", ephemeral=True)
             return
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -286,15 +286,15 @@ class PropertySales(commands.Cog):
         item["active_ticket_id"] = channel.id
         item["buyer_id"] = str(interaction.user.id)
         _save()
-        await interaction.followup.send(f"Dein Kauf-Ticket wurde erstellt: {channel.mention}", ephemeral=True)
+        await interaction.followup.send(f"Your purchase ticket has been created: {channel.mention}", ephemeral=True)
 
     def _catalog_embed(self, guild, items, page, total_pages):
         embed = discord.Embed(title="🏡 Anwesenverkauf",
-            description="Wähle ein Anwesen und nutze den passenden **Kaufen**-Button. Bilder werden separat unter dieser Übersicht gesendet.",
+            description="Choose a property and use the matching **Buy** button. Images are posted separately below this overview.",
             color=discord.Color.blurple())
         page_items = items[page * 10:(page + 1) * 10]
         if not page_items:
-            embed.add_field(name="Noch keine Angebote", value="Im Dashboard kannst du Anwesen hinzufügen.", inline=False)
+            embed.add_field(name="No listings yet", value="You can add properties in the dashboard.", inline=False)
         for offset, item in enumerate(page_items, start=1):
             price = int(item.get("price", 0))
             paid = min(int(item.get("paid", 0)), price)
