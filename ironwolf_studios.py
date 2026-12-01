@@ -172,11 +172,11 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Informationen, bis die Website gut erstellt oder geändert werden kann. Pro Antwort maximal "
         "zwei gezielte Fragen. Sammle Website-Name, Serverbeschreibung, Zielgruppe, gewünschte Seiten "
         "und deren Inhalte, Stil, Farben und Logo. Maximal 5 Seiten. Wenn ein Logo hochgeladen ist, "
-        "verwende es als Logo und leite passende Farben daraus ab, außer der Nutzer nennt eigene Farben. "
+        "verwende es als Logo und leite passende Farben daraus ab, außer der Nutzer nennt eigene Farben. Frage auch nach dem Discord-Einladungslink, wenn er noch fehlt. "
         "Erfinde keine Fakten, Teamnamen oder URLs. Bei vorhandener Website bedeuten Änderungswünsche "
         "immer UPDATE; nur ausdrücklich 'erstelle mir eine neue Website' oder gleichwertig bedeutet NEW. "
         "Bei UPDATE ändere nur gewünschte Felder und erhalte alle anderen. "
-        "Antworte nur JSON: {intent:'new|update',ready:boolean,reply:string,site:{title,slug,description,about,accent,logo_color,pages:[{title,content}],links:[{label,url}]}}. "
+        "Antworte nur JSON: {intent:'new|update',ready:boolean,reply:string,site:{title,slug,description,about,accent,logo_color,discord_invite,pages:[{title,content}],links:[{label,url}]}}. "
         "Bei fehlenden Infos ready=false, site={} und frage weiter. Bei genug Infos ready=true. Deutsch."
     )
     contents = []
@@ -211,7 +211,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
     return data
 
 
-def _studio_chat_html(guild, history, site):
+def _studio_chat_html(guild, history, site, csrf_field):
     private = request.host_url.rstrip("/") + "/guild/" + str(guild.id) + "/website/preview"
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     rows = []
@@ -264,6 +264,9 @@ def _page(site, page_num=1):
     layout_width = "900px" if site.get("layout") == "compact" else "1180px"
     hero = site.get("hero_image") or ""
     hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
+    logo = site.get("logo_image") or ""
+    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="" style="width:34px;height:34px;object-fit:contain;vertical-align:middle;margin-right:9px">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
+    logo_color = site.get("logo_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("logo_color", ""))) else accent
     gallery = "".join(
         f'<figure><img loading="lazy" src="{html.escape(src, quote=True)}" alt="{title}"></figure>'
         for src in site.get("images", []) if isinstance(src, str) and src.startswith("/studios-media/")
@@ -282,12 +285,12 @@ def _page(site, page_num=1):
 <title>{title}</title><meta name="description" content="{description[:300]}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
 <style>
-:root{{--accent:{accent};--ink:{text_color};--muted:#667085;--paper:{background};--soft:color-mix(in srgb,{background} 93%,#7b8498);--site-font:{font};--content-width:{layout_width}}}
+:root{{--accent:{accent};--logo-color:{logo_color};--ink:{text_color};--muted:#667085;--paper:{background};--soft:color-mix(in srgb,{background} 93%,#7b8498);--site-font:{font};--content-width:{layout_width}}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 var(--site-font)}}
 a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:#ffffffed;backdrop-filter:blur(14px);border-bottom:1px solid #e9ebf1}}
 .header-inner{{max-width:1180px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
 .brand{{font-size:20px;font-weight:850;letter-spacing:-.7px;text-decoration:none;max-width:38%;overflow-wrap:anywhere}}
-.brand-mark{{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--accent);color:white;margin-right:9px}}
+.brand-mark{{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--logo-color);color:white;margin-right:9px}}
 .site-nav{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}
 .nav-link{{padding:9px 13px;border-radius:9px;text-decoration:none;color:#596174;font-size:14px;font-weight:650}}
 .nav-link:hover,.nav-link.active{{background:var(--soft);color:var(--accent)}}
@@ -315,7 +318,7 @@ figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:tr
 @media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:260px}}.content-section{{padding:27px 23px}}}}
 </style></head><body>
 <header class="site-header"><div class="header-inner">
-<a class="brand" href="/sites/{html.escape(site.get("slug", ""), quote=True)}"><span class="brand-mark">✦</span>{title}</a>
+<a class="brand" href="/sites/{html.escape(site.get("slug", ""), quote=True)}">{logo_html}{title}</a>
 <nav class="site-nav">{page_nav}</nav>{invite_html.replace('class="discord-button"', 'class="header-cta"')}
 </div></header>
 <main>
@@ -366,7 +369,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
-                for field in ("title","slug","description","about","accent","logo_color","pages","links"):
+                for field in ("title","slug","description","about","accent","logo_color","discord_invite","pages","links"):
                     if field in patch and patch[field] not in (None,"",[]):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
@@ -392,7 +395,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "description":str(patch.get("description") or "")[:3000],
                     "about":str(patch.get("about") or "")[:6000],
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
-                    "logo_image":logo_path,"hero_image":"","images":[],"discord_invite":"",
+                    "logo_image":logo_path,"hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
@@ -408,7 +411,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 all_sites[key] = store
                 _write(all_sites)
         site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published") or site or {}
-        page = _studio_chat_html(guild,history,site)
+        page = _studio_chat_html(guild,history,site,csrf_field)
         page = page.replace("</head>","<style>form{display:block}</style></head>")
         # csrf_field is injected into the chat form by the page builder.
         return Response(page,mimetype="text/html")
