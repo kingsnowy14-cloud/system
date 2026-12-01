@@ -9,7 +9,7 @@ import requests
 from pathlib import Path
 from urllib.parse import urlparse
 
-from flask import abort, redirect, request, session, url_for
+from flask import Response, abort, redirect, request, session, url_for
 from PIL import Image, UnidentifiedImageError
 from storage import DATA_DIR, data_path
 
@@ -389,13 +389,13 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         preview = ('<section class="card"><h2>Deine Website-Links</h2><p>🔒 Privater Editor (nur Server-Admins): <a href="' + html.escape(private_url, quote=True) + '">' + html.escape(private_url) + '</a></p><p>🌍 Öffentliche Website: <a target="_blank" rel="noopener" href="' + html.escape(public_url, quote=True) + '">' + html.escape(public_url) + '</a></p></section>') if site else ""
         body = (
             '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
-            '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Änderungen werden direkt veröffentlicht.</p>'
+            '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Speichere Änderungen als Entwurf oder veröffentliche sie später.</p>'
             + saved + replaced_notice + preview + replace_control + '<section class="card"><form id="studio-editor-form" method="post" enctype="multipart/form-data">' + csrf_field()
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
             + '<label>KI-Website-Generator' + (' (Pflicht für die erste Erstellung)' if not site else ' – optional') + '</label><textarea name="ai_prompt" maxlength="3000" rows="4" ' + ('required' if not site else '') + ' placeholder="Beschreibe deine Community und den gewünschten Stil: z. B. Gaming-Community, dunkles Neon-Design..."></textarea>'
-            + '<p class="muted">' + ('Für die erste Website ist die KI-Erstellung Pflicht. Sie füllt Startseite, Über uns, Regeln, Team und FAQ mit passenden Standardinhalten.' if not site else 'Bearbeite deinen Entwurf und prüfe ihn rechts in der Vorschau. Erst „Publish“ macht Änderungen öffentlich.') + '</p>'
+            + '<p class="muted">' + ('Für die erste Website ist die KI-Erstellung Pflicht. Sie füllt Startseite, Über uns, Regeln, Team und FAQ mit passenden Standardinhalten.' if not site else 'Bearbeite deine Website hier. Erst „Publish“ macht Änderungen öffentlich.') + '</p>'
             + '<label>Startseiten-Überschrift</label><input name="page_title" maxlength="70" value="' + html.escape((site.get("pages") or [{}])[0].get("title", "Startseite"), quote=True) + '">'
             + '<label>Startseiten-Inhalt</label><textarea name="page_content" maxlength="10000" rows="9" placeholder="Schreibe hier deinen Website-Text...">' + html.escape((site.get("pages") or [{}])[0].get("content", site.get("about", ""))) + '</textarea>'
             + '<label>Links (eine Zeile pro Link: Name | https://...)</label><textarea name="links" rows="4" placeholder="Regeln | https://example.com/regeln">' + html.escape(link_text) + '</textarea>'
@@ -417,27 +417,29 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '</section>'
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
-        preview_frame = '<section class="card"><h2>Live-Vorschau deiner Website</h2><p class="muted">Hier siehst du die Website wie Besucher. Nach dem Speichern des Entwurfs wird die Vorschau aktualisiert.</p><iframe id="studio-live-preview" title="Website-Vorschau" src="/guild/' + html.escape(key, quote=True) + '/website/preview" style="width:100%;height:780px;border:1px solid #dfe3eb;border-radius:14px;background:white"></iframe></section>'
-        live_script = """<script>(function(){
-const form=document.getElementById('studio-editor-form'),frame=document.getElementById('studio-live-preview');if(!form||!frame)return;
-function update(){try{const d=frame.contentDocument;if(!d||!d.body)return;
-const val=n=>{const e=form.elements.namedItem(n);return e?e.value:''};
-const title=val('title'),desc=val('description'),heading=val('page_title'),content=val('page_content');
-const h=d.querySelector('main .hero h1');if(h&&title)h.textContent=title;
-const brand=d.querySelector('.brand');if(brand&&title){const mark=brand.querySelector('.brand-mark');brand.textContent=title;if(mark)brand.prepend(mark);}
-const lead=d.querySelector('.lead');if(lead)lead.textContent=desc;
-const ph=d.querySelector('.content-section h2');if(ph&&heading)ph.textContent=heading;
-const pc=d.querySelector('.page-content');if(pc)pc.textContent=content;
-const root=d.documentElement.style;
-[['accent','--accent'],['background','--paper'],['text_color','--ink']].forEach(([n,k])=>{if(val(n))root.setProperty(k,val(n));});
-const fonts={modern:'Inter,ui-sans-serif,system-ui,sans-serif',classic:'Georgia,serif',round:'Trebuchet MS,sans-serif',mono:'ui-monospace,monospace'};
-if(val('font'))root.setProperty('--site-font',fonts[val('font')]||fonts.modern);
-root.setProperty('--content-width',val('layout')==='compact'?'900px':'1180px');
-}catch(e){}}
-frame.addEventListener('load',update);form.addEventListener('input',()=>setTimeout(update,40));form.addEventListener('change',()=>setTimeout(update,40));
-})();</script>"""
-        editor_shell = '<style>.studio-editor-grid{display:grid;grid-template-columns:minmax(320px,.85fr) minmax(0,1.15fr);gap:22px;align-items:start}.studio-editor-grid>*{min-width:0}@media(max-width:900px){.studio-editor-grid{grid-template-columns:1fr}}</style><div class="studio-editor-grid"><div>' + body + '</div><div>' + preview_frame + '</div></div>' + live_script
-        return render(guild.name + " · IronWolf Studios Editor", editor_shell)
+        standalone = """<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IronWolf Studios · Website bearbeiten</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 Inter,system-ui,sans-serif}
+.top{background:#101f32;border-bottom:1px solid #263d55;padding:16px max(22px,calc((100% - 1120px)/2));display:flex;justify-content:space-between;align-items:center;gap:15px;position:sticky;top:0;z-index:5}
+.top strong{letter-spacing:.5px}.top a{color:#8edfff;text-decoration:none}
+main{max-width:900px;margin:38px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px);line-height:1.15;margin:12px 0}
+.muted{color:#a9bbcf}.pill{color:#76dcff;font-size:12px;font-weight:800;letter-spacing:2px}
+.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:26px;margin:22px 0;box-shadow:0 12px 35px #0002}
+label{display:block;margin:18px 0 7px;font-size:13px;font-weight:750;color:#d9e8f8}
+input:not([type=color]):not([type=file]),textarea,select{width:100%;padding:13px 14px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#f3f8ff;font:inherit}
+input[type=color]{width:60px;height:40px;border:0;background:transparent}textarea{resize:vertical}
+button{border:0;border-radius:9px;padding:12px 17px;background:#148fe0;color:white;font-weight:800;cursor:pointer}
+button.danger{background:#bd3850}a{overflow-wrap:anywhere}
+.notice{padding:13px 16px;border:1px solid #258c70;background:#103d37;border-radius:10px;margin:15px 0}
+@media(max-width:600px){.top{align-items:flex-start;flex-direction:column}.card{padding:18px}main{margin-top:24px}}
+</style></head><body>
+<header class="top"><strong>🐺 IRONWOLF STUDIOS · WEBSITE EDITOR</strong>
+<a href="/guild/""" + html.escape(key, quote=True) + """/website/preview">🔒 Private Website-Ansicht öffnen</a></header>
+<main>""" + body + """</main></body></html>"""
+        return Response(standalone, mimetype="text/html")
+
 
     @app.route("/guild/<guild_id>/website/preview")
     def ironwolf_studios_preview(guild_id):
