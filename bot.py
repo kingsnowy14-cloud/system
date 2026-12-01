@@ -4484,35 +4484,37 @@ async def activity_report(interaction: discord.Interaction, tage: app_commands.R
         )
 
 
+
+@bot.command(name="stats")
+@commands.guild_only()
+async def personal_stats(ctx, mitglied: discord.Member = None):
+    """Show tracked activity statistics for yourself or another server member."""
+    target = mitglied or ctx.author
+    stats = get_user_stats(ctx.guild.id, target.id)
+    voice_seconds = int(stats.get("voice_seconds", 0))
+    started_at = _active_voice_sessions.get((ctx.guild.id, target.id))
+    if started_at is not None:
+        voice_seconds += max(0, int((datetime.now(timezone.utc) - started_at).total_seconds()))
+    last_activity = _member_last_activity(target)
+    embed = create_embed(
+        title=f"📊 Statistiken · {target.display_name}",
+        color=discord.Color.blurple(),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_thumbnail(url=target.display_avatar.url)
+    embed.add_field(name="💬 Nachrichten", value=f"{int(stats.get('messages', 0)):,}".replace(",", "."), inline=True)
+    embed.add_field(name="🔊 Voice-Zeit", value=format_duration(voice_seconds), inline=True)
+    embed.add_field(name="🕒 Letzte Aktivität", value=_activity_age_text(last_activity), inline=False)
+    if target.joined_at:
+        embed.add_field(name="📅 Beigetreten", value=discord.utils.format_dt(target.joined_at, style="D"), inline=True)
+    embed.add_field(name="👥 Servermitglieder", value=str(ctx.guild.member_count or len(ctx.guild.members)), inline=True)
+    set_ironwolf_footer(embed, ctx.guild, "Aktivitätswerte werden ab aktivierter Erfassung gesammelt.")
+    await ctx.reply(embed=embed, mention_author=False)
+
 # ----------------------------- PREFIX COMMANDS -----------------------------
 
-@bot.command(name="anmeldepannel", aliases=["anmeldepanel"])
-@commands.has_guild_permissions(manage_guild=True)
-async def anmeldepannel(ctx):
-    embed = create_embed(
-        title="🦖 The Isle — Server Sign-In",
-        description=(
-            "Welcome to the server sign-in panel!\n\n"
-            "━━━━━━━━━━━━━━━━━━━━\n"
-            "**How to use**\n"
-            "1. Press **Sign In** and fill in Dinosaur, Skin and Location.\n"
-            "2. When you leave, press **Sign Out**.\n"
-            "━━━━━━━━━━━━━━━━━━━━"
-        ),
-        color=discord.Color.blurple(),
-    )
-    set_ironwolf_footer(embed, ctx.guild)
-    await ctx.send(embed=embed, view=RegistrationView())
 
-
-@anmeldepannel.error
-async def registration_command_error(ctx, error):
-    if isinstance(error, commands.MissingPermissions):
-        await ctx.reply("You need the **Manage Server** permission to create this panel.", mention_author=False)
-    else:
-        await ctx.reply(f"Command error: `{error}`", mention_author=False)
-
-
+# ----------------------------- MODERATION
 
 
 # ----------------------------- MODERATION -----------------------------
