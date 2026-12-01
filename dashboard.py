@@ -6898,9 +6898,9 @@ def guild_page(guild_id):
             settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
             settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
             blocked_domains = secure_cfg.get("blocked_domains", [])
-            settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\\n".join(blocked_domains)) + '</textarea></section>'
+            settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
             whitelist_cards = [
-                ("anti_spam", "Anti-Spam"), ("anti_flood", "Anti-Flood"), ("anti_scam", "Anti-Scam"),
+                ("anti_scam", "Anti-Scam"),
                 ("anti_invite", "Anti-Invite"), ("anti_link", "Anti-Link / Webhook"), ("ping", "Ping Protection"),
                 ("anti_alt", "Anti-Alt"), ("anti_raid", "Anti-Raid"), ("anti_nuke", "Anti-Nuke"),
                 ("automod", "AutoMod"), ("wolfshield", "WolfShield"), ("honeypot", "Honeypot"),
@@ -7181,8 +7181,6 @@ def guild_security_center(guild_id):
         ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security#protection-anti_raid_enabled"),
         ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security#protection-anti_nuke_enabled"),
         ("🤖", "AutoMod", "Aktiviert die automatische Spam- und Flood-Erkennung.", f"/guild/{gid}?section=general#automod_enabled"),
-        ("📨", "Anti-Spam", "Erkennt wiederholte und unerwünschte Nachrichten.", f"/guild/{gid}?section=security#protection-anti_spam_action"),
-        ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security#protection-anti_flood_action"),
         ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security#protection-anti_scam_action"),
         ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security#protection-anti_invite_action"),
         ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security#protection-anti_link_action"),
