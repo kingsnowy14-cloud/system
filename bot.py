@@ -6785,17 +6785,9 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
     member = message.author if isinstance(message.author, discord.Member) else None
     role_ids = {role.id for role in getattr(member, "roles", [])}
     def module_allowed(module, legacy_roles=(), legacy_channels=()):
-        roles = cfg.get("protection_" + module + "_allowed_role_ids")
-        channels = cfg.get("protection_" + module + "_allowed_channel_ids")
-        if module == "invites" and not roles:
-            roles = legacy_roles
-        if module == "invites" and not channels:
-            channels = legacy_channels
-        allowed_roles = {int(value) for value in (roles or []) if str(value).isdigit()}
-        allowed_channels = {int(value) for value in (channels or []) if str(value).isdigit()}
         generic_slug = {"links": "anti_link", "invites": "anti_invite", "webhooks": "anti_link", "scams": "anti_scam"}[module]
-        allowed_roles.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_role_ids", []) or []) if str(value).isdigit())
-        allowed_channels.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_channel_ids", []) or []) if str(value).isdigit())
+        allowed_roles = {int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_role_ids", []) or []) if str(value).isdigit()}
+        allowed_channels = {int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_channel_ids", []) or []) if str(value).isdigit()}
         return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
 
     invite_allowed = module_allowed(
@@ -7060,19 +7052,6 @@ def is_protection_whitelisted(subject, cfg: dict, module: str = None, channel_id
         }
         return any(matches(slug) for slug in aliases.get(module, (module,)))
 
-    # Old WolfShield allow-lists are intentionally no longer treated as global exemptions.
-    if isinstance(subject, discord.Message):
-        legacy_roles = set()
-        legacy_channels = set()
-        for old_module in ("links", "invites", "webhooks", "scams"):
-            legacy_roles.update(int(v) for v in (cfg.get(f"protection_{old_module}_allowed_role_ids", []) or []) if str(v).isdigit())
-            legacy_channels.update(int(v) for v in (cfg.get(f"protection_{old_module}_allowed_channel_ids", []) or []) if str(v).isdigit())
-        legacy_roles.update(int(v) for v in (cfg.get("allowed_invite_role_ids", []) or []) if str(v).isdigit())
-        legacy_channels.update(int(v) for v in (cfg.get("allowed_invite_channel_ids", []) or []) if str(v).isdigit())
-        if member and any(role.id in legacy_roles for role in member.roles):
-            return True
-        if channel_id in legacy_channels:
-            return True
     return False
 
 
