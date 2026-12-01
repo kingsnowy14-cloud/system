@@ -3128,7 +3128,7 @@ def _whitelist_picker(field_name, items, selected, label, picker_id):
         '.wl-options{max-height:180px;overflow:auto;display:grid;gap:3px}.wl-option{display:flex!important;align-items:center;gap:9px;padding:7px 8px;border-radius:7px;cursor:pointer;font-weight:400!important;margin:0!important}'
         '.wl-option:hover{background:rgba(127,127,127,.10)}.wl-option input{width:auto!important;margin:0}</style>'
         '<script>(function(){if(window.__iwWhitelistPicker)return;window.__iwWhitelistPicker=true;'
-        'document.addEventListener("input",function(e){if(!e.target.matches(".wl-search"))return;var box=e.target.closest(".wl-picker");var q=e.target.value.toLowerCase();box.querySelectorAll(".wl-option").forEach(function(row){row.hidden=!row.dataset.search.includes(q);});});'
+        'document.addEventListener("input",function(e){if(!e.target.matches(".wl-search"))return;var box=e.target.closest(".wl-picker");var q=e.target.value.toLowerCase();if(q)box.querySelector("details").open=true;box.querySelectorAll(".wl-option").forEach(function(row){row.hidden=!row.dataset.search.includes(q);});});'
         'document.addEventListener("change",function(e){if(!e.target.matches(".wl-option input"))return;var box=e.target.closest(".wl-picker");var n=box.querySelectorAll(".wl-option input:checked").length;box.querySelector(".wl-count").textContent=n+" ausgewählt";});})();</script>'
     )
 
