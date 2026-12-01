@@ -19,7 +19,7 @@ _MEDIA = DATA_DIR / "ironwolf_studios_media"
 _MEDIA.mkdir(parents=True, exist_ok=True)
 _LOCK = threading.RLock()
 _RESET_MARKER = DATA_DIR / "ironwolf_studios_legacy_reset_v3.done"
-_MAX_IMAGES = 8
+_MAX_IMAGES = 20
 _MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _ALLOWED_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
 
@@ -184,8 +184,10 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Regeln, Teammitglieder, Kontaktdaten oder URLs. Markiere unbekannte Fakten nicht als wahr. "
         "Wenn der Nutzer ausdrücklich sagt 'entscheide du', darfst du bei Design und Formulierungen selbst entscheiden; "
         "bei Serverfakten musst du weiterhin nachfragen oder neutrale Platzhalter deutlich kennzeichnen. "
-        "Logo-Dateien sind als Bilddaten angehängt: erkenne das Logo und leite daraus eine passende Farbpalette ab, "
-        "sofern der Nutzer keine Farben festlegt. Verwende das hochgeladene Logo auf der Website. "
+        "Logo-Dateien sind als Bilddaten angehängt: erkenne das Logo und leite daraus eine passende Farbpalette ab, sofern der Nutzer keine Farben festlegt. Verwende das hochgeladene Logo gut sichtbar und groß im Header. "
+        "DESIGN: Erzeuge niemals automatisch eine weiße oder helle Standard-Website, außer der Nutzer verlangt das ausdrücklich. Folge exakt seinem Stilwunsch. Ohne explizite Farbvorgabe wähle ein hochwertiges dunkles Design mit stimmigen Logo-Akzentfarben, kontrastreichen Texten, dunklen Karten, Header und Navigationsflächen, Verläufen und abwechslungsreichen Sektionen. Keine weißen Standardkarten oder weißen Header. "
+        "INHALTSTREUE: Übernimm vom Nutzer gelieferte Texte wortgetreu, in derselben Sprache und mit denselben Aussagen. Nicht eigenmächtig übersetzen, kürzen, umformulieren oder durch generische Werbetexte ersetzen. Inhalte nur ergänzen, wenn der Nutzer es verlangt oder eine konkrete Lücke geklärt wurde. Gib Seiteninhalte als normalen Text mit Absätzen und Listen aus, niemals als HTML-Code, div/lang-Blöcke oder Codebeispiele. "
+        "BILDER: Verwende das hochgeladene Logo als großes Markenlogo und alle weiteren hochgeladenen Bilder passend in Galerie- und Inhaltsbereichen. Es können bis zu 20 zusätzliche Bilder hochgeladen werden. "
         "Wenn es eine bestehende Website gibt, bedeutet 'ändere', 'mach', 'füge hinzu', 'entferne', 'überarbeite' "
         "oder ein ähnlicher Wunsch immer UPDATE. Nur eine klare Aufforderung wie 'erstelle mir eine neue Website' "
         "bedeutet NEW. Bei UPDATE ändere ausschließlich die gewünschten Teile und bewahre alle anderen Inhalte. "
@@ -293,7 +295,9 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <form method="post" enctype="multipart/form-data">""" + csrf_field() + """
 <label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Erzähl mir, was du dir vorstellst – ich frage dich Schritt für Schritt nach allen Details..."></textarea>
 <label>Logo hochladen (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
-<p class="muted">Die KI verwendet dein Logo und passt Farben daran an, wenn du keine eigenen Farben angibst.</p>
+<p class="muted">Dein Logo wird groß im Website-Header angezeigt. Die KI leitet daraus passende Farben ab, sofern du keine eigenen Farben vorgibst.</p>
+<label>Weitere Website-Bilder (bis zu 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+<p class="muted">Lade bis zu 20 zusätzliche Bilder für Galerie und Inhaltsbereiche hoch. Die Originaldateien bleiben erhalten.</p>
 <button type="submit">Mit der KI sprechen ↗</button></form></section><script>(function(){const box=document.querySelector(".chat");if(box)box.scrollTop=box.scrollHeight;})();</script></main></body></html>"""
 
 
@@ -328,7 +332,7 @@ def _page(site, page_num=1):
     hero = site.get("hero_image") or ""
     hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
     logo = site.get("logo_image") or ""
-    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="" style="width:34px;height:34px;object-fit:contain;vertical-align:middle;margin-right:9px">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
+    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="Logo" class="site-logo">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
     logo_color = site.get("logo_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("logo_color", ""))) else accent
     gallery = "".join(
         f'<figure><img loading="lazy" src="{html.escape(src, quote=True)}" alt="{title}"></figure>'
@@ -350,12 +354,12 @@ def _page(site, page_num=1):
 <style>
 :root{{--accent:{accent};--logo-color:{logo_color};--ink:{text_color};--muted:#667085;--paper:{background};--soft:color-mix(in srgb,{background} 93%,#7b8498);--site-font:{font};--content-width:{layout_width}}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 var(--site-font)}}
-a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:#ffffffed;backdrop-filter:blur(14px);border-bottom:1px solid #e9ebf1}}
+a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}}
 .header-inner{{max-width:1180px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
-.brand{{font-size:20px;font-weight:850;letter-spacing:-.7px;text-decoration:none;max-width:38%;overflow-wrap:anywhere}}
-.brand-mark{{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--logo-color);color:white;margin-right:9px}}
+.brand{{font-size:25px;font-weight:900;letter-spacing:-.7px;text-decoration:none;max-width:48%;overflow-wrap:anywhere;display:flex;align-items:center;gap:14px}}
+.brand-mark{{display:inline-grid;place-items:center;width:72px;height:72px;border-radius:18px;background:var(--logo-color);color:white;margin-right:4px;font-size:32px;flex:none}}.site-logo{{width:88px;height:88px;object-fit:contain;flex:none;filter:drop-shadow(0 8px 18px #0003)}}
 .site-nav{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}
-.nav-link{{padding:9px 13px;border-radius:9px;text-decoration:none;color:#596174;font-size:14px;font-weight:650}}
+.nav-link{{padding:9px 13px;border-radius:9px;text-decoration:none;color:var(--ink);font-size:14px;font-weight:700;opacity:.82}}
 .nav-link:hover,.nav-link.active{{background:var(--soft);color:var(--accent)}}
 .header-cta,.discord-button{{display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:12px 19px;border-radius:10px;background:var(--accent);color:white;text-decoration:none;font-weight:750;box-shadow:0 7px 20px color-mix(in srgb,var(--accent) 25%,transparent)}}
 main{{max-width:var(--content-width);margin:auto;padding:54px 28px 90px}}
@@ -363,17 +367,17 @@ main{{max-width:var(--content-width);margin:auto;padding:54px 28px 90px}}
 .eyebrow{{font-size:12px;text-transform:uppercase;letter-spacing:2px;color:var(--accent);font-weight:850}}
 h1{{font-size:clamp(42px,6vw,72px);line-height:1.04;letter-spacing:-3px;margin:17px 0 20px;max-width:760px}}
 .lead{{font-size:19px;color:var(--muted);max-width:620px;line-height:1.75}}
-.hero-visual{{border-radius:24px;overflow:hidden;min-height:300px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 25%,white),#e9ecf7);box-shadow:0 25px 65px #1a25401c}}
+.hero-visual{{border-radius:24px;overflow:hidden;min-height:300px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 30%,var(--paper)),color-mix(in srgb,var(--logo-color) 20%,var(--paper)));box-shadow:0 25px 65px #0004}}
 .hero-visual img{{width:100%;height:390px;object-fit:cover;display:block}}
 .content-section{{max-width:850px;margin:0 auto 54px;padding:42px 48px;background:var(--soft);border-radius:20px}}
 h2{{font-size:clamp(27px,4vw,38px);line-height:1.2;letter-spacing:-1px;margin:0 0 20px}}
-.page-content{{font-size:17px;color:#4f596c;line-height:1.9}}
+.page-content{{font-size:17px;color:var(--ink);line-height:1.9;opacity:.92}}
 .gallery-section,.links-section{{margin:70px 0}}
 .gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px}}
 figure{{margin:0;border-radius:16px;overflow:hidden;background:var(--soft);box-shadow:0 8px 25px #18213a12}}
 figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:transform .35s}}figure:hover img{{transform:scale(1.035)}}
 .links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}}
-.link-card{{display:flex;justify-content:space-between;align-items:center;padding:19px 21px;border:1px solid #e7e9f0;border-radius:13px;text-decoration:none;font-weight:700;background:white;transition:.2s}}
+.link-card{{display:flex;justify-content:space-between;align-items:center;padding:19px 21px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-radius:13px;text-decoration:none;font-weight:700;background:var(--soft);transition:.2s}}
 .link-card:hover{{border-color:var(--accent);transform:translateY(-2px)}}.link-card b{{color:var(--accent)}}
 .site-footer{{background:#151b2b;color:#dce1ed;padding:42px 24px;text-align:center}}
 .site-footer p{{margin:0 0 13px;color:#aab2c3;font-size:13px}}.site-footer strong{{color:white}}
@@ -440,6 +444,11 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif logo_path:
                 store["_chat_logo"] = logo_path
             try:
+                extra_images = _upload_images(request.files.getlist("images"), store.get("_chat_images", []))
+            except ValueError as exc:
+                abort(400, str(exc))
+            store["_chat_images"] = extra_images
+            try:
                 result = _studio_ai_turn(history,message,guild.name,site,logo_path)
             except requests.RequestException:
                 abort(502,"Die KI ist gerade nicht erreichbar.")
@@ -496,7 +505,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "slug":_slug(patch.get("slug") or patch.get("title") or guild.name),
                     "description":str(patch.get("description") or "")[:3000],"about":str(patch.get("about") or "")[:6000],
                     "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
-                    "hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
+                    "hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
@@ -546,7 +555,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "description":str(patch.get("description") or "")[:3000],
                     "about":str(patch.get("about") or "")[:6000],
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
-                    "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
+                    "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
