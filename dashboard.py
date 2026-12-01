@@ -1225,11 +1225,11 @@ a{{color:#70e5ff!important;}}
 .iw-heading p{{color:#7797ad!important;font-size:11px!important;}}
 .iw-heading .iw-kicker{{color:#5fcfe9!important;font-size:9px!important;letter-spacing:1.8px!important;}}
 .iw-card-grid{{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))!important;gap:12px!important;}}
-.iw-module-card,.iw-popular-card{{min-height:92px!important;padding:15px!important;border:1px solid rgba(104,190,222,.15)!important;border-radius:13px!important;background:linear-gradient(140deg,rgba(15,34,52,.8),rgba(8,19,32,.86))!important;}}
+.iw-module-card,.iw-popular-card{{min-height:120px!important;padding:19px!important;border:1px solid rgba(104,190,222,.15)!important;border-radius:13px!important;background:linear-gradient(140deg,rgba(15,34,52,.8),rgba(8,19,32,.86))!important;}}
 .iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-3px)!important;border-color:rgba(82,222,255,.4)!important;background:linear-gradient(140deg,rgba(17,55,72,.8),rgba(10,25,42,.9))!important;box-shadow:0 15px 35px rgba(0,0,0,.22),0 0 24px rgba(55,201,234,.06)!important;}}
 .iw-icon{{border:1px solid rgba(82,218,245,.14)!important;background:rgba(38,177,211,.1)!important;color:#79eaff!important;}}
-.iw-module-card strong,.iw-popular-card strong{{color:#e5f7ff!important;font-size:12px!important;}}
-.iw-module-card small,.iw-popular-card small{{color:#7796ac!important;font-size:10px!important;}}
+.iw-module-card strong,.iw-popular-card strong{{color:#e5f7ff!important;font-size:15px!important;}}
+.iw-module-card small,.iw-popular-card small{{color:#7796ac!important;font-size:12px!important;}}
 .iw-arrow{{color:#65eaff!important;}}
 .iw-category{{padding:22px!important;margin:0 0 18px!important;border:1px solid rgba(104,190,222,.15)!important;border-radius:16px!important;background:linear-gradient(145deg,rgba(12,28,44,.78),rgba(8,18,30,.72))!important;}}
 .iw-category>h2{{color:#dff8ff!important;}}
