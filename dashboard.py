@@ -1868,7 +1868,10 @@ def _module_navigation():
         ("games", "🎮 IronWolf Games", "/games"),
 
         ("__ai_category__", "📊 STATISTICS & SYSTEM", ""),
-        ("statts", "📊 Statts · Statistics", "/statts"),
+        ("statts", "📊 Statts · Overview", "/statts"),
+        ("stats", "📈 Live Statistics", "/stats"),
+        ("server-statistics", "🔊 Server Statistics", "/server-statistics"),
+        ("wolfanalytics", "🐺 WolfAnalytics", "/wolfanalytics"),
         ("audit-log", "📜 Audit Log", "/audit-log"),
         ("health", "🩺 System Status", "/health"),
         ("module-manager", "🧩 Module Manager", "?section=modules"),
@@ -1876,7 +1879,6 @@ def _module_navigation():
 
         ("__ai_category__", "👑 PREMIUM FEATURES", ""),
         ("premium", "✨ Premium Overview", "/premium"),
-        ("premium-analytics", "📊 WolfAnalytics", "/wolfanalytics"),
     )
     links = []
     try:
@@ -10298,6 +10300,16 @@ def guild_statts(guild_id):
     return _page(guild.name + " · Statts", body)
 
 
+def guild_text_channel_options(guild, selected=None):
+    """Render safe options for text channels in the selected guild."""
+    rows = []
+    for channel in sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position)):
+        mark = " selected" if str(channel.id) == str(selected or "") else ""
+        label = (channel.category.name + " / " if channel.category else "") + "#" + channel.name
+        rows.append(f'<option value="{channel.id}"{mark}>{html.escape(label)}</option>')
+    return "".join(rows)
+
+
 @app.route("/guild/<guild_id>/server-statistics", methods=["GET", "POST"])
 def guild_server_statistics(guild_id):
     """Configure separate voice channels for live server statistics."""
@@ -10317,6 +10329,64 @@ def guild_server_statistics(guild_id):
     if request.method == "POST":
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
+        action = request.form.get("action", "save")
+        if action == "post_report":
+            raw_channel_id = request.form.get("report_channel", "").strip()
+            report_channel = guild.get_channel(int(raw_channel_id)) if raw_channel_id.isdigit() else None
+            if not isinstance(report_channel, discord.TextChannel):
+                abort(400, "Please select a valid text channel for the statistics report.")
+            me = guild.me
+            permissions = report_channel.permissions_for(me) if me else None
+            if not permissions or not permissions.send_messages:
+                abort(403, "IronWolf needs Send Messages permission in the selected text channel.")
+            members = list(guild.members)
+            counts = {
+                "members": sum(1 for member in members if not member.bot),
+                "bots": sum(1 for member in members if member.bot),
+                "boosters": int(guild.premium_subscription_count or 0),
+                "roles": len(guild.roles),
+                "text_channels": len(guild.text_channels),
+                "voice_channels": len(guild.voice_channels),
+            }
+            dashboard_data = getattr(_bot, "dashboard_data", {})
+            stats_root = dashboard_data.get("stats", {}).get(gid, {}) if isinstance(dashboard_data, dict) else {}
+            message_total = sum(max(0, int(item.get("messages", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+            voice_seconds = sum(max(0, int(item.get("voice_seconds", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+            active_users = sum(1 for item in stats_root.values() if isinstance(item, dict) and item.get("last_activity_at"))
+            report_lines = [
+                f"📊 **{guild.name} — Server Statistics**",
+                f"👥 Members: **{counts['members']:,}**",
+                f"🤖 Bots: **{counts['bots']:,}**",
+                f"🚀 Boosters: **{counts['boosters']:,}**",
+                f"🎭 Roles: **{counts['roles']:,}**",
+                f"💬 Text channels: **{counts['text_channels']:,}**",
+                f"🔊 Voice channels: **{counts['voice_channels']:,}**",
+                f"📝 Tracked messages: **{message_total:,}**",
+                f"🎙️ Tracked voice time: **{voice_seconds // 3600:,} hours**",
+                f"🟢 Members with activity data: **{active_users:,}**",
+            ]
+            if guild_has_feature(cfg, "wolfanalytics"):
+                analytics = wolfanalytics_get_stats(guild.id, "30day")
+                report_lines.extend([
+                    "",
+                    "**WolfAnalytics · Last 30 days**",
+                    f"👋 Joins: **{analytics['joins']:,}**",
+                    f"🚪 Leaves: **{analytics['leaves']:,}**",
+                    f"💬 Messages: **{analytics['messages']:,}**",
+                ])
+            async def _send_statistics_report():
+                await report_channel.send("\\n".join(report_lines))
+            if not _bot or not getattr(_bot, "loop", None) or not _bot.loop.is_running():
+                abort(503, "The bot is not ready to send the statistics report.")
+            try:
+                asyncio.run_coroutine_threadsafe(_send_statistics_report(), _bot.loop).result(timeout=20)
+            except Exception as exc:
+                print(f"[SERVER-STATS] Could not post report in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+                abort(502, "The statistics report could not be sent. Check the bot's channel permissions and Railway logs.")
+            cfg["server_statistics_report_channel"] = report_channel.id
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(guild.id, "Server-Statistikbericht", session.get("user_id"), f"Bericht in #{report_channel.name} gesendet")
+            return redirect(url_for("guild_server_statistics", guild_id=gid, report_sent="1"))
         selected = {}
         valid_ids = {str(channel.id) for channel in guild.voice_channels}
         used_ids = []
@@ -10375,6 +10445,14 @@ def guild_server_statistics(guild_id):
         + ('<p class="pill">Einstellungen gespeichert</p>' if request.args.get("saved") == "1" else '')
         + '<form method="post">' + _csrf_field() + ''.join(rows)
         + '<button type="submit">Statistikkanäle speichern</button></form>'
+        + '<hr><h2>📨 Send statistics as a Discord message</h2>'
+        + '<p class="muted">Post the current server counters and tracked activity as one readable message in a text channel.</p>'
+        + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="post_report">'
+        + '<label>Destination text channel<select name="report_channel" required>'
+        + '<option value="">— Select a text channel —</option>'
+        + guild_text_channel_options(guild, cfg.get("server_statistics_report_channel"))
+        + '</select></label><button type="submit">📨 Send statistics report</button></form>'
+        + ('<p class="pill">Statistics report sent successfully.</p>' if request.args.get("report_sent") == "1" else '')
         + '<h2>Beispiele</h2><p><code>👥・Mitglieder: 1250</code></p>'
         + '<p><code>🤖・Bots: 18</code></p><p><code>🚀・Booster: 24</code></p>'
         + '<p class="muted">Der Bot benötigt „Kanäle verwalten“. Die Mitglieder- und Bot-Zahlen richten sich nach den Mitgliederdaten, die Discord dem Bot bereitstellt.</p>'
