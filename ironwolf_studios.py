@@ -201,7 +201,8 @@ section{{margin-top:34px;padding:28px;border:1px solid #ffffff16;border-radius:2
 .links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}}.link-card{{padding:16px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:13px;background:#ffffff08;color:#f4f8fc;text-decoration:none;font-weight:800}}.link-card span{{float:right;color:var(--accent)}}
 footer{{text-align:center;color:#71869a;font-size:12px;padding:28px;border-top:1px solid #ffffff12}}footer strong{{color:#a7dfff}}
 .discord-invite{{display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:var(--accent);color:#07111d;text-decoration:none;font-weight:900;font-size:14px}}
-.invite-missing{{display:block;margin-top:10px;color:#71869a}}\n.page-nav{{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}}.page-link{{color:var(--accent);padding:9px 14px;border:1px solid #ffffff22;border-radius:999px;text-decoration:none}}
+.invite-missing{{display:block;margin-top:10px;color:#71869a}}
+.page-nav{{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}}.page-link{{color:var(--accent);padding:9px 14px;border:1px solid #ffffff22;border-radius:999px;text-decoration:none}}
 @media(max-width:600px){{main{{margin:24px auto}}section{{padding:20px}}}}
 </style></head><body><nav>🐺 IRONWOLF <span>STUDIOS</span></nav><main><div class="page-nav">{page_nav}</div>
 <header class="hero"><div class="eyebrow">Community website</div><h1>{title}</h1><p class="lead">{description}</p>{hero_html}</header>
@@ -226,7 +227,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
             title = request.form.get("title", "").strip()[:90] or guild.name
             description = request.form.get("description", "").strip()[:300]
-            about = request.form.get("about", "").strip()[:6000]\n            ai_prompt = request.form.get("ai_prompt", "").strip()[:3000]
+            about = request.form.get("about", "").strip()[:6000]
+            ai_prompt = request.form.get("ai_prompt", "").strip()[:3000]
             slug = _slug(request.form.get("slug") or guild.name)
             if not slug:
                 abort(400, "Bitte gib einen gültigen Website-Namen ein.")
@@ -247,12 +249,28 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             except ValueError as exc:
                 abort(400, str(exc))
             hero_image = hero_images[-1] if hero_images else ""
+            if ai_prompt:
+                try:
+                    generated = _generate_site(ai_prompt, description, guild.name)
+                except requests.RequestException:
+                    abort(502, "Die KI konnte gerade nicht erreicht werden. Bitte versuche es erneut.")
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                    abort(400, str(exc) or "Die KI-Antwort konnte nicht verarbeitet werden.")
+                title = generated["title"]
+                description = generated["description"]
+                about = generated["about"]
+                generated_pages = generated["pages"]
+                generated_links = generated["links"]
+            else:
+                generated_pages = site.get("pages", [])[:5]
+                generated_links = _links(request.form.get("links", ""))
             updated = {
                 "guild_id": key, "guild_name": guild.name, "slug": slug,
                 "title": title, "description": description, "about": about,
                 "accent": accent, "hero_image": hero_image,
                 "discord_invite": discord_invite,
-                "images": images, "links": _links(request.form.get("links", "")) or generated_links,\n                "pages": generated_pages[:5],
+                "images": images, "links": _links(request.form.get("links", "")) or generated_links,
+                "pages": generated_pages[:5],
                 "updated_by": str(session.get("user_id", "")),
             }
             with _LOCK:
@@ -285,7 +303,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         return render(guild.name + " · IronWolf Studios", body)
 
     @app.route("/sites/<slug>")
-    def ironwolf_studios_public(slug):
+    @app.route("/sites/<slug>/<int:page_num>")
+    def ironwolf_studios_public(slug, page_num=1):
         slug = _slug(slug)
         if not slug:
             abort(404)
@@ -293,7 +312,10 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             site = next((dict(value) for value in _read().values() if isinstance(value, dict) and value.get("slug") == slug), None)
         if not site:
             abort(404)
-        return _page(site)
+        pages = site.get("pages") if isinstance(site.get("pages"), list) else []
+        if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
+            abort(404)
+        return _page(site, page_num)
 
     @app.route("/studios-media/<path:filename>")
     def ironwolf_studios_media(filename):
