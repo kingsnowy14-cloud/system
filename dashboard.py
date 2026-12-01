@@ -10734,19 +10734,19 @@ def guild_wolfshield(guild_id):
 
             valid_roles = {str(role.id) for role in guild.roles if not role.is_default() and not role.managed}
             valid_channels = {str(channel.id) for channel in guild.text_channels}
+            selected_roles = list(dict.fromkeys(request.form.getlist("protection_global_allowed_role_ids")))[:100]
+            selected_channels = list(dict.fromkeys(request.form.getlist("protection_global_allowed_channel_ids")))[:100]
+            if any(value not in valid_roles for value in selected_roles):
+                abort(400, "Ungültige Rolle in der globalen Protection-Whitelist.")
+            if any(value not in valid_channels for value in selected_channels):
+                abort(400, "Ungültiger Kanal in der globalen Protection-Whitelist.")
+            # Keep legacy/module-specific keys synchronized for compatibility;
+            # the dashboard exposes and edits the whitelist only once.
             for module in ("links", "invites", "webhooks", "scams"):
-                role_field = "protection_" + module + "_allowed_role_ids"
-                channel_field = "protection_" + module + "_allowed_channel_ids"
-                selected_roles = list(dict.fromkeys(request.form.getlist(role_field)))[:100]
-                selected_channels = list(dict.fromkeys(request.form.getlist(channel_field)))[:100]
-                if any(value not in valid_roles for value in selected_roles):
-                    abort(400, "Ungültige Rolle in der Whitelist für " + module + ".")
-                if any(value not in valid_channels for value in selected_channels):
-                    abort(400, "Ungültiger Kanal in der Whitelist für " + module + ".")
-                cfg[role_field] = selected_roles
-                cfg[channel_field] = selected_channels
-            cfg["allowed_invite_role_ids"] = list(cfg["protection_invites_allowed_role_ids"])
-            cfg["allowed_invite_channel_ids"] = list(cfg["protection_invites_allowed_channel_ids"])
+                cfg["protection_" + module + "_allowed_role_ids"] = list(selected_roles)
+                cfg["protection_" + module + "_allowed_channel_ids"] = list(selected_channels)
+            cfg["allowed_invite_role_ids"] = list(selected_roles)
+            cfg["allowed_invite_channel_ids"] = list(selected_channels)
 
             raw_domains = request.form.get("link_blocked_domains", "")
             domains = []
@@ -10826,56 +10826,46 @@ def guild_wolfshield(guild_id):
     invite_checked = " checked" if invite_enabled else ""
     webhook_checked = " checked" if webhook_enabled else ""
     scam_checked = " checked" if scam_enabled else ""
-    protection_modules = [
-        ("links", "🔗 Allgemeine Link-Prüfung", "Ausnahmen für die allgemeine Link-Prüfung."),
-        ("invites", "💬 Discord-Einladungen", "Rollen und Kanäle, in denen Discord-Invites erlaubt sind."),
-        ("webhooks", "🪝 Webhook-Schutz", "Ausnahmen für Nachrichten, die von Webhooks gesendet werden."),
-        ("scams", "🎣 Scam- & Phishing-Schutz", "Ausnahmen von der Scam-Domain- und Phishing-Erkennung."),
-    ]
-    sorted_roles = [role for role in sorted(guild.roles, key=lambda item: item.position, reverse=True)
-                    if not role.is_default() and not role.managed]
-    sorted_channels = sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position))
-    selected_raid_exempt_roles = {str(value) for value in cfg.get("anti_raid_exempt_role_ids", [])}
-    raid_exempt_role_options = "".join(
+    selected_global_roles = {str(value) for value in (
+        cfg.get("protection_links_allowed_role_ids", [])
+        + cfg.get("protection_invites_allowed_role_ids", [])
+        + cfg.get("protection_webhooks_allowed_role_ids", [])
+        + cfg.get("protection_scams_allowed_role_ids", [])
+        + cfg.get("allowed_invite_role_ids", [])
+    )}
+    selected_global_channels = {str(value) for value in (
+        cfg.get("protection_links_allowed_channel_ids", [])
+        + cfg.get("protection_invites_allowed_channel_ids", [])
+        + cfg.get("protection_webhooks_allowed_channel_ids", [])
+        + cfg.get("protection_scams_allowed_channel_ids", [])
+        + cfg.get("allowed_invite_channel_ids", [])
+    )}
+    # De-duplicate old module-specific settings when displaying the single global list.
+    roles_html = "".join(
         '<label class="shield-pick-item" data-search="' + html.escape(role.name.casefold(), quote=True) + '">'
-        '<input type="checkbox" name="anti_raid_exempt_role_ids" value="' + str(role.id) + '"' +
-        (' checked' if str(role.id) in selected_raid_exempt_roles else '') + '><span>' + html.escape(role.name) + '</span></label>'
+        '<input type="checkbox" name="protection_global_allowed_role_ids" value="' + str(role.id) + '"' +
+        (' checked' if str(role.id) in selected_global_roles else '') + '><span>' + html.escape(role.name) + '</span></label>'
         for role in sorted_roles
     )
-    def protection_whitelist_card(module, title, description):
-        role_key = "protection_" + module + "_allowed_role_ids"
-        channel_key = "protection_" + module + "_allowed_channel_ids"
-        if module == "invites":
-            selected_roles = {str(value) for value in (cfg.get(role_key) or cfg.get("allowed_invite_role_ids", []))}
-            selected_channels = {str(value) for value in (cfg.get(channel_key) or cfg.get("allowed_invite_channel_ids", []))}
-        else:
-            selected_roles = {str(value) for value in cfg.get(role_key, [])}
-            selected_channels = {str(value) for value in cfg.get(channel_key, [])}
-        roles_html = "".join(
-            '<label class="shield-pick-item" data-search="' + html.escape(role.name.casefold(), quote=True) + '">'
-            '<input type="checkbox" name="' + role_key + '" value="' + str(role.id) + '"' +
-            (' checked' if str(role.id) in selected_roles else '') + '><span>' + html.escape(role.name) + '</span></label>'
-            for role in sorted_roles
-        )
-        channels_html = "".join(
-            '<label class="shield-pick-item" data-search="' + html.escape(channel.name.casefold(), quote=True) + '">'
-            '<input type="checkbox" name="' + channel_key + '" value="' + str(channel.id) + '"' +
-            (' checked' if str(channel.id) in selected_channels else '') + '><span>#' + html.escape(channel.name) + '</span></label>'
-            for channel in sorted_channels
-        )
-        return (
-            '<article class="shield-module"><div class="shield-module-head"><div><span class="shield-kicker">GLOBALE WHITELIST</span>'
-            '<h3>' + title + '</h3><p>' + description + '</p></div><span class="shield-count" data-module-count>0 freigegeben</span></div>'
-            '<div class="shield-picker-grid"><div class="shield-picker"><strong>Freigegebene Rollen</strong>'
-            '<input class="shield-search" type="search" placeholder="Rolle suchen …" oninput="filterShieldPicker(this)">'
-            '<div class="shield-picker-actions"><button type="button" onclick="setVisibleShieldItems(this,true)">Alle sichtbaren auswählen</button><button type="button" onclick="setVisibleShieldItems(this,false)">Sichtbare abwählen</button></div>'
-            '<div class="shield-list">' + roles_html + '</div></div>'
-            '<div class="shield-picker"><strong>Freigegebene Kanäle</strong>'
-            '<input class="shield-search" type="search" placeholder="Kanal suchen …" oninput="filterShieldPicker(this)">'
-            '<div class="shield-picker-actions"><button type="button" onclick="setVisibleShieldItems(this,true)">Alle sichtbaren auswählen</button><button type="button" onclick="setVisibleShieldItems(this,false)">Sichtbare abwählen</button></div>'
-            '<div class="shield-list">' + channels_html + '</div></div></div></article>'
-        )
-    whitelist_cards = "".join(protection_whitelist_card(*item) for item in protection_modules)
+    channels_html = "".join(
+        '<label class="shield-pick-item" data-search="' + html.escape(channel.name.casefold(), quote=True) + '">'
+        '<input type="checkbox" name="protection_global_allowed_channel_ids" value="' + str(channel.id) + '"' +
+        (' checked' if str(channel.id) in selected_global_channels else '') + '><span>#' + html.escape(channel.name) + '</span></label>'
+        for channel in sorted_channels
+    )
+    whitelist_card = (
+        '<article class="shield-module"><div class="shield-module-head"><div><span class="shield-kicker">EINE GLOBALE WHITELIST</span>'
+        '<h3>Freigegebene Rollen & Kanäle</h3><p>Eine Auswahl gilt gleichzeitig für Link-, Invite-, Webhook-, Scam-Schutz und AutoMod.</p></div>'
+        '<span class="shield-count" data-module-count>0 freigegeben</span></div>'
+        '<div class="shield-picker-grid"><div class="shield-picker"><strong>Freigegebene Rollen</strong>'
+        '<input class="shield-search" type="search" placeholder="Rolle suchen …" oninput="filterShieldPicker(this)">'
+        '<div class="shield-picker-actions"><button type="button" onclick="setVisibleShieldItems(this,true)">Alle sichtbaren auswählen</button><button type="button" onclick="setVisibleShieldItems(this,false)">Sichtbare abwählen</button></div>'
+        '<div class="shield-list">' + roles_html + '</div></div>'
+        '<div class="shield-picker"><strong>Freigegebene Kanäle</strong>'
+        '<input class="shield-search" type="search" placeholder="Kanal suchen …" oninput="filterShieldPicker(this)">'
+        '<div class="shield-picker-actions"><button type="button" onclick="setVisibleShieldItems(this,true)">Alle sichtbaren auswählen</button><button type="button" onclick="setVisibleShieldItems(this,false)">Sichtbare abwählen</button></div>'
+        '<div class="shield-list">' + channels_html + '</div></div></div></article>'
+    )
     blocked_domains_value = html.escape("\n".join(str(value) for value in cfg.get("link_blocked_domains", [])))
     body = (
         '<section class="card"><span class="shield-kicker">SECURITY CONTROL CENTER</span>'
@@ -10912,9 +10902,9 @@ def guild_wolfshield(guild_id):
         '.shield-save{position:sticky;bottom:10px;z-index:3;padding:12px;border:1px solid var(--border,#334155);border-radius:14px;background:var(--surface,#111827)}'
         '@media(max-width:600px){.shield-module-head{display:block}.shield-count{display:inline-block;margin:7px 0}}'
         '</style>'
-        '<h2>Globale Whitelist für Rollen und Kanäle</h2>'
+        '<h2>Eine einzige globale Whitelist</h2>'
         '<p class="muted">Jede hier ausgewählte Rolle oder jeder ausgewählte Kanal ist von sämtlichen WolfShield-Linkprüfungen und AutoMod-Nachrichteneingriffen ausgenommen. Es genügt, die Rolle zu besitzen – ihre Position in der Rollen-Hierarchie ist egal.</p>'
-        + whitelist_cards +
+        + whitelist_card +
         '<script>'
         'function filterShieldPicker(input){const q=input.value.trim().toLocaleLowerCase();input.parentElement.querySelectorAll(".shield-pick-item").forEach(item=>{item.style.display=item.dataset.search.includes(q)?"flex":"none"});}'
         'function setVisibleShieldItems(button,checked){const picker=button.closest(".shield-picker");picker.querySelectorAll(".shield-pick-item").forEach(item=>{if(item.style.display!=="none"){const box=item.querySelector("input[type=checkbox]");if(box)box.checked=checked;}});picker.closest(".shield-module").dispatchEvent(new Event("change",{bubbles:true}));}'
