@@ -405,7 +405,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                         except OSError:
                             pass
                 patch = store.pop("_pending_new")
-                accent = patch.get("accent") or "#58c7ff"
+                accent = patch.get("accent") or patch.get("logo_color") or "#58c7ff"
                 if not re.fullmatch(r"#[0-9a-fA-F]{6}",str(accent)):
                     accent = "#58c7ff"
                 updated = {
