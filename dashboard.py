@@ -10297,7 +10297,7 @@ def guild_statts(guild_id):
         '<li>With Premium: joins, leaves, message timelines, column, bar and line charts, plus Discord reports</li>'
         '</ul><p class="muted">Live values use the Discord cache. Activity tracking starts only after the respective feature is enabled.</p></section>'
     )
-    return _page(guild.name + " · Statts", body)
+    return _render(guild.name + " · Statts", body)
 
 
 def guild_text_channel_options(guild, selected=None):
@@ -12457,7 +12457,7 @@ def guild_wolfanalytics(guild_id):
             '<p>Aktiviere Premium für diesen Server, um Statistiken, Diagramme und Discord-Berichte freizuschalten.</p>'
             '<a class="button" href="/guild/' + str(guild.id) + '/premium">✨ Premium verwalten</a></section>'
         )
-        return _page("WolfAnalytics · Premium erforderlich", body)
+        return _render("WolfAnalytics · Premium erforderlich", body)
     period = request.args.get("period", "24h")
     if period not in {"24h", "7day", "30day"}:
         abort(400, "Ungültiger Statistikzeitraum.")
@@ -12510,7 +12510,7 @@ def guild_wolfanalytics(guild_id):
         '<section class="card"><h2>Discord-Berichte</h2><p>Aktueller Berichtskanal: ' + channel_text + '</p>'
         '<p>Wähle den Berichtskanal unter <a href="/guild/' + str(guild.id) + '?section=channels">Servereinstellungen → Kanäle</a>. Der Bot kann dort einen Statistikbericht als Bild posten.</p></section>'
     )
-    return _page("WolfAnalytics · Statistiken", body)
+    return _render("WolfAnalytics · Statistiken", body)
 
 
 @app.route("/guild/<guild_id>/wolfchronicle", methods=["GET", "POST"])
