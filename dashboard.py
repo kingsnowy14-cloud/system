@@ -1025,7 +1025,7 @@ td{{vertical-align:top;overflow-wrap:anywhere}}
 .module-nav-link{{flex:0 0 auto;display:inline-flex;align-items:center;min-height:34px;padding:7px 10px;border:1px solid transparent;border-radius:8px;color:var(--muted);font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}}
 .module-nav-link:hover{{color:var(--text);background:rgba(139,157,255,.08);border-color:var(--border)}}
 .module-nav-link.is-active{{color:#fff;background:rgba(129,140,248,.18);border-color:rgba(139,157,255,.4)}}
-@media(max-width:1000px){{.iw-card-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:650px){{.iw-hero{{padding:24px 19px}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.iw-card-grid{{grid-template-columns:1fr}}.iw-category{{padding:15px}}.iw-heading{{align-items:flex-start}}}}
+@media(max-width:1000px){{.iw-card-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.iw-module-card,.iw-popular-card{{min-height:104px}}}}@media(max-width:650px){{.iw-hero{{padding:24px 19px}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.iw-card-grid{{grid-template-columns:1fr}}.iw-category{{padding:15px}}.iw-heading{{align-items:flex-start}}}}
 
 
 /* Admin shortcut and refreshed neon cursor */
@@ -6664,8 +6664,13 @@ def guild_page(guild_id):
                             abort(400, "Ungültiger Kanal oder ungültige Kategorie ausgewählt.")
                         cfg[key] = int(raw) if raw else None
                 if settings_section == "security":
+                    protection_module = request.form.get("protection_module", "").strip()
+                    valid_protection_modules = {"anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
+                    if protection_module and protection_module not in valid_protection_modules:
+                        abort(400, "Ungültiges Schutzmodul.")
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
-                        cfg[key] = request.form.get(key) == "on"
+                        if key in request.form:
+                            cfg[key] = request.form.get(key) == "on"
                     action_settings = {
                         "anti_spam_action": "timeout",
                         "anti_flood_action": "timeout",
@@ -6679,6 +6684,8 @@ def guild_page(guild_id):
                     }
                     valid_actions = {"warn", "timeout", "kick", "ban"}
                     for key, default_action in action_settings.items():
+                        if key not in request.form:
+                            continue
                         selected_action = request.form.get(key, default_action).strip().lower()
                         if selected_action not in valid_actions:
                             abort(400, f"Ungültige Schutzaktion für {key}.")
@@ -6695,6 +6702,8 @@ def guild_page(guild_id):
                         "anti_nuke_timeout_minutes": 5,
                     }
                     for key, default_minutes in timeout_settings.items():
+                        if key not in request.form:
+                            continue
                         try:
                             minutes = int(request.form.get(key, str(cfg.get(key, default_minutes))).strip())
                         except (TypeError, ValueError):
@@ -6703,6 +6712,8 @@ def guild_page(guild_id):
                             abort(400, f"{key} muss zwischen 1 und 1440 Minuten liegen.")
                         cfg[key] = minutes
                     for key, meta in NUMBER_SETTINGS.items():
+                        if key not in request.form:
+                            continue
                         raw = request.form.get(key, str(meta["default"])).strip()
                         try:
                             value = int(raw)
@@ -6713,20 +6724,22 @@ def guild_page(guild_id):
                         cfg[key] = value
                     from security_suite import guild_state as security_guild_state, save_guild_state as save_security_guild_state
                     secure_cfg = security_guild_state(guild.id)
-                    secure_cfg["alt_alerts_enabled"] = request.form.get("secure_alt_alerts_enabled") == "on"
+                    if "secure_alt_alerts_enabled" in request.form:
+                        secure_cfg["alt_alerts_enabled"] = request.form.get("secure_alt_alerts_enabled") == "on"
                     try:
                         alt_days = int(request.form.get("secure_alt_min_days", str(secure_cfg.get("alt_min_days", 7))).strip())
                     except (TypeError, ValueError):
                         abort(400, "Minimum account age must be a whole number.")
                     if not 1 <= alt_days <= 365:
                         abort(400, "Minimum account age must be between 1 and 365 days.")
-                    secure_cfg["alt_min_days"] = alt_days
-                    secure_cfg["scam_enabled"] = request.form.get("secure_scam_enabled") == "on"
-                    secure_cfg["log_channel_id"] = int(request.form["secure_log_channel"]) if request.form.get("secure_log_channel") else None
-                    secure_cfg["verify_channel_id"] = int(request.form["secure_verify_channel"]) if request.form.get("secure_verify_channel") else None
-                    secure_cfg["verified_role_id"] = int(request.form["secure_verified_role"]) if request.form.get("secure_verified_role") else None
-                    secure_cfg["unverified_role_id"] = int(request.form["secure_unverified_role"]) if request.form.get("secure_unverified_role") else None
-                    raw_domains = request.form.get("secure_blocked_domains", "")
+                    if "secure_alt_min_days" in request.form:
+                        secure_cfg["alt_min_days"] = alt_days
+                    if "secure_scam_enabled" in request.form:
+                        secure_cfg["scam_enabled"] = request.form.get("secure_scam_enabled") == "on"
+                    for field, config_key in (("secure_log_channel", "log_channel_id"), ("secure_verify_channel", "verify_channel_id"), ("secure_verified_role", "verified_role_id"), ("secure_unverified_role", "unverified_role_id")):
+                        if field in request.form:
+                            secure_cfg[config_key] = int(request.form[field]) if request.form[field] else None
+                    raw_domains = request.form.get("secure_blocked_domains") if "secure_blocked_domains" in request.form else None
                     domains = []
                     for domain in raw_domains.splitlines():
                         domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
@@ -6735,13 +6748,18 @@ def guild_page(guild_id):
                                 domains.append(domain)
                     if len(domains) > 100:
                         abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
-                    secure_cfg["blocked_domains"] = domains
-                    save_security_guild_state(guild.id, secure_cfg)
-                    whitelist_modules = ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke")
+                    if raw_domains is not None:
+                        secure_cfg["blocked_domains"] = domains
+                    if any(key in request.form for key in ("secure_alt_alerts_enabled", "secure_alt_min_days", "secure_scam_enabled", "secure_log_channel", "secure_verify_channel", "secure_verified_role", "secure_unverified_role", "secure_blocked_domains")):
+                        save_security_guild_state(guild.id, secure_cfg)
+                    whitelist_modules = (protection_module,) if protection_module else ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke")
                     for module in whitelist_modules:
                         for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
                             field = f"protection_whitelist:{module}:{kind}s"
-                            selected = request.form.getlist(field)
+                            if protection_module and module == protection_module or not protection_module:
+                                selected = request.form.getlist(field)
+                            else:
+                                continue
                             if any(value not in allowed_ids for value in selected):
                                 abort(400, f"Ungültige Whitelist-Auswahl für {module}.")
                             cfg[f"protection_{module}_whitelist_{kind}_ids"] = sorted({int(value) for value in selected if value.isdigit()})
@@ -6849,6 +6867,12 @@ def guild_page(guild_id):
             settings_html += f'<label for="tempvoice_trigger">{VOICE_CHANNEL_SETTINGS["tempvoice_trigger"]}</label><select id="tempvoice_trigger" name="tempvoice_trigger">{voice_options}</select>'
             settings_html += f'<label for="tempvoice_category">{CATEGORY_SETTINGS["tempvoice_category"]}</label><select id="tempvoice_category" name="tempvoice_category">{category_options}</select>'
         if section == "security":
+            protection_module = request.args.get("module", "").strip()
+            if protection_module not in {"anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}:
+                protection_module = ""
+            if protection_module:
+                settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
+                settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. Andere Schutzmodule bleiben unverändert.</p>'
             settings_html += (
                 '<div class="notice" style="margin-bottom:18px"><strong>One control panel for your server protection.</strong> '
                 'Enable the protections you need, choose one response per system, and set a timeout only when Timeout is selected. '
@@ -6865,6 +6889,10 @@ def guild_page(guild_id):
                 '</style>'
             )
             for key in ("anti_nuke_enabled", "anti_raid_enabled"):
+                if protection_module and key != ("anti_nuke_enabled" if protection_module == "anti_nuke" else "anti_raid_enabled"):
+                    continue
+                if protection_module and protection_module not in {"anti_nuke", "anti_raid"}:
+                    continue
                 label = BOOL_SETTINGS[key]
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
@@ -6886,6 +6914,10 @@ def guild_page(guild_id):
                 ]),
             ]
             for group_title, group_help, systems in protection_groups:
+                if protection_module:
+                    systems = [item for item in systems if {"anti_spam_action":"anti_spam","anti_flood_action":"anti_flood","anti_scam_action":"anti_scam","anti_invite_action":"anti_invite","anti_link_action":"anti_link","anti_ping_action":"ping","anti_alt_action":"anti_alt","raid_action":"anti_raid","anti_nuke_action":"anti_nuke"}.get(item[0]) == protection_module]
+                    if not systems:
+                        continue
                 settings_html += f'<section class="protection-group"><h3>{group_title}</h3><p class="muted">{group_help}</p><div class="protection-grid">'
                 for key, label, description, default_action, timeout_key, default_minutes in systems:
                     selected_action = str(cfg.get(key, default_action)).lower()
@@ -7217,6 +7249,8 @@ def guild_security_center(guild_id):
         ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security#protection-anti_link_action"),
         ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}/ping-protection"),
         ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security#protection-anti_alt_action"),
+        ("💬", "Anti-Spam", "Erkennt wiederholte oder unerwünschte Nachrichten.", f"/guild/{gid}?section=security&module=anti_spam#settings-panel"),
+        ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security&module=anti_flood#settings-panel"),
         ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
         ("🧪", "Security Lab", "Führt sichere, nicht-destruktive Sicherheitschecks aus.", f"/guild/{gid}/security-lab"),
     ]
