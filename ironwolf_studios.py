@@ -131,9 +131,9 @@ def _generate_site(prompt, description, guild_name):
         json={"systemInstruction": {"parts": [{"text": system_prompt}]},
               "contents": [{"role": "user", "parts": [{"text":
                   "Discord-Server: " + guild_name +
-                  "\\nServerbeschreibung: " + description[:3000] +
-                  "\\nDesignwunsch: " + prompt[:3000] +
-                  "\\nErstelle maximal fünf Seiten."}]}],
+                  "\nServerbeschreibung: " + description[:3000] +
+                  "\nDesignwunsch: " + prompt[:3000] +
+                  "\nErstelle maximal fünf Seiten."}]}],
               "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}},
         timeout=45)
     response.raise_for_status()
