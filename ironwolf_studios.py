@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import threading
+import requests
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -111,10 +112,62 @@ def _upload_images(files, current):
     return saved
 
 
-def _page(site):
+
+def _generate_site(prompt, description, guild_name):
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise ValueError("Die KI ist noch nicht verbunden. Auf Railway muss OPENAI_API_KEY gesetzt werden.")
+    system_prompt = (
+        "Du bist ein professioneller deutscher Webdesigner. Antworte ausschließlich als JSON mit "
+        "title, description, about, pages (1 bis 5 Objekte mit title und content) und links "
+        "(Objekte mit label und url). Erfinde keine URLs oder Fakten. Erstelle eine moderne, "
+        "ansprechende Discord-Community-Website mit maximal 5 klar abgegrenzten Seiten."
+    )
+    response = requests.post(
+        os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
+        headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+        json={"model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+              "response_format": {"type": "json_object"},
+              "messages": [{"role": "system", "content": system_prompt},
+                           {"role": "user", "content": "Discord-Server: " + guild_name +
+                            "\nBeschreibung: " + description[:3000] +
+                            "\nDesignwunsch: " + prompt[:3000] +
+                            "\nErstelle maximal fünf Seiten."}],
+              "temperature": 0.7}, timeout=45)
+    response.raise_for_status()
+    data = json.loads(response.json()["choices"][0]["message"]["content"])
+    raw_pages = data.get("pages") if isinstance(data.get("pages"), list) else []
+    pages = [{"title": str(p.get("title", "Seite"))[:70],
+              "content": str(p.get("content", ""))[:10000]}
+             for p in raw_pages[:5] if isinstance(p, dict)]
+    if not pages:
+        pages = [{"title": "Startseite", "content": str(data.get("about") or description)[:10000]}]
+    data["pages"] = pages
+    data["title"] = str(data.get("title") or guild_name)[:90]
+    data["description"] = str(data.get("description") or description)[:300]
+    data["about"] = str(data.get("about") or description)[:6000]
+    data["links"] = [x for x in data.get("links", [])[:20] if isinstance(x, dict)]
+    return data
+
+
+def _page(site, page_num=1):
     title = html.escape(site.get("title") or "Community")
     description = html.escape(site.get("description") or "")
     about = html.escape(site.get("about") or "").replace("\n", "<br>")
+    pages = site.get("pages") if isinstance(site.get("pages"), list) else []
+    pages = pages[:5]
+    if pages:
+        page_num = max(1, min(int(page_num or 1), len(pages)))
+        current_page = pages[page_num - 1]
+        page_title = html.escape(str(current_page.get("title", "Seite")))
+        page_content = html.escape(str(current_page.get("content", ""))).replace("\n", "<br>")
+    else:
+        page_title, page_content = "Über uns", about
+    page_nav = "".join(
+        '<a class="page-link" href="/sites/' + html.escape(site.get("slug", ""), quote=True) +
+        '/' + str(i) + '">' + html.escape(str(p.get("title", "Seite"))) + '</a>'
+        for i, p in enumerate(pages, 1)
+    )
     accent = site.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("accent", ""))) else "#58c7ff"
     hero = site.get("hero_image") or ""
     hero_html = f'<div class="hero-image"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
@@ -148,11 +201,11 @@ section{{margin-top:34px;padding:28px;border:1px solid #ffffff16;border-radius:2
 .links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}}.link-card{{padding:16px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:13px;background:#ffffff08;color:#f4f8fc;text-decoration:none;font-weight:800}}.link-card span{{float:right;color:var(--accent)}}
 footer{{text-align:center;color:#71869a;font-size:12px;padding:28px;border-top:1px solid #ffffff12}}footer strong{{color:#a7dfff}}
 .discord-invite{{display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:var(--accent);color:#07111d;text-decoration:none;font-weight:900;font-size:14px}}
-.invite-missing{{display:block;margin-top:10px;color:#71869a}}
+.invite-missing{{display:block;margin-top:10px;color:#71869a}}\n.page-nav{{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}}.page-link{{color:var(--accent);padding:9px 14px;border:1px solid #ffffff22;border-radius:999px;text-decoration:none}}
 @media(max-width:600px){{main{{margin:24px auto}}section{{padding:20px}}}}
-</style></head><body><nav>🐺 IRONWOLF <span>STUDIOS</span></nav><main>
+</style></head><body><nav>🐺 IRONWOLF <span>STUDIOS</span></nav><main><div class="page-nav">{page_nav}</div>
 <header class="hero"><div class="eyebrow">Community website</div><h1>{title}</h1><p class="lead">{description}</p>{hero_html}</header>
-{('<section><h2>Über uns</h2><p>'+about+'</p></section>') if about else ''}
+<section><h2>{page_title}</h2><p>{page_content}</p></section>
 {('<section><h2>Galerie</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
 {('<section><h2>Links & Community</h2><div class="links">'+links+'</div></section>') if links else ''}
 </main><footer>Made with <strong>IronWolf Studios</strong><br>{invite_html}</footer></body></html>"""
@@ -173,7 +226,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
             title = request.form.get("title", "").strip()[:90] or guild.name
             description = request.form.get("description", "").strip()[:300]
-            about = request.form.get("about", "").strip()[:6000]
+            about = request.form.get("about", "").strip()[:6000]\n            ai_prompt = request.form.get("ai_prompt", "").strip()[:3000]
             slug = _slug(request.form.get("slug") or guild.name)
             if not slug:
                 abort(400, "Bitte gib einen gültigen Website-Namen ein.")
@@ -199,7 +252,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 "title": title, "description": description, "about": about,
                 "accent": accent, "hero_image": hero_image,
                 "discord_invite": discord_invite,
-                "images": images, "links": _links(request.form.get("links", "")),
+                "images": images, "links": _links(request.form.get("links", "")) or generated_links,\n                "pages": generated_pages[:5],
                 "updated_by": str(session.get("user_id", "")),
             }
             with _LOCK:
@@ -216,15 +269,17 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + saved + preview + '<section class="card"><form method="post" enctype="multipart/form-data">' + csrf_field()
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
-            + '<label>Kurze Beschreibung</label><input name="description" maxlength="300" value="' + html.escape(site.get("description", ""), quote=True) + '">'
+            + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
+            + '<label>Dein KI-Prompt – wie soll die Website aussehen?</label><textarea name="ai_prompt" maxlength="3000" rows="5" placeholder="Erstelle eine moderne Gaming-Website mit Startseite, Regeln, Team und FAQ..."></textarea>'
+            + '<p class="muted">Die KI erstellt Texte und bis zu 5 Seiten. Prompt leer lassen, um die bestehende Website nur zu speichern.</p>'
             + '<label>Discord-Invite-Link (Pflichtfeld)</label><input name="discord_invite" type="url" required placeholder="https://discord.gg/deinserver" value="' + html.escape(site.get("discord_invite", ""), quote=True) + '">'
             + '<p class="muted">Dieser Link erscheint als „Discord beitreten“-Button direkt unter „Made with IronWolf Studios“.</p>'
-            + '<label>Über deinen Server</label><textarea name="about" maxlength="6000" rows="8">' + html.escape(site.get("about", "")) + '</textarea>'
+            + '<label>Zusätzliche Infos (optional)</label><textarea name="about" maxlength="6000" rows="4">' + html.escape(site.get("about", "")) + '</textarea>'
             + '<label>Akzentfarbe</label><input type="color" name="accent" value="' + html.escape(site.get("accent", "#58c7ff"), quote=True) + '">'
             + '<label>Titelbild / Banner (JPG, PNG, WEBP, GIF; max. 4 MB)</label><input type="file" name="hero_image" accept="image/jpeg,image/png,image/webp,image/gif">'
             + '<label>Weitere Bilder (maximal 8 insgesamt, je 4 MB)</label><input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>'
             + '<label>Externe Links – eine Zeile pro Link: Name | https://adresse</label><textarea name="links" rows="5" placeholder="Discord | https://discord.gg/...&#10;YouTube | https://youtube.com/...">' + html.escape(link_text) + '</textarea>'
-            + '<button type="submit">💾 Website veröffentlichen</button></form></section>'
+            + '<button type="submit">✨ Mit KI erstellen / aktualisieren</button></form></section>'
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
         return render(guild.name + " · IronWolf Studios", body)
