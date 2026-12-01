@@ -445,8 +445,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(502,"Die KI ist gerade nicht erreichbar.")
             except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
                 abort(400,str(exc) or "KI-Antwort konnte nicht verarbeitet werden.")
-            affirmative = bool(re.search(r"\\b(ja|genau|passt|bestätige|so erstellen|mach das|einverstanden)\\b", message.lower()))
-            negative = bool(re.search(r"\\b(nein|noch nicht|ändern|anders|anpassen)\\b", message.lower()))
+            affirmative = bool(re.search(r"\b(ja|genau|passt|bestätige|so erstellen|mach das|einverstanden)\b", message.lower()))
+            negative = bool(re.search(r"\b(nein|noch nicht|ändern|anders|anpassen)\b", message.lower()))
             if store.get("_pending_brief"):
                 if affirmative:
                     result = {"intent":"new","ready":True,"reply":"Alles klar – ich erstelle deine Website genau nach dieser Zusammenfassung.","site":store.pop("_pending_brief")}
@@ -461,13 +461,13 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 store["_pending_brief"] = brief
                 result["ready"] = False
                 result["reply"] = (
-                    "Bevor ich veröffentliche, prüfe bitte die Zusammenfassung:\\n"
-                    "Website: " + str(brief.get("title") or guild.name) + "\\n"
-                    "Beschreibung: " + str(brief.get("description") or "—") + "\\n"
-                    "Seiten: " + page_names + "\\n"
-                    "Links: " + link_names + "\\n"
-                    "Discord: " + str(brief.get("discord_invite") or "—") + "\\n"
-                    "Stil/Farbe: " + str(brief.get("accent") or brief.get("logo_color") or "passend zum Logo") + "\\n"
+                    "Bevor ich veröffentliche, prüfe bitte die Zusammenfassung:\n"
+                    "Website: " + str(brief.get("title") or guild.name) + "\n"
+                    "Beschreibung: " + str(brief.get("description") or "—") + "\n"
+                    "Seiten: " + page_names + "\n"
+                    "Links: " + link_names + "\n"
+                    "Discord: " + str(brief.get("discord_invite") or "—") + "\n"
+                    "Stil/Farbe: " + str(brief.get("accent") or brief.get("logo_color") or "passend zum Logo") + "\n"
                     "Ist alles richtig? Antworte mit 'Ja, so erstellen' oder sag mir, was ich ändern soll."
                 )[:2500]
             history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
