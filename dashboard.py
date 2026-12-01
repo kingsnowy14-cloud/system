@@ -6683,7 +6683,7 @@ def guild_page(guild_id):
                             else:
                                 cfg["protection_log_channels"].pop(log_system, None)
                     protection_module = request.form.get("protection_module", "").strip()
-                    valid_protection_modules = {"automod", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
+                    valid_protection_modules = {"automod", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "security_log"}
                     if protection_module and protection_module not in valid_protection_modules:
                         abort(400, "Ungültiges Schutzmodul.")
                     if protection_module == "automod":
