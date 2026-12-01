@@ -6668,6 +6668,8 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     """Apply high-confidence anti-spam checks; return True when a message was handled."""
     if not message.guild or not isinstance(message.author, discord.Member):
         return False
+    if is_protection_whitelisted(message, cfg):
+        return False
     member = message.author
     if (
         member.id == message.guild.owner_id
@@ -6810,6 +6812,8 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
 async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
     """Delete disallowed links, issue one persistent warning per flagged message, and ban at three."""
     if not cfg.get("link_protection_enabled", False) or not message.guild:
+        return False
+    if is_protection_whitelisted(message, cfg):
         return False
     findings = _link_protection_findings(message, cfg)
     if not findings:
@@ -7010,6 +7014,37 @@ def is_security_trusted(member: discord.Member, cfg: dict):
     if role_id and any(role.id == role_id for role in member.roles):
         return True
     return False
+
+
+def is_protection_whitelisted(message: discord.Message, cfg: dict) -> bool:
+    """Any configured WolfShield role/channel whitelist exempts the sender from all message protections."""
+    if not message.guild:
+        return False
+    if isinstance(message.author, discord.Member):
+        selected_role_ids = set()
+        for module in ("links", "invites", "webhooks", "scams"):
+            values = cfg.get(f"protection_{module}_allowed_role_ids", []) or []
+            selected_role_ids.update(
+                int(value) for value in values if str(value).isdigit()
+            )
+        # Keep legacy invite allow-list entries effective as global exemptions too.
+        selected_role_ids.update(
+            int(value) for value in (cfg.get("allowed_invite_role_ids", []) or [])
+            if str(value).isdigit()
+        )
+        if any(role.id in selected_role_ids for role in message.author.roles):
+            return True
+    selected_channel_ids = set()
+    for module in ("links", "invites", "webhooks", "scams"):
+        values = cfg.get(f"protection_{module}_allowed_channel_ids", []) or []
+        selected_channel_ids.update(
+            int(value) for value in values if str(value).isdigit()
+        )
+    legacy_channels = cfg.get("allowed_invite_channel_ids", []) or []
+    selected_channel_ids.update(
+        int(value) for value in legacy_channels if str(value).isdigit()
+    )
+    return message.channel.id in selected_channel_ids
 
 
 async def get_audit_actor(guild: discord.Guild, action: discord.AuditLogAction, target_id=None):
@@ -8373,6 +8408,7 @@ async def on_message(message: discord.Message):
             wolfanalytics_record(message.guild.id, "message")
         guild = message.guild
         cfg = guild_config(guild.id)
+        protection_whitelisted = is_protection_whitelisted(message, cfg)
         if not security_exempt_channel and await inspect_link_protection(message, cfg):
             return
 
@@ -8515,7 +8551,7 @@ async def on_message(message: discord.Message):
                     print(f"[CHANNEL AI] Unexpected error in selected AI channel {message.channel.id}: {type(ai_error).__name__}: {ai_error}", flush=True)
 
         # Ping protection applies to configured protected roles or members.
-        if not security_exempt_channel and cfg.get("ping_protection_enabled", False) and not message.author.guild_permissions.manage_messages:
+        if not security_exempt_channel and not protection_whitelisted and cfg.get("ping_protection_enabled", False) and not message.author.guild_permissions.manage_messages:
             protected_role_ids = {int(value) for value in cfg.get("ping_protected_role_ids", []) if str(value).isdigit()}
             protected_member_ids = {int(value) for value in cfg.get("ping_protected_member_ids", []) if str(value).isdigit()}
             hit_roles = {role.id for role in message.role_mentions} & protected_role_ids
@@ -8551,10 +8587,10 @@ async def on_message(message: discord.Message):
                         pass
                     return
 
-        if not security_exempt_channel and cfg.get("automod_enabled", False) and await inspect_message_security(message, cfg):
+        if not security_exempt_channel and not protection_whitelisted and cfg.get("automod_enabled", False) and await inspect_message_security(message, cfg):
             return
 
-        if not security_exempt_channel and cfg.get("automod_enabled", False):
+        if not security_exempt_channel and not protection_whitelisted and cfg.get("automod_enabled", False):
             now_mono = time.monotonic()
             key = (guild.id, message.author.id)
             recent = _automod_messages[key]
