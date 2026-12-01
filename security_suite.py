@@ -46,7 +46,9 @@ def guild_state(guild_id):
     changed = str(guild_id) not in db
     cfg = db.setdefault(str(guild_id), {})
     defaults = {
-        "log_channel_id": None, "verify_channel_id": None, "verified_role_id": None,
+        "log_channel_id": None, "log_channels": {}, "global_log_channel_id": None,
+        "alert_role_id": None, "protection_logs_enabled": False,
+        "verify_channel_id": None, "verified_role_id": None,
         "unverified_role_id": None, "alt_min_days": 7, "alt_alerts_enabled": True,
         "scam_enabled": False, "blocked_domains": [], "lockdown": None,
     }
@@ -73,12 +75,33 @@ def bot_member(guild):
     return guild.me or guild.get_member(guild._state.self_id)
 
 
-async def send_log(guild, message):
+async def send_log(guild, message, system="security_suite"):
     cfg = guild_state(guild.id)
-    channel = guild.get_channel(cfg.get("log_channel_id")) if cfg.get("log_channel_id") else None
-    if isinstance(channel, discord.TextChannel):
+    if not cfg.get("protection_logs_enabled", False):
+        return
+    channel_map = cfg.get("log_channels", {}) if isinstance(cfg.get("log_channels", {}), dict) else {}
+    target_ids = []
+    for raw_id in (channel_map.get(system), cfg.get("global_log_channel_id"), cfg.get("log_channel_id")):
         try:
-            await channel.send(message[:1900], allowed_mentions=discord.AllowedMentions.none())
+            channel_id = int(raw_id) if raw_id else None
+        except (TypeError, ValueError):
+            channel_id = None
+        if channel_id and channel_id not in target_ids:
+            target_ids.append(channel_id)
+    channels = [guild.get_channel(channel_id) for channel_id in target_ids]
+    channels = [channel for channel in channels if isinstance(channel, discord.TextChannel)]
+    if not channels:
+        return
+    role_id = cfg.get("alert_role_id")
+    role = guild.get_role(int(role_id)) if role_id else None
+    global_id = int(cfg.get("global_log_channel_id") or 0)
+    ping_channel_id = global_id if global_id in {channel.id for channel in channels} else channels[0].id
+    for channel in channels:
+        ping_here = bool(role and channel.id == ping_channel_id)
+        content = (f"<@&{role.id}> " if ping_here else "") + message[:1800]
+        allowed = discord.AllowedMentions(roles=[role] if ping_here else [], users=False, everyone=False)
+        try:
+            await channel.send(content=content, allowed_mentions=allowed)
         except discord.HTTPException:
             pass
 
@@ -123,7 +146,7 @@ class VerifyButton(discord.ui.View):
             await interaction.response.send_message("Discord denied the role change. Please check the bot's permissions and role hierarchy.", ephemeral=True)
             return
         await interaction.response.send_message("✅ Verification completed.", ephemeral=True)
-        await send_log(guild, f"✅ {member} ({member.id}) has completed verification.")
+        await send_log(guild, f"✅ {member} ({member.id}) has completed verification.", "verification")
 
 
 class SecuritySuite(commands.Cog):
@@ -190,7 +213,7 @@ class SecuritySuite(commands.Cog):
                 failed.append(channel.name)
         cfg["lockdown"] = {"started_at": datetime.now(timezone.utc).isoformat(), "send_messages": snapshot}
         save_guild_state(guild.id, cfg)
-        await send_log(guild, f"🔒 Lockdown gestartet von {interaction.user} ({interaction.user.id}). Geänderte Kanäle: {changed}; fehlgeschlagen: {len(failed)}.")
+        await send_log(guild, f"🔒 Lockdown started by {interaction.user} ({interaction.user.id}). Channels changed: {changed}; failed: {len(failed)}.", "lockdown")
         details = f"🔒 Lockdown ausgeführt: {changed} Text-, Ankündigungs- und Forumkanäle gesperrt."
         if failed:
             details += "\nNicht geändert: " + ", ".join(failed[:10])
@@ -230,7 +253,7 @@ class SecuritySuite(commands.Cog):
                 remaining[str(channel_id)] = old_value
         cfg["lockdown"] = ({"started_at": lockdown.get("started_at"), "send_messages": remaining} if remaining else None)
         save_guild_state(guild.id, cfg)
-        await send_log(guild, f"🔓 Lockdown aufgehoben von {interaction.user} ({interaction.user.id}). Wiederhergestellt: {restored}; fehlgeschlagen: {len(failed)}.")
+        await send_log(guild, f"🔓 Lockdown lifted by {interaction.user} ({interaction.user.id}). Restored: {restored}; failed: {len(failed)}.", "lockdown")
         message = f"🔓 Rechte für {restored} Kanäle wiederhergestellt; übersprungen (gelöscht/anderer Typ): {skipped}."
         if failed:
             message += "\nFehlgeschlagen: " + ", ".join(failed[:10]) + "\nDer Lockdown-Zustand bleibt zur Nachbearbeitung gespeichert."
@@ -374,7 +397,7 @@ class SecuritySuite(commands.Cog):
             except OSError:
                 pass
         await interaction.response.send_message(f"✅ Backup created: **{path.name}** · {len(record['roles'])} roles · {len(record['channels'])} channels. Saved in the bot's DATA_DIR; no server changes were made.", ephemeral=True)
-        await send_log(guild, f"💾 Backup erstellt von {interaction.user} ({interaction.user.id}): {path.name}")
+        await send_log(guild, f"💾 Backup created by {interaction.user} ({interaction.user.id}): {path.name}", "backup")
 
     @app_commands.command(name="secure-backup-list", description="Listet die letzten Server-Backups")
     @app_commands.guild_only()
@@ -436,13 +459,13 @@ class SecuritySuite(commands.Cog):
             return
         try:
             await message.delete()
-            await send_log(message.guild, f"🚫 Link filter: Nachricht von {message.author} ({message.author.id}) in #{message.channel} entfernt. Inhalt wurde nicht in Logs kopiert.")
+            await send_log(message.guild, f"🚫 Scam filter: Message from {message.author} ({message.author.id}) in #{message.channel} was removed. Message content was not copied to logs.", "scam_filter")
             try:
                 await message.author.send(f"Your link in **{message.guild.name}** wurde durch den konfigurierten Link filter entfernt.")
             except discord.HTTPException:
                 pass
         except discord.Forbidden:
-            await send_log(message.guild, f"⚠️ Link filter erkannte einen gesperrten Link von {message.author} ({message.author.id}), konnte ihn aber nicht löschen. Dem Bot fehlt Nachrichten verwalten.")
+            await send_log(message.guild, f"⚠️ Scam filter detected a blocked link from {message.author} ({message.author.id}) but could not delete it. The bot is missing Manage Messages permission.", "scam_filter")
         except discord.HTTPException:
             pass
 
