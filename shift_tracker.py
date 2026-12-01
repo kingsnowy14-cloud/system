@@ -230,7 +230,7 @@ class ShiftTracker(commands.Cog):
             if returned:
                 shift["status"] = "working"
                 result = "You are back on shift. Your break has ended."
-                log_message = f"▶️ {interaction.user.mention} ist aus der Pause zurückgekehrt."
+                log_message = f"▶️ {interaction.user.mention} has returned from break."
             else:
                 shift["status"] = "working"
                 result = f"Your break has ended. Warnings: **{shift.get('warnings', 0)}/3**."
@@ -387,7 +387,7 @@ class ShiftTracker(commands.Cog):
 
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(manage_guild=True)
-    @app_commands.describe(name="Name des Panels, z. B. Polizei oder EMS", logkanal="Kanal für alle Schicht-Protokolle",
+    @app_commands.describe(name="Panel name, e.g. Police or EMS", logkanal="Channel for all shift logs",
                            pausenminuten="Vorgeschlagene Pausenlänge", warnungen="Warnung vergeben, wenn jemand Nein auswählt")
     async def create_panel(self, interaction: discord.Interaction, name: app_commands.Range[str, 2, 50],
                            logkanal: discord.TextChannel, pausenminuten: app_commands.Range[int, 1, 480] = 15,
@@ -425,7 +425,7 @@ class ShiftTracker(commands.Cog):
             async with LOCK:
                 _guild_data(guild.id)["panels"].pop(panel_id, None)
                 _save()
-            await interaction.response.send_message("Ich kann in diesem Kanal kein Panel veröffentlichen.", ephemeral=True)
+            await interaction.response.send_message("I cannot publish a panel in this channel.", ephemeral=True)
             return
         async with LOCK:
             _guild_data(guild.id)["panels"][panel_id]["panel_message_id"] = message.id
@@ -465,7 +465,7 @@ class ShiftTracker(commands.Cog):
                 await msg.edit(content="This shift panel has been deactivated.", embed=None, view=None)
             except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                 pass
-        await interaction.response.send_message(f"Panel **{panel['name']}** wurde gelöscht.", ephemeral=True)
+        await interaction.response.send_message(f"Panel **{panel['name']}** was deleted.", ephemeral=True)
 
 
 async def setup(bot):
