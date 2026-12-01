@@ -7148,6 +7148,15 @@ def guild_page(guild_id):
 
 
 
+@app.route("/guild/<guild_id>/security-center")
+def guild_security_center(guild_id):
+    """Open the unified protection settings from the Security Center entry."""
+    guild, response = _authorized_guild(guild_id)
+    if response:
+        return response
+    return redirect(url_for("guild_page", guild_id=str(guild.id), section="security") + "#settings-panel")
+
+
 @app.route("/guild/<guild_id>/security-lab", methods=["GET", "POST"])
 def guild_security_lab(guild_id):
     """Run real, non-destructive Discord security checks and publish their report."""
