@@ -193,7 +193,7 @@ class Economy(commands.Cog):
         g, u = guild(ctx.guild.id), user(ctx.guild.id, ctx.author.id)
         wait = 300 - (time.time() - u["crime_at"])
         if wait > 0:
-            await ctx.reply(f"🚨 Warte noch {int(wait)} Sekunden.", mention_author=False); return
+            await ctx.reply(f"🚨 Please wait {int(wait)} more seconds.", mention_author=False); return
         u["crime_at"] = time.time()
         if random.random() < 0.60:
             gross = random.randint(200, 650)
@@ -212,14 +212,14 @@ class Economy(commands.Cog):
     @commands.guild_only()
     async def pay(self, ctx, member: discord.Member = None, amount: int = None):
         if member is None or amount is None:
-            await ctx.reply("Verwendung: !pay @Mitglied Betrag", mention_author=False); return
+            await ctx.reply("Usage: !pay @member amount", mention_author=False); return
         if member.bot or member.id == ctx.author.id or amount <= 0:
             await ctx.reply("Choose another member and an amount greater than 0.", mention_author=False); return
         sender, receiver = user(ctx.guild.id, ctx.author.id), user(ctx.guild.id, member.id)
         if sender["bank"] < amount:
             await ctx.reply("You do not have enough money in your bank account.", mention_author=False); return
         sender["bank"] -= amount; receiver["bank"] += amount; save()
-        await ctx.reply(f"💸 {ctx.author.mention} hat {member.mention} **{money(amount)}** überwiesen.", mention_author=False)
+        await ctx.reply(f"💸 {ctx.author.mention} transferred **{money(amount)}** to {member.mention}.", mention_author=False)
 
     @app_commands.command(name="bank", description="Public bank overview and your account balance")
     async def bank_overview(self, interaction: discord.Interaction):
@@ -256,30 +256,30 @@ class Economy(commands.Cog):
     @app_commands.choices(status=[app_commands.Choice(name="An", value="an"), app_commands.Choice(name="Aus", value="aus")])
     async def taxes(self, interaction: discord.Interaction, status: app_commands.Choice[str], prozent: app_commands.Range[float, 0, 50] = 5.0):
         g = guild(interaction.guild_id); g["tax_enabled"] = status.value == "an"; g["tax_percent"] = float(prozent); save()
-        await interaction.response.send_message(f"Steuern sind **{'AN' if g['tax_enabled'] else 'AUS'}**. Satz für neue Einnahmen: {prozent:.1f} %.", ephemeral=True)
+        await interaction.response.send_message(f"Taxes are **{'ON' if g['tax_enabled'] else 'OFF'}**. Rate for new income: {prozent:.1f}%.", ephemeral=True)
 
-    @app_commands.command(name="shop", description="Öffentliche Shopübersicht mit Artikeln und Preisen")
+    @app_commands.command(name="shop", description="Public shop overview with items and prices")
     async def shop_overview(self, interaction: discord.Interaction):
         if interaction.guild_id is None:
             await interaction.response.send_message("Only available in a server.", ephemeral=True); return
         items = guild(interaction.guild_id)["shop"]
-        e = discord.Embed(title="🛒 IronWolf-Shop", description="Artikel und Preise für alle Mitglieder", color=discord.Color.gold())
+        e = discord.Embed(title="🛒 IronWolf Shop", description="Items and prices for all members", color=discord.Color.gold())
         if not items:
-            e.description = "Der Shop ist noch leer. Admins können /shop-hinzufuegen verwenden."
+            e.description = "The shop is empty. Admins can use /shop-hinzufuegen to add items."
         else:
             for name, item in list(items.items())[:25]:
                 e.add_field(name=name[:256], value=f"Preis: **{money(item['price'])}**\n{item.get('description') or 'No description'}", inline=True)
         e.set_footer(text="Kaufen: /shop-kaufen")
         await interaction.response.send_message(embed=e, view=ShopView(), ephemeral=False)
 
-    @app_commands.command(name="shop-hinzufuegen", description="Shopartikel hinzufügen (Admin)")
+    @app_commands.command(name="shop-hinzufuegen", description="Add a shop item (Admin)")
     @admin()
     async def shop_add(self, interaction: discord.Interaction, name: str, preis: app_commands.Range[int, 1, 100000000], beschreibung: str = ""):
         name = name.strip()[:50]
         if not name:
             await interaction.response.send_message("Please enter an item name.", ephemeral=True); return
         guild(interaction.guild_id)["shop"][name.lower()] = {"price": preis, "description": beschreibung[:150]}; save()
-        await interaction.response.send_message(f"Artikel **{name}** for **{money(preis)}** hinzugefügt.", ephemeral=True)
+        await interaction.response.send_message(f"Added **{name}** for **{money(preis)}**.", ephemeral=True)
 
     @app_commands.command(name="shop-entfernen", description="Shopartikel entfernen (Admin)")
     @admin()
