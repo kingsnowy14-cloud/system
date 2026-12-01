@@ -1999,6 +1999,38 @@ async def _publish_december_premium_announcement():
     if not isinstance(channel, discord.TextChannel):
         raise RuntimeError("December Premium announcement target is not a text channel.")
 
+    # Railway deployments may recreate the local data directory. First verify
+    # the stored Discord message, then search channel history before ever posting.
+    stored_message_id = previous.get("message_id")
+    if stored_message_id:
+        try:
+            existing = await channel.fetch_message(int(stored_message_id))
+            print(f"[PREMIUM] December campaign announcement already exists: {existing.jump_url}; skipping.", flush=True)
+            return
+        except (discord.NotFound, ValueError, TypeError):
+            pass
+        except discord.Forbidden:
+            print("[PREMIUM] Cannot verify stored December announcement; refusing to send a duplicate.", flush=True)
+            return
+
+    async for existing in channel.history(limit=500):
+        if existing.author.id == bot.user.id and any(
+            embed.title == "🎉 IronWolf – Free Premium throughout December!"
+            for embed in existing.embeds
+        ):
+            record = {
+                "channel_id": channel.id,
+                "message_id": existing.id,
+                "message_url": existing.jump_url,
+                "sent_at": previous.get("sent_at") or existing.created_at.isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            temporary = marker.with_suffix(".tmp")
+            temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(marker)
+            print(f"[PREMIUM] Found existing December campaign announcement {existing.jump_url}; skipping duplicate.", flush=True)
+            return
+
     embed = discord.Embed(
         title="🎉 IronWolf – Free Premium throughout December!",
         description=(
