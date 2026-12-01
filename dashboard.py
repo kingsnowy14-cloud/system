@@ -5092,6 +5092,18 @@ def guild_page(guild_id):
                         abort(400, "Select a valid Protection alert role.")
                     cfg["protection_log_channel_id"] = int(protection_channel) if protection_channel else None
                     cfg["protection_alert_role_id"] = int(protection_role) if protection_role else None
+                    for key, (minimum, maximum, default) in {
+                        "automod_threshold": (3, 20, 6),
+                        "automod_window_seconds": (3, 30, 8),
+                        "automod_timeout_minutes": (1, 60, 2),
+                    }.items():
+                        try:
+                            value = int(request.form.get(key, str(cfg.get(key, default))).strip())
+                        except (TypeError, ValueError):
+                            abort(400, f"{key}: Please enter a whole number.")
+                        if not minimum <= value <= maximum:
+                            abort(400, f"{key} must be between {minimum} and {maximum}.")
+                        cfg[key] = value
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
                         cfg[key] = request.form.get(key) == "on"
                     for key, meta in NUMBER_SETTINGS.items():
@@ -5195,10 +5207,6 @@ def guild_page(guild_id):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
-            settings_html += "<h3>Configure AutoMod</h3>"
-            for key, label, minimum, maximum, default in [("automod_threshold", "Messages before spam detection", 3, 20, 6), ("automod_window_seconds", "Spam detection window (seconds)", 3, 30, 8), ("automod_timeout_minutes", "Timeout duration (minutes)", 1, 60, 2)]:
-                value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
-                settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
             if guild_has_feature(cfg, "invite_tracker"):
                 checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
