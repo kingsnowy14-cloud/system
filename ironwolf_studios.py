@@ -226,3 +226,26 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "public, max-age=86400"
         return response
+
+
+    @app.after_request
+    def ironwolf_studios_navigation_link(response):
+        if (
+            request.path.startswith("/guild/")
+            and session.get("access_token")
+            and response.status_code == 200
+            and response.mimetype == "text/html"
+        ):
+            try:
+                page = response.get_data(as_text=True)
+                marker = '</nav>'
+                link = (
+                    '<a class="nav-server" href="/guild/' +
+                    html.escape(request.path.split("/")[2], quote=True) +
+                    '/website">🌐 IronWolf Studios</a>'
+                )
+                if marker in page and "/website\">🌐 IronWolf Studios</a>" not in page:
+                    response.set_data(page.replace(marker, link + marker, 1))
+            except Exception:
+                pass
+        return response
