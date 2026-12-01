@@ -6979,19 +6979,26 @@ def guild_page(guild_id):
                     from security_suite import guild_state as security_guild_state
                     secure_cfg = security_guild_state(guild.id)
                     settings_html += '<section class="protection-group"><h3>⚙️ Advanced security settings</h3><p class="muted">Additional checks, verification roles, logging, and custom blocked domains.</p>'
-                    for key, label in [("secure_alt_alerts_enabled", "Enable alerts for very new accounts"), ("secure_scam_enabled", "Enable link and scam filter")]:
-                        source_key = "alt_alerts_enabled" if key == "secure_alt_alerts_enabled" else "scam_enabled"
-                        checked = " checked" if secure_cfg.get(source_key, False) else ""
-                        settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{label}</label></div>'
-                    alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
-                    settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
-                    secure_channels = options(channels, secure_cfg.get("log_channel_id"))
-                    settings_html += '<label for="secure_log_channel">Security log channel</label><select id="secure_log_channel" name="secure_log_channel">' + secure_channels + '</select>'
-                    settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
-                    settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
-                    settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
-                    blocked_domains = secure_cfg.get("blocked_domains", [])
-                    settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
+                    if not protection_module or protection_module == "anti_alt":
+                        key = "secure_alt_alerts_enabled"
+                        checked = " checked" if secure_cfg.get("alt_alerts_enabled", False) else ""
+                        settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">Enable alerts for very new accounts</label></div>'
+                        alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
+                        settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
+                    if not protection_module or protection_module == "anti_scam":
+                        key = "secure_scam_enabled"
+                        checked = " checked" if secure_cfg.get("scam_enabled", False) else ""
+                        settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">Enable scam filter</label></div>'
+                    if not protection_module:
+                        secure_channels = options(channels, secure_cfg.get("log_channel_id"))
+                        settings_html += '<label for="secure_log_channel">Security log channel</label><select id="secure_log_channel" name="secure_log_channel">' + secure_channels + '</select>'
+                        settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
+                        settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
+                        settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
+                    if not protection_module or protection_module in {"anti_scam", "anti_link"}:
+                        blocked_domains = secure_cfg.get("blocked_domains", [])
+                        settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea>'
+                    settings_html += '</section>'
 
         if request.args.get("saved") == "1":
             settings_html += '<div class="notice">✅ Changes saved successfully.</div>'
