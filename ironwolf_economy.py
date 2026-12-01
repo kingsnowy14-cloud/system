@@ -318,10 +318,10 @@ class BankView(discord.ui.View):
         self.store = store
         self.guild_id = guild_id
 
-    @discord.ui.button(label="🏦 Meine Bank öffnen", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="🏦 Open my bank", style=discord.ButtonStyle.primary)
     async def open_bank(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild or interaction.guild.id != self.guild_id:
-            return await interaction.response.send_message("Diese Bank ist nur auf diesem Server verfügbar.", ephemeral=True)
+            return await interaction.response.send_message("This bank is only available on this server.", ephemeral=True)
         settings = self.store.settings(self.guild_id)
         balance = await self.store.balance(self.guild_id, interaction.user.id)
         embed = discord.Embed(
@@ -340,7 +340,7 @@ class EconomyCog(commands.Cog):
 
     economy = app_commands.Group(name="wirtschaft", description="IronWolf-Wirtschaftssystem")
 
-    @economy.command(name="setup", description="Wirtschaft für diesen Server konfigurieren")
+    @economy.command(name="setup", description="Configure the economy for this server")
     @app_commands.checks.has_permissions(administrator=True)
     @app_commands.describe(
         waehrung="Name der Serverwährung",
@@ -373,9 +373,9 @@ class EconomyCog(commands.Cog):
         strafe_prozent: app_commands.Range[int, 0, 100] = 20,
     ):
         if not interaction.guild:
-            return await interaction.response.send_message("Nur auf einem Server nutzbar.", ephemeral=True)
+            return await interaction.response.send_message("This command can only be used in a server.", ephemeral=True)
         if work_min > work_max or crime_min > crime_max:
-            return await interaction.response.send_message("Die jeweiligen Mindestwerte dürfen nicht größer als die Höchstwerte sein.", ephemeral=True)
+            return await interaction.response.send_message("Each minimum value must be less than or equal to its maximum value.", ephemeral=True)
         values = {
             "currency_name": str(waehrung),
             "currency_emoji": str(emoji),
@@ -452,7 +452,7 @@ class EconomyCog(commands.Cog):
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.MissingPermissions):
-            message = "❌ Dafür brauchst du Administrator-Rechte."
+            message = "❌ You need administrator permissions for this action."
         else:
             message = "❌ Beim Wirtschaftssystem ist ein Fehler aufgetreten."
         if interaction.response.is_done():
