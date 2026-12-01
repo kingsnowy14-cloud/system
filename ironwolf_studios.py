@@ -161,6 +161,80 @@ def _generate_site(prompt, description, guild_name):
     return data
 
 
+
+
+def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
+    rules = (
+        "Du bist ein deutscher KI-Webdesigner. Führe ein echtes Gespräch und frage nach fehlenden "
+        "Informationen, bis die Website gut erstellt oder geändert werden kann. Pro Antwort maximal "
+        "zwei gezielte Fragen. Sammle Website-Name, Serverbeschreibung, Zielgruppe, gewünschte Seiten "
+        "und deren Inhalte, Stil, Farben und Logo. Maximal 5 Seiten. Wenn ein Logo hochgeladen ist, "
+        "verwende es als Logo und leite passende Farben daraus ab, außer der Nutzer nennt eigene Farben. "
+        "Erfinde keine Fakten, Teamnamen oder URLs. Bei vorhandener Website bedeuten Änderungswünsche "
+        "immer UPDATE; nur ausdrücklich 'erstelle mir eine neue Website' oder gleichwertig bedeutet NEW. "
+        "Bei UPDATE ändere nur gewünschte Felder und erhalte alle anderen. "
+        "Antworte nur JSON: {intent:'new|update',ready:boolean,reply:string,site:{title,slug,description,about,accent,logo_color,pages:[{title,content}],links:[{label,url}]}}. "
+        "Bei fehlenden Infos ready=false, site={} und frage weiter. Bei genug Infos ready=true. Deutsch."
+    )
+    contents = []
+    for item in (history or [])[-14:]:
+        if isinstance(item, dict) and item.get("role") in {"user","model"}:
+            contents.append({"role":item["role"],"parts":[{"text":str(item.get("text",""))[:3500]}]})
+    contents.append({"role":"user","parts":[{"text":
+        "Discord-Server: " + guild_name +
+        "\\nBestehende Website: " + json.dumps(existing or {}, ensure_ascii=False)[:10000] +
+        ("\\nLogo hochgeladen: " + logo if logo else "") +
+        "\\nNeue Nachricht: " + message[:3500]}]})
+    model = os.getenv("GEMINI_MODEL","gemini-2.0-flash")
+    response = requests.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key,
+        headers={"Content-Type":"application/json"},
+        json={"systemInstruction":{"parts":[{"text":rules}]},"contents":contents,
+              "generationConfig":{"responseMimeType":"application/json","temperature":0.4}},
+        timeout=60)
+    response.raise_for_status()
+    data = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+    if not isinstance(data,dict):
+        raise ValueError("Ungültige KI-Antwort.")
+    data["intent"] = data.get("intent") if data.get("intent") in {"new","update"} else ("update" if existing else "new")
+    data["ready"] = bool(data.get("ready"))
+    data["reply"] = str(data.get("reply") or "Was soll auf deiner Website stehen?")[:1800]
+    site = data.get("site") if isinstance(data.get("site"),dict) else {}
+    site["pages"] = [{"title":str(p.get("title") or "Seite")[:70],"content":str(p.get("content") or "")[:10000]}
+                     for p in (site.get("pages") or [])[:5] if isinstance(p,dict)]
+    site["links"] = [{"label":str(x.get("label") or "")[:60],"url":_safe_url(x.get("url"))}
+                     for x in (site.get("links") or [])[:20] if isinstance(x,dict) and _safe_url(x.get("url"))]
+    data["site"] = site
+    return data
+
+
+def _studio_chat_html(guild, history, site):
+    private = request.host_url.rstrip("/") + "/guild/" + str(guild.id) + "/website/preview"
+    public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
+    rows = []
+    for item in (history or [])[-14:]:
+        who = "Du" if item.get("role") == "user" else "IronWolf KI"
+        rows.append('<article><b>' + who + '</b><p>' + html.escape(str(item.get("text",""))) + '</p></article>')
+    chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
+    links = ('<section class="card"><h2>Deine Website</h2><p>🔒 Privater Link: <a href="' + html.escape(private,quote=True) + '">' + html.escape(private) + '</a></p>' +
+             ('<p>🌍 Öffentlich: <a href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
+             '<p><a href="/guild/' + str(guild.id) + '/website/edit">Manuell bearbeiten →</a></p></section>') if site else ""
+    return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:520px;overflow:auto}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
+<header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
+<h1>Erstelle oder ändere deine Website mit der KI</h1><p class="muted">Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.</p>
+""" + links + """<section class="card"><div class="chat">""" + chat + """</div>
+<form method="post" enctype="multipart/form-data">""" + csrf_field() + """
+<label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Beschreibe deine Website oder sage, was geändert werden soll..."></textarea>
+<label>Logo hochladen (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
+<p class="muted">Die KI verwendet dein Logo und passt Farben daran an, wenn du keine eigenen Farben angibst.</p>
+<button type="submit">Mit der KI sprechen ↗</button></form></section></main></body></html>"""
+
+
+
 def _page(site, page_num=1):
     """Render a standalone, responsive public website (not the IronWolf dashboard)."""
     title = html.escape(site.get("title") or "Community")
@@ -255,6 +329,91 @@ figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:tr
 
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
     @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
+    def ironwolf_studios_ai_designer(guild_id):
+        guild, denied = authorized_guild(guild_id)
+        if denied:
+            return denied
+        key = str(guild.id)
+        with _LOCK:
+            store = dict(_read().get(key) or {})
+        history = list(store.get("_conversation") or [])
+        site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published")
+        if not isinstance(site,dict) and store.get("title"):
+            site = {k:v for k,v in store.items() if not k.startswith("_")}
+        if request.method == "POST":
+            if not csrf_ok():
+                abort(400,"CSRF-Prüfung fehlgeschlagen.")
+            message = request.form.get("message","").strip()[:3500]
+            if not message:
+                abort(400,"Bitte schreibe eine Nachricht.")
+            logo_path = ""
+            upload = request.files.get("logo")
+            if upload and upload.filename:
+                try:
+                    logo_path = _upload_images([upload],[])[0]
+                except (ValueError,IndexError) as exc:
+                    abort(400,str(exc))
+            try:
+                result = _studio_ai_turn(history,message,guild.name,site,logo_path)
+            except requests.RequestException:
+                abort(502,"Die KI ist gerade nicht erreichbar.")
+            except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
+                abort(400,str(exc) or "KI-Antwort konnte nicht verarbeitet werden.")
+            history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
+            explicit_new = bool(re.search(r"\b(neue website|website neu erstellen|erstelle mir eine website|erstelle eine website)\b",message.lower()))
+            if result["ready"] and site and result["intent"] == "new" and not explicit_new:
+                history[-1]["text"] = "Soll ich wirklich eine neue Website erstellen oder deine bestehende ändern?"
+            elif result["ready"] and site and result["intent"] == "update":
+                patch = result["site"]
+                updated = dict(site)
+                for field in ("title","slug","description","about","accent","logo_color","pages","links"):
+                    if field in patch and patch[field] not in (None,"",[]):
+                        updated[field] = patch[field]
+                updated["pages"] = (updated.get("pages") or [])[:5]
+                if logo_path:
+                    updated["logo_image"] = logo_path
+                store["_draft"] = updated
+                store.setdefault("published",site if not store.get("published") else store.get("published"))
+                store["_conversation"] = history[-16:]
+                with _LOCK:
+                    all_sites = _read()
+                    all_sites[key] = store
+                    _write(all_sites)
+                return redirect(url_for("ironwolf_studios_preview",guild_id=key))
+            elif result["ready"] and not site:
+                patch = result["site"]
+                accent = patch.get("accent") or "#58c7ff"
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}",str(accent)):
+                    accent = "#58c7ff"
+                updated = {
+                    "guild_id":key,"guild_name":guild.name,
+                    "title":str(patch.get("title") or guild.name)[:90],
+                    "slug":_slug(patch.get("slug") or patch.get("title") or guild.name),
+                    "description":str(patch.get("description") or "")[:3000],
+                    "about":str(patch.get("about") or "")[:6000],
+                    "accent":accent,"logo_color":patch.get("logo_color") or "",
+                    "logo_image":logo_path,"hero_image":"","images":[],"discord_invite":"",
+                    "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
+                }
+                store={"_draft":updated,"published":None,"_conversation":history[-16:]}
+                with _LOCK:
+                    all_sites=_read()
+                    all_sites[key]=store
+                    _write(all_sites)
+                return redirect(url_for("ironwolf_studios_editor",guild_id=key))
+            store["_conversation"] = history[-16:]
+            with _LOCK:
+                all_sites = _read()
+                all_sites[key] = store
+                _write(all_sites)
+        site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published") or site or {}
+        page = _studio_chat_html(guild,history,site)
+        page = page.replace("</head>","<style>form{display:block}</style></head>")
+        # csrf_field is injected into the chat form by the page builder.
+        return Response(page,mimetype="text/html")
+
+    @app.route("/guild/<guild_id>/website/edit", methods=["GET", "POST"])
     def ironwolf_studios_editor(guild_id):
         guild, response = authorized_guild(guild_id)
         if response:
