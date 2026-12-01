@@ -247,6 +247,24 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         if request.method == "POST":
             if not csrf_ok():
                 abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
+            if request.form.get("action") == "replace_website":
+                # Explicitly replace the one existing website for this server.
+                with _LOCK:
+                    store = _read()
+                    old_site = store.pop(key, None)
+                    _write(store)
+                if isinstance(old_site, dict):
+                    old_media = list(old_site.get("images", []))
+                    if old_site.get("hero_image"):
+                        old_media.append(old_site["hero_image"])
+                    for media_url in old_media:
+                        filename = str(media_url).rsplit("/", 1)[-1]
+                        if re.fullmatch(r"[a-f0-9]{32}\\.(?:jpg|png|gif|webp)", filename):
+                            try:
+                                (_MEDIA / filename).unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                return redirect(url_for("ironwolf_studios_editor", guild_id=key, replaced="1"))
             title = request.form.get("title", "").strip()[:90] or guild.name
             description = request.form.get("description", "").strip()[:3000]
             about = request.form.get("about", "").strip()[:6000] or site.get("about", "")
@@ -302,11 +320,18 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             return redirect(url_for("ironwolf_studios_editor", guild_id=key, saved="1"))
         link_text = "\n".join(f'{item.get("label","")} | {item.get("url","")}' for item in site.get("links", []) if isinstance(item, dict))
         saved = '<div class="notice">Website gespeichert. <a target="_blank" rel="noopener" href="/sites/' + html.escape(site.get("slug", ""), quote=True) + '">Öffentliche Website öffnen ↗</a></div>' if request.args.get("saved") and site else ""
+        replaced_notice = '<div class="notice">Die bisherige Website wurde gelöscht. Du kannst jetzt eine neue erstellen.</div>' if request.args.get("replaced") else ""
+        replace_control = (
+            '<form method="post" onsubmit="return confirm(\\'Achtung: Deine bisherige Website wird vollständig gelöscht. Auch ihre hochgeladenen Bilder werden entfernt. Möchtest du wirklich eine neue Website erstellen?\\');">'
+            + csrf_field() + '<input type="hidden" name="action" value="replace_website">'
+            + '<button type="submit" class="danger">🗑️ Neue Website erstellen (alte ersetzen)</button></form>'
+            if site else ""
+        )
         preview = ('<p class="muted">Dein öffentlicher Link: <code>' + html.escape(request.host_url.rstrip("/") + "/sites/" + site.get("slug", "")) + '</code></p>') if site else ""
         body = (
             '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
             '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Änderungen werden direkt veröffentlicht.</p>'
-            + saved + preview + '<section class="card"><form method="post" enctype="multipart/form-data">' + csrf_field()
+            + saved + replaced_notice + preview + replace_control + '<section class="card"><form method="post" enctype="multipart/form-data">' + csrf_field()
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
