@@ -1505,7 +1505,6 @@ DEFAULT_GUILD_CONFIG = {
     "protection_anti_nuke_whitelist_role_ids": [], "protection_anti_nuke_whitelist_channel_ids": [],
     "protection_automod_whitelist_role_ids": [], "protection_automod_whitelist_channel_ids": [],
     "protection_honeypot_whitelist_role_ids": [], "protection_honeypot_whitelist_channel_ids": [],
-    "protection_wolfshield_whitelist_role_ids": [], "protection_wolfshield_whitelist_channel_ids": [],
     "anti_raid_exempt_role_ids": [],
     "link_blocked_domains": [],
     "honeypot_channel": None,
@@ -6797,14 +6796,7 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
         generic_slug = {"links": "anti_link", "invites": "anti_invite", "webhooks": "anti_link", "scams": "anti_scam"}[module]
         allowed_roles.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_role_ids", []) or []) if str(value).isdigit())
         allowed_channels.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_channel_ids", []) or []) if str(value).isdigit())
-        allowed_roles.update(int(value) for value in (cfg.get("protection_wolfshield_whitelist_role_ids", []) or []) if str(value).isdigit())
-        allowed_channels.update(int(value) for value in (cfg.get("protection_wolfshield_whitelist_channel_ids", []) or []) if str(value).isdigit())
         return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
-
-    # A role or channel on the general link allow-list bypasses every link
-    # protection submodule. Module-specific allow-lists bypass only that module.
-    if module_allowed("links"):
-        return []
 
     invite_allowed = module_allowed(
         "invites", cfg.get("allowed_invite_role_ids", []), cfg.get("allowed_invite_channel_ids", [])
@@ -6829,8 +6821,6 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
 async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
     """Delete disallowed links, issue one persistent warning per flagged message, and ban at three."""
     if not cfg.get("link_protection_enabled", False) or not message.guild:
-        return False
-    if is_protection_whitelisted(message, cfg):
         return False
     findings = _link_protection_findings(message, cfg)
     if not findings:
@@ -7061,16 +7051,16 @@ def is_protection_whitelisted(subject, cfg: dict, module: str = None, channel_id
 
     if module:
         aliases = {
-            "links": ("anti_link", "wolfshield"),
-            "invites": ("anti_invite", "wolfshield"),
-            "webhooks": ("anti_link", "wolfshield"),
-            "scams": ("anti_scam", "wolfshield"),
+            "links": ("anti_link",),
+            "invites": ("anti_invite",),
+            "webhooks": ("anti_link",),
+            "scams": ("anti_scam",),
             "anti_spam": ("anti_spam", "automod"),
             "anti_flood": ("anti_flood", "automod"),
         }
         return any(matches(slug) for slug in aliases.get(module, (module,)))
 
-    # Legacy WolfShield allow-lists remain effective as a global message exemption.
+    # Old WolfShield allow-lists are intentionally no longer treated as global exemptions.
     if isinstance(subject, discord.Message):
         legacy_roles = set()
         legacy_channels = set()
@@ -8448,7 +8438,7 @@ async def on_message(message: discord.Message):
             wolfanalytics_record(message.guild.id, "message")
         guild = message.guild
         cfg = guild_config(guild.id)
-        protection_whitelisted = is_protection_whitelisted(message, cfg)
+        protection_whitelisted = False
         if not security_exempt_channel and await inspect_link_protection(message, cfg):
             return
 
