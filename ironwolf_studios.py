@@ -364,6 +364,10 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     logo_path = _upload_images([upload],[])[0]
                 except (ValueError,IndexError) as exc:
                     abort(400,str(exc))
+            if not logo_path:
+                logo_path = store.get("_chat_logo", "")
+            elif logo_path:
+                store["_chat_logo"] = logo_path
             try:
                 result = _studio_ai_turn(history,message,guild.name,site,logo_path)
             except requests.RequestException:
@@ -395,7 +399,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "guild_id":key,"guild_name":guild.name,"title":str(patch.get("title") or guild.name)[:90],
                     "slug":_slug(patch.get("slug") or patch.get("title") or guild.name),
                     "description":str(patch.get("description") or "")[:3000],"about":str(patch.get("about") or "")[:6000],
-                    "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or "",
+                    "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
                     "hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
@@ -419,6 +423,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 if logo_path:
                     updated["logo_image"] = logo_path
                 store["_draft"] = updated
+                store.pop("_chat_logo", None)
                 store.setdefault("published",site if not store.get("published") else store.get("published"))
                 store["_conversation"] = history[-16:]
                 with _LOCK:
@@ -438,7 +443,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "description":str(patch.get("description") or "")[:3000],
                     "about":str(patch.get("about") or "")[:6000],
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
-                    "logo_image":logo_path,"hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
+                    "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
