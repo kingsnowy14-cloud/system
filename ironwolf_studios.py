@@ -364,8 +364,29 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400,str(exc) or "KI-Antwort konnte nicht verarbeitet werden.")
             history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
             explicit_new = bool(re.search(r"\b(neue website|website neu erstellen|erstelle mir eine website|erstelle eine website)\b",message.lower()))
-            if result["ready"] and site and result["intent"] == "new" and not explicit_new:
-                history[-1]["text"] = "Soll ich wirklich eine neue Website erstellen oder deine bestehende ändern?"
+            if store.get("_pending_new") and re.search(r"\\b(ja|bestätige|ersetzen|mach das)\\b", message.lower()):
+                patch = store.pop("_pending_new")
+                accent = patch.get("accent") or "#58c7ff"
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}",str(accent)):
+                    accent = "#58c7ff"
+                updated = {
+                    "guild_id":key,"guild_name":guild.name,"title":str(patch.get("title") or guild.name)[:90],
+                    "slug":_slug(patch.get("slug") or patch.get("title") or guild.name),
+                    "description":str(patch.get("description") or "")[:3000],"about":str(patch.get("about") or "")[:6000],
+                    "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or "",
+                    "hero_image":"","images":[],"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
+                    "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
+                }
+                store={"_draft":updated,"published":None,"_conversation":history[-16:]}
+                with _LOCK:
+                    all_sites=_read()
+                    all_sites[key]=store
+                    _write(all_sites)
+                return redirect(url_for("ironwolf_studios_editor",guild_id=key))
+            if result["ready"] and site and result["intent"] == "new":
+                store["_pending_new"] = result["site"]
+                history[-1]["text"] = "Ich habe die neue Website vorbereitet. Soll ich deine bisherige Website wirklich ersetzen? Antworte mit 'Ja, ersetzen' oder 'Nein, bestehende behalten'."
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
