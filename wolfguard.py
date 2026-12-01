@@ -260,7 +260,7 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
     bot.add_listener(on_guild_role_update, "on_guild_role_update")
     bot.add_listener(seed_webhooks, "on_ready")
 
-    @bot.tree.command(name="wolfguard-setup", description="Konfiguriert IronWolf Backup und Sicherheitsüberwachung")
+    @bot.tree.command(name="wolfguard-setup", description="Configures IronWolf backups and security monitoring")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(administrator=True)
     async def wolfguard_setup(interaction: discord.Interaction, log_kanal: discord.TextChannel,
@@ -283,13 +283,13 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
             ephemeral=True,
         )
 
-    @bot.tree.command(name="server-backup-version", description="Erstellt einen versionierten Server-Snapshot")
+    @bot.tree.command(name="server-backup-version", description="Creates a versioned server snapshot")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(administrator=True)
     async def server_backup_version(interaction: discord.Interaction):
         cfg = guild_config(interaction.guild_id)
         if not enabled(cfg, "backup_versions"):
-            await interaction.response.send_message("Bitte zuerst /wolfguard-setup aktivieren.", ephemeral=True)
+            await interaction.response.send_message("Please enable /wolfguard-setup first.", ephemeral=True)
             return
         version = create_version(interaction.guild_id, cfg, data)
         await interaction.response.send_message(
@@ -298,7 +298,7 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
             ephemeral=True,
         )
 
-    @bot.tree.command(name="server-backup-versionen", description="Listet die gespeicherten Backup-Versionen")
+    @bot.tree.command(name="server-backup-versionen", description="Lists the saved backup versions")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(administrator=True)
     async def server_backup_versionen(interaction: discord.Interaction):
@@ -316,10 +316,10 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
             self.version_id = version_id
             self.requester_id = requester_id
 
-        @discord.ui.button(label="Wiederherstellung bestätigen", style=discord.ButtonStyle.danger)
+        @discord.ui.button(label="Confirm restore", style=discord.ButtonStyle.danger)
         async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
             if interaction.guild_id != self.guild_id or interaction.user.id != self.requester_id:
-                await interaction.response.send_message("Nur der anfragende Administrator darf bestätigen.", ephemeral=True)
+                await interaction.response.send_message("Only the requesting administrator can confirm this action.", ephemeral=True)
                 return
             if not interaction.user.guild_permissions.administrator:
                 await interaction.response.send_message("Administratorrechte erforderlich.", ephemeral=True)
@@ -327,7 +327,7 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
             versions = guild_store(read_store(), self.guild_id).get("versions", [])
             version = next((v for v in versions if v.get("id") == self.version_id), None)
             if version is None:
-                await interaction.response.send_message("Backup nicht gefunden.", ephemeral=True)
+                await interaction.response.send_message("Backup not found.", ephemeral=True)
                 return
             config[str(self.guild_id)] = copy.deepcopy(version["config"])
             for key, value in version.get("data", {}).items():
@@ -341,14 +341,14 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
                 view=self,
             )
 
-    @bot.tree.command(name="server-backup-restore", description="Stellt eine Backup-Version nach Bestätigung wieder her")
+    @bot.tree.command(name="server-backup-restore", description="Restores a backup version after confirmation")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(administrator=True)
     async def server_backup_restore(interaction: discord.Interaction, version_id: str):
         version_id = version_id.strip().upper()
         versions = guild_store(read_store(), interaction.guild_id).get("versions", [])
         if not any(v.get("id") == version_id for v in versions):
-            await interaction.response.send_message("Backup-Version nicht gefunden.", ephemeral=True)
+            await interaction.response.send_message("Backup version not found.", ephemeral=True)
             return
         await interaction.response.send_message(
             "Achtung: Die gespeicherte IronWolf-Serverkonfiguration überschreibt die aktuelle. "
@@ -363,7 +363,7 @@ def setup_wolfguard(bot, guild_config, config, data, save_json, config_file, dat
     async def wolfguard_signale(interaction: discord.Interaction):
         signals = guild_store(read_store(), interaction.guild_id).get("signals", [])[-10:]
         if not signals:
-            await interaction.response.send_message("Keine Sicherheitsmeldungen gespeichert.", ephemeral=True)
+            await interaction.response.send_message("No security alerts are saved.", ephemeral=True)
             return
         lines = [
             x["severity"].upper() + " · " + x["id"] + " · " + x["title"] + "\n" + x["detail"][:160]
