@@ -2368,8 +2368,8 @@ def _translate_german_html(value):
 
 
 def _dashboard_language():
-    """Use the visitor-selected website language; bot language is configured separately."""
-    return "de" if request.cookies.get("iw_site_language") == "de" else "en"
+    """The web dashboard is English-only; bot message language is configured separately."""
+    return "en"
 
 
 def _render(title, body, status=200):
@@ -6913,15 +6913,17 @@ def guild_page(guild_id):
                 protection_module = ""
             if protection_module == "security_log":
                 logs_enabled = " checked" if cfg.get("protection_logs_enabled", False) else ""
-                settings_html += '<h3>📋 Security Log</h3><p class="muted">Configure where security events are recorded. Use one global channel for every system, separate channels per system, or both. If the same channel is selected twice, the event is sent only once. The optional alert role is pinged once per incident.</p>'
+                settings_html += '<h3>📋 Security Log</h3><p class="muted">Choose where security events should be sent. The shared channel receives events from every enabled protection system. You can optionally override the destination for individual systems below.</p>'
                 settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_enabled + '><label for="protection_logs_enabled">Enable Security Logs</label></div>'
-                settings_html += '<label for="protection_log_channel_id">Global log channel (all security systems)</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select>'
-                settings_html += '<label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select><h4>Individual system log channels</h4>'
-                log_labels = [("automod","Spam & Flood Protection"),("anti_scam","Anti-Scam"),("anti_invite","Anti-Invite"),("anti_link","Anti-Link / Webhook"),("ping","Ping Protection"),("anti_alt","Anti-Alt / New Accounts"),("anti_raid","Anti-Raid"),("anti_nuke","Anti-Nuke"),("verification","Verification"),("lockdown","Lockdown"),("backup","Backups")]
+                settings_html += '<section class="protection-group"><h4>📥 One channel for all security logs</h4><p class="muted">Select one channel to collect every security event in the same place. Leave individual destinations empty to keep all events here.</p>'
+                settings_html += '<label for="protection_log_channel_id">Shared security log channel</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select></section>'
+                settings_html += '<section class="protection-group"><h4>🎯 Individual channel overrides</h4><p class="muted">Optional: choose a different channel for a specific protection system. Leave it unselected to use the shared channel above.</p><div class="protection-grid">'
+                settings_html += '<article class="protection-card"><label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select></article>'
+                log_labels = [("automod","Spam & Flood Protection"),("anti_scam","Anti-Scam"),("anti_invite","Anti-Invite"),("anti_link","Anti-Link / Webhook"),("ping","Ping Protection"),("anti_alt","Anti-Alt / New Accounts"),("anti_raid","Anti-Raid"),("anti_nuke","Anti-Nuke")]
                 for log_system, log_label in log_labels:
                     current_log = cfg.get("protection_log_channels", {}).get(log_system)
-                    settings_html += f'<label for="protection_log_{log_system}">{log_label}</label><select id="protection_log_{log_system}" name="protection_log_{log_system}">{options(channels, current_log)}</select>'
-                settings_html += '</section>'
+                    settings_html += f'<article class="protection-card"><label for="protection_log_{log_system}">{log_label}</label><select id="protection_log_{log_system}" name="protection_log_{log_system}">{options(channels, current_log)}</select></article>'
+                settings_html += '</div></section>'
             if protection_module:
                 settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
                 settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. AutoMod, Anti-Spam und Anti-Flood sind hier zu einem gemeinsamen Modul zusammengefasst.</p>'
