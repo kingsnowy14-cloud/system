@@ -1494,6 +1494,18 @@ DEFAULT_GUILD_CONFIG = {
     "protection_webhooks_allowed_channel_ids": [],
     "protection_scams_allowed_role_ids": [],
     "protection_scams_allowed_channel_ids": [],
+    "protection_anti_spam_whitelist_role_ids": [], "protection_anti_spam_whitelist_channel_ids": [],
+    "protection_anti_flood_whitelist_role_ids": [], "protection_anti_flood_whitelist_channel_ids": [],
+    "protection_anti_scam_whitelist_role_ids": [], "protection_anti_scam_whitelist_channel_ids": [],
+    "protection_anti_invite_whitelist_role_ids": [], "protection_anti_invite_whitelist_channel_ids": [],
+    "protection_anti_link_whitelist_role_ids": [], "protection_anti_link_whitelist_channel_ids": [],
+    "protection_ping_whitelist_role_ids": [], "protection_ping_whitelist_channel_ids": [],
+    "protection_anti_alt_whitelist_role_ids": [], "protection_anti_alt_whitelist_channel_ids": [],
+    "protection_anti_raid_whitelist_role_ids": [], "protection_anti_raid_whitelist_channel_ids": [],
+    "protection_anti_nuke_whitelist_role_ids": [], "protection_anti_nuke_whitelist_channel_ids": [],
+    "protection_automod_whitelist_role_ids": [], "protection_automod_whitelist_channel_ids": [],
+    "protection_honeypot_whitelist_role_ids": [], "protection_honeypot_whitelist_channel_ids": [],
+    "protection_wolfshield_whitelist_role_ids": [], "protection_wolfshield_whitelist_channel_ids": [],
     "anti_raid_exempt_role_ids": [],
     "link_blocked_domains": [],
     "honeypot_channel": None,
@@ -6668,7 +6680,7 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     """Apply high-confidence anti-spam checks; return True when a message was handled."""
     if not message.guild or not isinstance(message.author, discord.Member):
         return False
-    if is_protection_whitelisted(message, cfg):
+    if is_protection_whitelisted(message, cfg, "anti_spam"):
         return False
     member = message.author
     if (
@@ -6782,6 +6794,9 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
             channels = legacy_channels
         allowed_roles = {int(value) for value in (roles or []) if str(value).isdigit()}
         allowed_channels = {int(value) for value in (channels or []) if str(value).isdigit()}
+        generic_slug = {"links": "anti_link", "invites": "anti_invite", "webhooks": "anti_link", "scams": "anti_scam"}[module]
+        allowed_roles.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_role_ids", []) or []) if str(value).isdigit())
+        allowed_channels.update(int(value) for value in (cfg.get(f"protection_{generic_slug}_whitelist_channel_ids", []) or []) if str(value).isdigit())
         return bool(role_ids & allowed_roles) or message.channel.id in allowed_channels
 
     # A role or channel on the general link allow-list bypasses every link
@@ -7016,35 +7031,57 @@ def is_security_trusted(member: discord.Member, cfg: dict):
     return False
 
 
-def is_protection_whitelisted(message: discord.Message, cfg: dict) -> bool:
-    """Any configured WolfShield role/channel whitelist exempts the sender from all message protections."""
-    if not message.guild:
+def is_protection_whitelisted(subject, cfg: dict, module: str = None) -> bool:
+    """Check independent per-protection role/channel allow-lists."""
+    if isinstance(subject, discord.Message):
+        member = subject.author if isinstance(subject.author, discord.Member) else None
+        channel_id = getattr(subject.channel, "id", None)
+        if not subject.guild:
+            return False
+    elif isinstance(subject, discord.Member):
+        member = subject
+        channel_id = None
+    else:
         return False
-    if isinstance(message.author, discord.Member):
-        selected_role_ids = set()
-        for module in ("links", "invites", "webhooks", "scams"):
-            values = cfg.get(f"protection_{module}_allowed_role_ids", []) or []
-            selected_role_ids.update(
-                int(value) for value in values if str(value).isdigit()
-            )
-        # Keep legacy invite allow-list entries effective as global exemptions too.
-        selected_role_ids.update(
-            int(value) for value in (cfg.get("allowed_invite_role_ids", []) or [])
+
+    def matches(slug):
+        role_ids = {
+            int(value) for value in (cfg.get(f"protection_{slug}_whitelist_role_ids", []) or [])
             if str(value).isdigit()
-        )
-        if any(role.id in selected_role_ids for role in message.author.roles):
+        }
+        channel_ids = {
+            int(value) for value in (cfg.get(f"protection_{slug}_whitelist_channel_ids", []) or [])
+            if str(value).isdigit()
+        }
+        if member and any(role.id in role_ids for role in member.roles):
             return True
-    selected_channel_ids = set()
-    for module in ("links", "invites", "webhooks", "scams"):
-        values = cfg.get(f"protection_{module}_allowed_channel_ids", []) or []
-        selected_channel_ids.update(
-            int(value) for value in values if str(value).isdigit()
-        )
-    legacy_channels = cfg.get("allowed_invite_channel_ids", []) or []
-    selected_channel_ids.update(
-        int(value) for value in legacy_channels if str(value).isdigit()
-    )
-    return message.channel.id in selected_channel_ids
+        return channel_id is not None and channel_id in channel_ids
+
+    if module:
+        aliases = {
+            "links": ("anti_link", "wolfshield"),
+            "invites": ("anti_invite", "wolfshield"),
+            "webhooks": ("anti_link", "wolfshield"),
+            "scams": ("anti_scam", "wolfshield"),
+            "anti_spam": ("anti_spam", "automod"),
+            "anti_flood": ("anti_flood", "automod"),
+        }
+        return any(matches(slug) for slug in aliases.get(module, (module,)))
+
+    # Legacy WolfShield allow-lists remain effective as a global message exemption.
+    if isinstance(subject, discord.Message):
+        legacy_roles = set()
+        legacy_channels = set()
+        for old_module in ("links", "invites", "webhooks", "scams"):
+            legacy_roles.update(int(v) for v in (cfg.get(f"protection_{old_module}_allowed_role_ids", []) or []) if str(v).isdigit())
+            legacy_channels.update(int(v) for v in (cfg.get(f"protection_{old_module}_allowed_channel_ids", []) or []) if str(v).isdigit())
+        legacy_roles.update(int(v) for v in (cfg.get("allowed_invite_role_ids", []) or []) if str(v).isdigit())
+        legacy_channels.update(int(v) for v in (cfg.get("allowed_invite_channel_ids", []) or []) if str(v).isdigit())
+        if member and any(role.id in legacy_roles for role in member.roles):
+            return True
+        if channel_id in legacy_channels:
+            return True
+    return False
 
 
 async def get_audit_actor(guild: discord.Guild, action: discord.AuditLogAction, target_id=None):
@@ -7077,7 +7114,7 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
     if actor is None or actor.bot:
         return
     member = guild.get_member(actor.id)
-    if member is None or is_security_trusted(member, cfg):
+    if member is None or is_security_trusted(member, cfg) or is_protection_whitelisted(member, cfg, "anti_nuke"):
         return
 
     now = time.monotonic()
@@ -8551,7 +8588,7 @@ async def on_message(message: discord.Message):
                     print(f"[CHANNEL AI] Unexpected error in selected AI channel {message.channel.id}: {type(ai_error).__name__}: {ai_error}", flush=True)
 
         # Ping protection applies to configured protected roles or members.
-        if not security_exempt_channel and not protection_whitelisted and cfg.get("ping_protection_enabled", False) and not message.author.guild_permissions.manage_messages:
+        if not security_exempt_channel and not protection_whitelisted and not is_protection_whitelisted(message, cfg, "ping") and cfg.get("ping_protection_enabled", False) and not message.author.guild_permissions.manage_messages:
             protected_role_ids = {int(value) for value in cfg.get("ping_protected_role_ids", []) if str(value).isdigit()}
             protected_member_ids = {int(value) for value in cfg.get("ping_protected_member_ids", []) if str(value).isdigit()}
             hit_roles = {role.id for role in message.role_mentions} & protected_role_ids
@@ -8587,10 +8624,10 @@ async def on_message(message: discord.Message):
                         pass
                     return
 
-        if not security_exempt_channel and not protection_whitelisted and cfg.get("automod_enabled", False) and await inspect_message_security(message, cfg):
+        if not security_exempt_channel and not protection_whitelisted and not is_protection_whitelisted(message, cfg, "automod") and cfg.get("automod_enabled", False) and await inspect_message_security(message, cfg):
             return
 
-        if not security_exempt_channel and not protection_whitelisted and cfg.get("automod_enabled", False):
+        if not security_exempt_channel and not protection_whitelisted and not is_protection_whitelisted(message, cfg, "automod") and not is_protection_whitelisted(message, cfg, "anti_flood") and cfg.get("automod_enabled", False):
             now_mono = time.monotonic()
             key = (guild.id, message.author.id)
             recent = _automod_messages[key]
@@ -8629,7 +8666,7 @@ async def on_message(message: discord.Message):
         # Honeypot: configurable action and durable per-guild statistics.
         cfg = guild_config(guild.id)
         honeypot_id = cfg.get("honeypot_channel")
-        if not security_exempt_channel and cfg.get("honeypot_enabled", False) and honeypot_id and message.channel.id == int(honeypot_id):
+        if not security_exempt_channel and not is_protection_whitelisted(message, cfg, "honeypot") and cfg.get("honeypot_enabled", False) and honeypot_id and message.channel.id == int(honeypot_id):
             member = message.author if isinstance(message.author, discord.Member) else None
             if member is not None and member.id != guild.owner_id and not member.guild_permissions.administrator:
                 action = str(cfg.get("honeypot_action", "kick")).lower()
@@ -9677,7 +9714,7 @@ async def on_member_join(member: discord.Member):
     cfg = guild_config(member.guild.id)
     if not member.bot:
         account_age_seconds = max(0, (datetime.now(timezone.utc) - member.created_at).total_seconds())
-        if account_age_seconds < _NEW_ACCOUNT_ALERT_AGE_SECONDS:
+        if account_age_seconds < _NEW_ACCOUNT_ALERT_AGE_SECONDS and not is_protection_whitelisted(member, cfg, "anti_alt"):
             alt_action = str(cfg.get("anti_alt_action", "warn")).lower()
             alt_minutes = max(1, min(1440, int(cfg.get("anti_alt_timeout_minutes", 5) or 5)))
             alt_success, action_note = await _apply_protection_action(
@@ -9715,7 +9752,7 @@ async def on_member_join(member: discord.Member):
             print(f"[AUTOROLE] Assigned {len(auto_roles)} role(s) to {member} ({member.id}) in guild {member.guild.id}.", flush=True)
         except (discord.Forbidden, discord.HTTPException) as exc:
             print(f"[AUTOROLE] Could not assign join roles in guild {member.guild.id} to {member.id}: {type(exc).__name__}: {exc}", flush=True)
-    if cfg.get("anti_raid_enabled", False) and not member.bot:
+    if cfg.get("anti_raid_enabled", False) and not member.bot and not is_protection_whitelisted(member, cfg, "anti_raid"):
         now_mono = time.monotonic()
         joins = _raid_join_times[member.guild.id]
         joins.append(now_mono)
