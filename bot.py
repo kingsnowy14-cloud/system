@@ -6812,7 +6812,13 @@ def _link_protection_findings(message: discord.Message, cfg: dict) -> list[str]:
 
 async def inspect_link_protection(message: discord.Message, cfg: dict) -> bool:
     """Delete disallowed links, issue one persistent warning per flagged message, and ban at three."""
-    if not cfg.get("link_protection_enabled", False) or not message.guild:
+    link_protection_flags = (
+        "link_protection_enabled",
+        "invite_link_protection_enabled",
+        "webhook_link_protection_enabled",
+        "scam_link_protection_enabled",
+    )
+    if not message.guild or not any(cfg.get(key, False) for key in link_protection_flags):
         return False
     findings = _link_protection_findings(message, cfg)
     if not findings:
