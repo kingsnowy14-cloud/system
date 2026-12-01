@@ -1613,27 +1613,27 @@ a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,s
 <script>
 (function () {
   // Keep the user's position when a dashboard form saves and redirects/reloads.
-  try {
+  try {{
     history.scrollRestoration = 'manual';
     const key = 'ironwolf-dashboard-scroll:' + location.pathname;
     const saved = sessionStorage.getItem(key);
-    if (saved !== null) {
+    if (saved !== null) {{
       sessionStorage.removeItem(key);
       const position = Number(saved);
-      if (Number.isFinite(position) && position >= 0) {
-        requestAnimationFrame(function () {
-          requestAnimationFrame(function () { window.scrollTo(0, position); });
-        });
-      }
-    }
-    function rememberPosition() {
+      if (Number.isFinite(position) && position >= 0) {{
+        requestAnimationFrame(function () {{
+          requestAnimationFrame(function () {{ window.scrollTo(0, position); }});
+        }});
+      }}
+    }}
+    function rememberPosition() {{
       sessionStorage.setItem(key, String(window.scrollY || window.pageYOffset || 0));
-    }
+    }}
     document.addEventListener('submit', rememberPosition, true);
     window.addEventListener('pagehide', rememberPosition);
-  } catch (error) {
+  }} catch (error) {{
     // Scroll restoration is an enhancement; never block dashboard forms.
-  }
+  }}
 })();
 </script>
 <script>
