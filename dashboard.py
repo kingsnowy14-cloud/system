@@ -3103,6 +3103,36 @@ def _guild_roles(guild):
     return [(role.id, role.name) for role in guild.roles if not role.is_default() and not role.managed]
 
 
+def _whitelist_picker(field_name, items, selected, label, picker_id):
+    selected = {str(value) for value in (selected or [])}
+    rows = []
+    for item_id, item_label in items:
+        value = str(item_id)
+        checked = " checked" if value in selected else ""
+        safe_label = html.escape(str(item_label))
+        rows.append(
+            '<label class="wl-option" data-search="' + html.escape(str(item_label).lower(), quote=True) + '">'
+            '<input type="checkbox" name="' + html.escape(field_name, quote=True) + '" value="' + value + '"' + checked + '>'
+            '<span>' + safe_label + '</span></label>'
+        )
+    count = len(selected)
+    return (
+        '<div class="wl-picker" id="' + html.escape(picker_id, quote=True) + '">'
+        '<details><summary><strong>' + html.escape(label) + '</strong><span class="wl-count">' + str(count) + ' ausgewählt</span></summary>'
+        '<input class="wl-search" type="search" placeholder="Suchen…" aria-label="' + html.escape(label, quote=True) + ' durchsuchen">'
+        '<div class="wl-options">' + (''.join(rows) if rows else '<small>Keine Einträge vorhanden.</small>') + '</div>'
+        '</details></div>'
+        '<style>.wl-picker{margin:8px 0 12px}.wl-picker details{border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:rgba(127,127,127,.035)}'
+        '.wl-picker summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;list-style:none}.wl-picker summary::-webkit-details-marker{display:none}'
+        '.wl-count{font-size:12px;color:var(--muted);white-space:nowrap}.wl-search{width:100%;box-sizing:border-box;margin:10px 0 7px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:inherit}'
+        '.wl-options{max-height:180px;overflow:auto;display:grid;gap:3px}.wl-option{display:flex!important;align-items:center;gap:9px;padding:7px 8px;border-radius:7px;cursor:pointer;font-weight:400!important;margin:0!important}'
+        '.wl-option:hover{background:rgba(127,127,127,.10)}.wl-option input{width:auto!important;margin:0}</style>'
+        '<script>(function(){if(window.__iwWhitelistPicker)return;window.__iwWhitelistPicker=true;'
+        'document.addEventListener("input",function(e){if(!e.target.matches(".wl-search"))return;var box=e.target.closest(".wl-picker");var q=e.target.value.toLowerCase();box.querySelectorAll(".wl-option").forEach(function(row){row.hidden=!row.dataset.search.includes(q);});});'
+        'document.addEventListener("change",function(e){if(!e.target.matches(".wl-option input"))return;var box=e.target.closest(".wl-picker");var n=box.querySelectorAll(".wl-option input:checked").length;box.querySelector(".wl-count").textContent=n+" ausgewählt";});})();</script>'
+    )
+
+
 _PAGE_VIEWS_SCHEMA_READY = False
 _PAGE_VIEWS_SCHEMA_LOCK = threading.Lock()
 
@@ -6789,11 +6819,9 @@ def guild_page(guild_id):
             settings_html += '<label for="goodbye_channel">Goodbye channel</label><select id="goodbye_channel" name="goodbye_channel">' + options(channels, cfg.get("goodbye_channel")) + '</select>'
             for key, label in TEXT_SETTINGS.items():
                 settings_html += f'<label for="{key}">{label["label"]}</label><small>{label["help"]}</small><textarea id="{key}" name="{key}" maxlength="{label["max_length"]}">{html.escape(str(cfg.get(key, "")))}</textarea>'
-            auto_roles = {str(value) for value in cfg.get("protection_automod_whitelist_role_ids", []) if str(value).isdigit()}
-            auto_channels = {str(value) for value in cfg.get("protection_automod_whitelist_channel_ids", []) if str(value).isdigit()}
-            auto_role_options = ''.join('<option value="' + str(rid) + '"' + (' selected' if str(rid) in auto_roles else '') + '>' + html.escape(rname) + '</option>' for rid, rname in roles)
-            auto_channel_options = ''.join('<option value="' + str(cid) + '"' + (' selected' if str(cid) in auto_channels else '') + '>' + html.escape(cname) + '</option>' for cid, cname in channels)
-            settings_html += '<h3>AutoMod-Whitelist</h3><p class="muted">Diese Ausnahmen gelten ausschließlich für AutoMod.</p><label>Ausgenommene Rollen</label><select name="automod_whitelist_roles" multiple size="4">' + auto_role_options + '</select><label>Ausgenommene Kanäle</label><select name="automod_whitelist_channels" multiple size="4">' + auto_channel_options + '</select>'
+            settings_html += '<h3>AutoMod-Whitelist</h3><p class="muted">Diese Ausnahmen gelten ausschließlich für AutoMod.</p>'
+            settings_html += _whitelist_picker("automod_whitelist_roles", roles, cfg.get("protection_automod_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-automod-roles")
+            settings_html += _whitelist_picker("automod_whitelist_channels", channels, cfg.get("protection_automod_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-automod-channels")
             for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
@@ -6882,11 +6910,10 @@ def guild_page(guild_id):
                         '</div>'
                     )
                     whitelist_slug = {"raid_action": "anti_raid", "anti_ping_action": "ping"}.get(key, key.removesuffix("_action"))
-                    selected_roles = {str(value) for value in cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []) if str(value).isdigit()}
-                    selected_channels = {str(value) for value in cfg.get(f"protection_{whitelist_slug}_whitelist_channel_ids", []) if str(value).isdigit()}
-                    role_options = ''.join('<option value="' + str(role_id) + '"' + (' selected' if str(role_id) in selected_roles else '') + '>' + html.escape(role_name) + '</option>' for role_id, role_name in roles)
-                    channel_options = ''.join('<option value="' + str(channel_id) + '"' + (' selected' if str(channel_id) in selected_channels else '') + '>' + html.escape(channel_name) + '</option>' for channel_id, channel_name in channels)
-                    settings_html += '<h5>Whitelist – nur ' + label + '</h5><label for="wl-' + whitelist_slug + '-roles">Ausgenommene Rollen</label><select id="wl-' + whitelist_slug + '-roles" name="protection_whitelist:' + whitelist_slug + ':roles" multiple size="3">' + role_options + '</select><label for="wl-' + whitelist_slug + '-channels">Ausgenommene Kanäle</label><select id="wl-' + whitelist_slug + '-channels" name="protection_whitelist:' + whitelist_slug + ':channels" multiple size="3">' + channel_options + '</select></article>'
+                    settings_html += '<h5>Whitelist – nur ' + label + '</h5>'
+                    settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":roles", roles, cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-" + whitelist_slug + "-roles")
+                    settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":channels", channels, cfg.get(f"protection_{whitelist_slug}_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-" + whitelist_slug + "-channels")
+                    settings_html += '</article>'
                 settings_html += '</div></section>'
             settings_html += (
                 '<script>'
@@ -7410,11 +7437,10 @@ def guild_honeypot(guild_id):
     body += '<label for="honeypot_action">Aktion bei Nachricht</label><select id="honeypot_action" name="honeypot_action">' + action_options + '</select>'
     body += '<label for="honeypot_message">Nachricht für den Honeypot-Kanal</label><textarea id="honeypot_message" name="honeypot_message" maxlength="1900" rows="5" required>' + message + '</textarea>'
     body += '<div class="check"><input type="checkbox" id="honeypot_enabled" name="honeypot_enabled"' + enabled + '><label for="honeypot_enabled">Honeypot-Schutz aktivieren</label></div>'
-    selected_wl_roles = {str(value) for value in cfg.get("protection_honeypot_whitelist_role_ids", []) if str(value).isdigit()}
-    selected_wl_channels = {str(value) for value in cfg.get("protection_honeypot_whitelist_channel_ids", []) if str(value).isdigit()}
-    role_wl_options = "".join('<option value="' + str(rid) + '"' + (' selected' if str(rid) in selected_wl_roles else '') + '>' + html.escape(rname) + '</option>' for rid, rname in _guild_roles(guild) if str(rid) in {str(role.id) for role in guild.roles if not role.is_default() and not role.managed})
-    channel_wl_options = "".join('<option value="' + str(cid) + '"' + (' selected' if str(cid) in selected_wl_channels else '') + '>' + html.escape(cname) + '</option>' for cid, cname in channels)
-    body += '<h3>🍯 Honeypot-Whitelist</h3><p class="muted">Diese Ausnahmen gelten nur für Honeypot.</p><label>Ausgenommene Rollen</label><select name="honeypot_whitelist_roles" multiple size="5">' + role_wl_options + '</select><label>Ausgenommene Kanäle</label><select name="honeypot_whitelist_channels" multiple size="5">' + channel_wl_options + '</select><small>Mehrere Einträge mit Strg/Cmd auswählen.</small>'
+    body += '<h3>🍯 Honeypot-Whitelist</h3><p class="muted">Diese Ausnahmen gelten nur für Honeypot. Suche nach Namen und hake die gewünschten Einträge an.</p>'
+    honey_roles = _guild_roles(guild)
+    body += _whitelist_picker("honeypot_whitelist_roles", honey_roles, cfg.get("protection_honeypot_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-honeypot-roles")
+    body += _whitelist_picker("honeypot_whitelist_channels", channels, cfg.get("protection_honeypot_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-honeypot-channels")
     body += '<p class="muted">Hinweis: Die Schutzaktion wird nur auf normale Mitglieder angewendet; Serverinhaber und Administratoren werden vom vorhandenen Bot-Handler ausgenommen.</p>'
     body += '<button type="submit" name="action" value="save">💾 Einstellungen speichern</button> <button type="submit" name="action" value="publish" class="secondary">📨 Nachricht veröffentlichen</button></form></section>'
     body += '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serververwaltung</a></p>'
