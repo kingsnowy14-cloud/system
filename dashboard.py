@@ -10827,18 +10827,18 @@ def guild_wolfshield(guild_id):
     webhook_checked = " checked" if webhook_enabled else ""
     scam_checked = " checked" if scam_enabled else ""
     selected_global_roles = {str(value) for value in (
-        cfg.get("protection_links_allowed_role_ids", [])
-        + cfg.get("protection_invites_allowed_role_ids", [])
-        + cfg.get("protection_webhooks_allowed_role_ids", [])
-        + cfg.get("protection_scams_allowed_role_ids", [])
-        + cfg.get("allowed_invite_role_ids", [])
+        list(cfg.get("protection_links_allowed_role_ids") or [])
+        + list(cfg.get("protection_invites_allowed_role_ids") or [])
+        + list(cfg.get("protection_webhooks_allowed_role_ids") or [])
+        + list(cfg.get("protection_scams_allowed_role_ids") or [])
+        + list(cfg.get("allowed_invite_role_ids") or [])
     )}
     selected_global_channels = {str(value) for value in (
-        cfg.get("protection_links_allowed_channel_ids", [])
-        + cfg.get("protection_invites_allowed_channel_ids", [])
-        + cfg.get("protection_webhooks_allowed_channel_ids", [])
-        + cfg.get("protection_scams_allowed_channel_ids", [])
-        + cfg.get("allowed_invite_channel_ids", [])
+        list(cfg.get("protection_links_allowed_channel_ids") or [])
+        + list(cfg.get("protection_invites_allowed_channel_ids") or [])
+        + list(cfg.get("protection_webhooks_allowed_channel_ids") or [])
+        + list(cfg.get("protection_scams_allowed_channel_ids") or [])
+        + list(cfg.get("allowed_invite_channel_ids") or [])
     )}
     # De-duplicate old module-specific settings when displaying the single global list.
     roles_html = "".join(
