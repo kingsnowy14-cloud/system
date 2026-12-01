@@ -390,7 +390,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         body = (
             '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
             '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Änderungen werden direkt veröffentlicht.</p>'
-            + saved + replaced_notice + preview + replace_control + '<section class="card"><form method="post" enctype="multipart/form-data">' + csrf_field()
+            + saved + replaced_notice + preview + replace_control + '<section class="card"><form id="studio-editor-form" method="post" enctype="multipart/form-data">' + csrf_field()
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
@@ -418,7 +418,25 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
         preview_frame = '<section class="card"><h2>Live-Vorschau deiner Website</h2><p class="muted">Hier siehst du die Website wie Besucher. Nach dem Speichern des Entwurfs wird die Vorschau aktualisiert.</p><iframe id="studio-live-preview" title="Website-Vorschau" src="/guild/' + html.escape(key, quote=True) + '/website/preview" style="width:100%;height:780px;border:1px solid #dfe3eb;border-radius:14px;background:white"></iframe></section>'
-        editor_shell = '<style>.studio-editor-grid{display:grid;grid-template-columns:minmax(320px,.85fr) minmax(0,1.15fr);gap:22px;align-items:start}.studio-editor-grid>*{min-width:0}@media(max-width:900px){.studio-editor-grid{grid-template-columns:1fr}}</style><div class="studio-editor-grid"><div>' + body + '</div><div>' + preview_frame + '</div></div>'
+        live_script = """<script>(function(){
+const form=document.getElementById('studio-editor-form'),frame=document.getElementById('studio-live-preview');if(!form||!frame)return;
+function update(){try{const d=frame.contentDocument;if(!d||!d.body)return;
+const val=n=>{const e=form.elements.namedItem(n);return e?e.value:''};
+const title=val('title'),desc=val('description'),heading=val('page_title'),content=val('page_content');
+const h=d.querySelector('main .hero h1');if(h&&title)h.textContent=title;
+const brand=d.querySelector('.brand');if(brand&&title){const mark=brand.querySelector('.brand-mark');brand.textContent=title;if(mark)brand.prepend(mark);}
+const lead=d.querySelector('.lead');if(lead)lead.textContent=desc;
+const ph=d.querySelector('.content-section h2');if(ph&&heading)ph.textContent=heading;
+const pc=d.querySelector('.page-content');if(pc)pc.textContent=content;
+const root=d.documentElement.style;
+[['accent','--accent'],['background','--paper'],['text_color','--ink']].forEach(([n,k])=>{if(val(n))root.setProperty(k,val(n));});
+const fonts={modern:'Inter,ui-sans-serif,system-ui,sans-serif',classic:'Georgia,serif',round:'Trebuchet MS,sans-serif',mono:'ui-monospace,monospace'};
+if(val('font'))root.setProperty('--site-font',fonts[val('font')]||fonts.modern);
+root.setProperty('--content-width',val('layout')==='compact'?'900px':'1180px');
+}catch(e){}}
+frame.addEventListener('load',update);form.addEventListener('input',()=>setTimeout(update,40));form.addEventListener('change',()=>setTimeout(update,40));
+})();</script>"""
+        editor_shell = '<style>.studio-editor-grid{display:grid;grid-template-columns:minmax(320px,.85fr) minmax(0,1.15fr);gap:22px;align-items:start}.studio-editor-grid>*{min-width:0}@media(max-width:900px){.studio-editor-grid{grid-template-columns:1fr}}</style><div class="studio-editor-grid"><div>' + body + '</div><div>' + preview_frame + '</div></div>' + live_script
         return render(guild.name + " · IronWolf Studios Editor", editor_shell)
 
     @app.route("/guild/<guild_id>/website/preview")
