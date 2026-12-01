@@ -188,9 +188,9 @@ class SecuritySuite(commands.Cog):
         cfg = guild_state(interaction.guild_id)
         cfg["log_channel_id"] = kanal.id
         save_guild_state(interaction.guild_id, cfg)
-        await interaction.response.send_message(f"🛡️ Security logs will be posted in {kanal.mention} gespeichert.", ephemeral=True)
+        await interaction.response.send_message(f"🛡️ Security logs will be posted in {kanal.mention}.", ephemeral=True)
 
-    @app_commands.command(name="secure-lockdown", description="Sperrt Text-, Ankündigungs- und Forumkanäle für @everyone")
+    @app_commands.command(name="secure-lockdown", description="Locks text, announcement, and forum channels for @everyone")
     @app_commands.guild_only()
     @is_admin()
     async def lockdown(self, interaction: discord.Interaction):
@@ -233,7 +233,7 @@ class SecuritySuite(commands.Cog):
         details += "\nNutze **/secure-unlock**, um die zuvor gespeicherten @everyone-Schreibrechte wiederherzustellen."
         await interaction.followup.send(details, ephemeral=True)
 
-    @app_commands.command(name="secure-unlock", description="Hebt Lockdown auf und stellt gespeicherte @everyone-Schreibrechte wieder her")
+    @app_commands.command(name="secure-unlock", description="Ends lockdown and restores saved @everyone write permissions")
     @app_commands.guild_only()
     @is_admin()
     async def unlock(self, interaction: discord.Interaction):
@@ -241,7 +241,7 @@ class SecuritySuite(commands.Cog):
         cfg = guild_state(guild.id)
         lockdown = cfg.get("lockdown")
         if not lockdown:
-            await interaction.response.send_message("Es ist kein Lockdown gespeichert.", ephemeral=True)
+            await interaction.response.send_message("No lockdown configuration is saved.", ephemeral=True)
             return
         ok, reason = self.require_bot_permissions(guild, manage_roles=True)
         if not ok:
@@ -272,7 +272,7 @@ class SecuritySuite(commands.Cog):
             message += "\nFehlgeschlagen: " + ", ".join(failed[:10]) + "\nDer Lockdown-Zustand bleibt zur Nachbearbeitung gespeichert."
         await interaction.followup.send(message, ephemeral=True)
 
-    @app_commands.command(name="secure-audit", description="Prüft gefährliche Rollenrechte und die Bot-Berechtigungen")
+    @app_commands.command(name="secure-audit", description="Checks risky role permissions and the bot's permissions")
     @app_commands.guild_only()
     @is_admin()
     async def audit(self, interaction: discord.Interaction):
@@ -301,10 +301,10 @@ class SecuritySuite(commands.Cog):
             findings.append("Verifizierung noch nicht konfiguriert (/secure-verify-setup).")
         if not cfg.get("scam_enabled"):
             findings.append("The link/scam filter is disabled (/secure-scam-setup).")
-        embed = discord.Embed(title="🛡️ IronWolf Sicherheitsprüfung", color=discord.Color.orange() if findings else discord.Color.green(), timestamp=datetime.now(timezone.utc))
-        embed.description = "\n".join(f"• {x}" for x in findings[:20]) if findings else "Keine der geprüften Fehlkonfigurationen gefunden. Dies ist keine vollständige Sicherheitsgarantie."
-        embed.add_field(name="Rollen geprüft", value=str(len(guild.roles)))
-        embed.add_field(name="Kanäle geprüft", value=str(len(guild.channels)))
+        embed = discord.Embed(title="🛡️ IronWolf Security Audit", color=discord.Color.orange() if findings else discord.Color.green(), timestamp=datetime.now(timezone.utc))
+        embed.description = "\n".join(f"• {x}" for x in findings[:20]) if findings else "No issues were found in the checks performed. This is not a complete security guarantee."
+        embed.add_field(name="Roles checked", value=str(len(guild.roles)))
+        embed.add_field(name="Channels checked", value=str(len(guild.channels)))
         embed.set_footer(text="Read-only-Prüfung · Es wurden keine Rechte geändert")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -317,14 +317,14 @@ class SecuritySuite(commands.Cog):
             await interaction.response.send_message("Dem Bot fehlt **Rollen verwalten**.", ephemeral=True)
             return
         if verified_rolle.is_default() or verified_rolle.managed or verified_rolle >= me.top_role:
-            await interaction.response.send_message("Die Verified-Rolle muss unter der höchsten Bot-Rolle liegen und darf keine verwaltete Rolle sein.", ephemeral=True)
+            await interaction.response.send_message("The Verified role must be below the bot's highest role and must not be a managed role.", ephemeral=True)
             return
         if unverified_rolle and (unverified_rolle.is_default() or unverified_rolle.managed or unverified_rolle >= me.top_role):
-            await interaction.response.send_message("Die Unverified-Rolle muss unter der höchsten Bot-Rolle liegen und darf keine verwaltete Rolle sein.", ephemeral=True)
+            await interaction.response.send_message("The Unverified role must be below the bot's highest role and must not be a managed role.", ephemeral=True)
             return
         perms = kanal.permissions_for(me)
         if not perms.view_channel or not perms.send_messages:
-            await interaction.response.send_message("Der Bot benötigt im Zielkanal **Kanal ansehen** und **Nachrichten senden**.", ephemeral=True)
+            await interaction.response.send_message("The bot needs **View Channel** and **Send Messages** permissions in the target channel.", ephemeral=True)
             return
         cfg = guild_state(guild.id)
         cfg["verify_channel_id"] = kanal.id
@@ -446,7 +446,7 @@ class SecuritySuite(commands.Cog):
                 try:
                     await member.add_roles(role, reason="IronWolf verification gate")
                 except (discord.Forbidden, discord.HTTPException):
-                    await send_log(member.guild, f"⚠️ Unverified-Rolle konnte für {member.id} nicht vergeben werden; Rechte/Hiearchie prüfen.")
+                    await send_log(member.guild, f"⚠️ Could not assign the Unverified role to {member.id}; check permissions and role hierarchy.")
 
     @commands.Cog.listener()
     async def on_message(self, message):
