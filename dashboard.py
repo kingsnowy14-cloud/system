@@ -4295,8 +4295,19 @@ def premium_page():
             enabled = cfg.get("premium_server_override") in {"premium", "premium_plus"}
             effective_premium = guild_plan(cfg) == "premium"
             trial_active = guild_trial_active(cfg)
+            christmas_premium_active = False
+            if cfg.get("ironwolf_december_2026_premium"):
+                try:
+                    christmas_expiry = datetime.fromisoformat(str(cfg.get("ironwolf_december_2026_premium_expires_at") or "").replace("Z", "+00:00"))
+                    if christmas_expiry.tzinfo is None:
+                        christmas_expiry = christmas_expiry.replace(tzinfo=timezone.utc)
+                    christmas_premium_active = christmas_expiry > datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    christmas_premium_active = False
             if enabled:
                 status = '<span style="color:#62e6b4;font-weight:800">● PREMIUM AKTIV · MANUELL</span>'
+            elif christmas_premium_active and effective_premium:
+                status = '<span style="color:#f6c76b;font-weight:800">🎄 WEIHNACHTS-PREMIUM AKTIV</span>'
             elif effective_premium and trial_active:
                 status = '<span style="color:#7dd3fc;font-weight:800">● PREMIUM AKTIV · TESTPHASE</span>'
             elif effective_premium:
@@ -4410,6 +4421,9 @@ def guild_premium(guild_id):
     if trial_active:
         plan_display = "Premium-Testphase"
         expiry_display = str(cfg.get("premium_trial_expires_at", ""))[:10]
+    elif free_premium_active and cfg.get("ironwolf_december_2026_premium"):
+        plan_display = "🎄 Weihnachts-Premium · aktiv"
+        expiry_display = str(free_premium_expiry or "")[:10]
     elif free_premium_active:
         plan_display = "Free Premium · aktiv"
         expiry_display = str(free_premium_expiry or "")[:10]
