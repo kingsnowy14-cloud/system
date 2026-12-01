@@ -114,28 +114,31 @@ def _upload_images(files, current):
 
 
 def _generate_site(prompt, description, guild_name):
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise ValueError("Die KI ist noch nicht verbunden. Auf Railway muss OPENAI_API_KEY gesetzt werden.")
+        raise ValueError("Die KI ist noch nicht verbunden. Auf Railway muss GEMINI_API_KEY gesetzt werden.")
     system_prompt = (
-        "Du bist ein professioneller deutscher Webdesigner. Antworte ausschließlich als JSON mit "
-        "title, description, about, pages (1 bis 5 Objekte mit title und content) und links "
-        "(Objekte mit label und url). Erfinde keine URLs oder Fakten. Erstelle eine moderne, "
-        "ansprechende Discord-Community-Website mit maximal 5 klar abgegrenzten Seiten."
+        "Du bist ein professioneller deutscher Webdesigner. Erstelle eine fertige Discord-Community-Website. "
+        "Antworte ausschließlich als JSON mit title, description, about, pages (1 bis 5 Objekte mit title "
+        "und content) und links (Objekte mit label und url). Erfinde keine URLs oder Fakten. "
+        "Erstelle eine moderne, ansprechende Website mit maximal 5 klar abgegrenzten Seiten."
     )
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     response = requests.post(
-        os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
-        headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
-        json={"model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-              "response_format": {"type": "json_object"},
-              "messages": [{"role": "system", "content": system_prompt},
-                           {"role": "user", "content": "Discord-Server: " + guild_name +
-                            "\nBeschreibung: " + description[:3000] +
-                            "\nDesignwunsch: " + prompt[:3000] +
-                            "\nErstelle maximal fünf Seiten."}],
-              "temperature": 0.7}, timeout=45)
+        "https://generativelanguage.googleapis.com/v1beta/models/" + model +
+        ":generateContent?key=" + api_key,
+        headers={"Content-Type": "application/json"},
+        json={"systemInstruction": {"parts": [{"text": system_prompt}]},
+              "contents": [{"role": "user", "parts": [{"text":
+                  "Discord-Server: " + guild_name +
+                  "\\nServerbeschreibung: " + description[:3000] +
+                  "\\nDesignwunsch: " + prompt[:3000] +
+                  "\\nErstelle maximal fünf Seiten."}]}],
+              "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}},
+        timeout=45)
     response.raise_for_status()
-    data = json.loads(response.json()["choices"][0]["message"]["content"])
+    text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    data = json.loads(text)
     raw_pages = data.get("pages") if isinstance(data.get("pages"), list) else []
     pages = [{"title": str(p.get("title", "Seite"))[:70],
               "content": str(p.get("content", ""))[:10000]}
@@ -226,7 +229,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             if not csrf_ok():
                 abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
             title = request.form.get("title", "").strip()[:90] or guild.name
-            description = request.form.get("description", "").strip()[:300]
+            description = request.form.get("description", "").strip()[:3000]
             about = request.form.get("about", "").strip()[:6000]
             ai_prompt = request.form.get("ai_prompt", "").strip()[:3000]
             slug = _slug(request.form.get("slug") or guild.name)
