@@ -893,8 +893,62 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
     is_site_admin = str(session.get("user_id", "")) == "1493110334280564807"
     if is_site_admin and not team_only_page:
         nav = nav.replace('</nav>', '<a class="nav-server" href="/admin/website-statistics">📊 Website stats</a><a class="nav-server" href="/admin/system-modules">🧩 System modules</a></nav>')
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+
+    # Collect page-specific CSS in one place and convert inline styles into
+    # reusable generated classes. Script contents are intentionally untouched.
+    page_style_blocks = re.findall(r"<style\b[^>]*>(.*?)</style\s*>", body, flags=re.IGNORECASE | re.DOTALL)
+    body = re.sub(r"<style\b[^>]*>.*?</style\s*>", "", body, flags=re.IGNORECASE | re.DOTALL)
+    inline_style_classes = {}
+
+    def _promote_inline_styles(fragment):
+        def _replace_tag(match):
+            tag = match.group(0)
+            style_match = re.search(r"\sstyle\s*=\s*(["'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+            if not style_match:
+                return tag
+            style_value = html.unescape(style_match.group(2)).strip()
+            if not style_value:
+                return tag[:style_match.start()] + tag[style_match.end():]
+            class_name = inline_style_classes.get(style_value)
+            if class_name is None:
+                class_name = "iw-inline-" + str(len(inline_style_classes) + 1)
+                inline_style_classes[style_value] = class_name
+            tag = tag[:style_match.start()] + tag[style_match.end():]
+            class_match = re.search(r"\sclass\s*=\s*(["'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+            if class_match:
+                existing = class_match.group(2).strip()
+                combined = (existing + " " + class_name).strip()
+                tag = tag[:class_match.start(2)] + html.escape(combined, quote=True) + tag[class_match.end(2):]
+            else:
+                insert_at = tag.rfind(">")
+                if tag[:insert_at].rstrip().endswith("/"):
+                    insert_at = tag[:insert_at].rfind("/")
+                tag = tag[:insert_at] + ' class="' + class_name + '"' + tag[insert_at:]
+            return tag
+
+        return re.sub(r"<[a-z][^<>]*>", _replace_tag, fragment, flags=re.IGNORECASE | re.DOTALL)
+
+    body_parts = re.split(r"(<script\b[\s\S]*?</script\s*>)", body, flags=re.IGNORECASE)
+    for part_index in range(0, len(body_parts), 2):
+        body_parts[part_index] = _promote_inline_styles(body_parts[part_index])
+    body = "".join(body_parts)
+
+    page_styles_css = "\n".join(page_style_blocks)
+    if inline_style_classes:
+        page_styles_css += "\n" + "\n".join(
+            "." + class_name + "{" + style_value + "}"
+            for style_value, class_name in inline_style_classes.items()
+        )
+    page_styles_css += """
+.iw-site-corner{position:fixed;right:16px;bottom:16px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:5px;width:min(175px,calc(100vw - 28px))}
+.iw-site-corner a{display:flex;justify-content:center;align-items:center;gap:5px;width:100%;min-height:28px;margin:0;padding:5px 8px;border:1px solid rgba(139,157,255,.3);border-radius:7px;font-size:10px;font-weight:800;text-decoration:none;cursor:pointer}
+.iw-copyright-toggle{background:#1b263d;color:#e5e7eb}
+.iw-site-corner .iw-corner-invite{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}
+.iw-site-corner a:hover{transform:translateY(-1px);filter:brightness(1.12)}
+@media(max-width:600px){.iw-site-corner{right:10px;bottom:10px;width:160px}}
+"""
+
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)} · IronWolf</title>
 <style>
 :root{{--bg:#080b12;--panel:#101725;--panel2:#151f30;--text:#f2f5fb;--muted:#98a7bd;--accent:#72c7ff;--accent2:#b7e5ff;--border:rgba(154,177,211,.17);--shadow:0 22px 70px rgba(0,0,0,.34);--glow:rgba(91,141,255,.14);}}
@@ -1515,19 +1569,12 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
 @media(prefers-reduced-motion:no-preference){{.card,.dashboard-card,button,.button{{transition:transform .24s ease,border-color .24s ease,box-shadow .24s ease!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(180,237,255,.62)!important;box-shadow:0 24px 60px rgba(2,9,25,.38),0 0 24px rgba(126,210,255,.14)!important;}}}}
 @media(prefers-reduced-motion:reduce){{body::before,body::after{{animation:none!important;}}}}
  
-{home_motion_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}</main>
+{home_motion_css}
+{page_styles_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}</main>
 <aside class="iw-site-corner" aria-label="IronWolf website information">
   <a class="iw-copyright-toggle" href="/copyright">© Copyright</a>
   <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
-</aside>
-<style>
-.iw-site-corner{{position:fixed;right:16px;bottom:16px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:5px;width:min(175px,calc(100vw - 28px))}}
-.iw-site-corner a{{display:flex;justify-content:center;align-items:center;gap:5px;width:100%;min-height:28px;margin:0;padding:5px 8px;border:1px solid rgba(139,157,255,.3);border-radius:7px;font-size:10px;font-weight:800;text-decoration:none;cursor:pointer}}
-.iw-copyright-toggle{{background:#1b263d;color:#e5e7eb}}
-.iw-site-corner .iw-corner-invite{{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}}
-.iw-site-corner a:hover{{transform:translateY(-1px);filter:brightness(1.12)}}
-@media(max-width:600px){{.iw-site-corner{{right:10px;bottom:10px;width:160px}}}}
-</style>
+
 {_selection_menu_script()}
 <script>
 (function(){{
