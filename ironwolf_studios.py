@@ -385,7 +385,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             if site else ""
         )
         public_url = request.host_url.rstrip("/") + "/sites/" + site.get("slug", "") if site else ""
-        private_url = request.host_url.rstrip("/") + "/guild/" + key + "/website"
+        private_url = request.host_url.rstrip("/") + "/guild/" + key + "/website/preview"
         preview = ('<section class="card"><h2>Deine Website-Links</h2><p>🔒 Privater Editor (nur Server-Admins): <a href="' + html.escape(private_url, quote=True) + '">' + html.escape(private_url) + '</a></p><p>🌍 Öffentliche Website: <a target="_blank" rel="noopener" href="' + html.escape(public_url, quote=True) + '">' + html.escape(public_url) + '</a></p></section>') if site else ""
         body = (
             '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
@@ -456,7 +456,17 @@ frame.addEventListener('load',update);form.addEventListener('input',()=>setTimeo
                 "accent": "#58c7ff", "background": "#ffffff", "text_color": "#172033",
                 "font": "modern", "layout": "wide", "images": [], "links": []
             }
-        return _page(draft)
+        page = _page(draft)
+        edit_bar = (
+            '<div style="position:sticky;top:0;z-index:99;background:#171d2d;color:white;'
+            'padding:11px 18px;display:flex;align-items:center;justify-content:space-between;'
+            'gap:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 3px 14px #0002">'
+            '<span>🔒 Private Website-Ansicht · nur für Server-Admins</span>'
+            '<a href="/guild/' + html.escape(str(guild.id), quote=True) +
+            '/website" style="background:#6c63ff;color:white;padding:9px 15px;'
+            'border-radius:8px;text-decoration:none;font-weight:700">✏️ Website bearbeiten</a></div>'
+        )
+        return page.replace("<body>", "<body>" + edit_bar, 1)
 
     @app.route("/sites/<slug>")
     @app.route("/sites/<slug>/<int:page_num>")
