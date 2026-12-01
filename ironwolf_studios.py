@@ -18,6 +18,7 @@ _STORE = data_path("ironwolf_studios_sites.json")
 _MEDIA = DATA_DIR / "ironwolf_studios_media"
 _MEDIA.mkdir(parents=True, exist_ok=True)
 _LOCK = threading.RLock()
+_RESET_MARKER = DATA_DIR / "ironwolf_studios_legacy_reset_v3.done"
 _MAX_IMAGES = 8
 _MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _ALLOWED_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
@@ -255,7 +256,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
 def _studio_chat_html(guild, history, site, csrf_field):
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     rows = []
-    for item in (history or [])[-14:]:
+    for item in (history or [])[-60:]:
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
         rows.append('<article><b>' + who + '</b><p>' + html.escape(str(item.get("text",""))) + '</p></article>')
     chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
@@ -370,7 +371,23 @@ figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:tr
 <footer class="site-footer"><p>Diese Website wurde mit <strong>IronWolf Studios</strong> erstellt.</p>{invite_html}</footer>
 </body></html>"""
 
+def _reset_legacy_sites_once():
+    """Remove websites created by the previous builder version, once after deployment."""
+    with _LOCK:
+        if _RESET_MARKER.exists():
+            return
+        _write({})
+        for path in _MEDIA.iterdir():
+            if path.is_file() and re.fullmatch(r"[a-f0-9]{32}\\.(?:jpg|png|gif|webp)", path.name):
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+        _RESET_MARKER.write_text("legacy websites cleared\\n", encoding="utf-8")
+
+
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
+    _reset_legacy_sites_once()
     @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
     def ironwolf_studios_ai_designer(guild_id):
         guild, denied = authorized_guild(guild_id)
@@ -436,12 +453,12 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "background":"#ffffff","text_color":"#172033","font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or []
                 }
-                store={"_draft":updated,"published":None,"_conversation":history[-16:]}
+                store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
                     all_sites=_read()
                     all_sites[key]=store
                     _write(all_sites)
-                return redirect(url_for("ironwolf_studios_editor",guild_id=key))
+                return redirect(url_for("ironwolf_studios_ai_designer",guild_id=key))
             if result["ready"] and site and result["intent"] == "new":
                 store["_pending_new"] = result["site"]
                 history[-1]["text"] = "Ich habe die neue Website vorbereitet. Soll ich deine bisherige Website wirklich ersetzen? Antworte mit 'Ja, ersetzen' oder 'Nein, bestehende behalten'."
@@ -455,6 +472,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 if logo_path:
                     updated["logo_image"] = logo_path
                 store["_draft"] = updated
+                store["published"] = updated
                 store.pop("_chat_logo", None)
                 store.setdefault("published",site if not store.get("published") else store.get("published"))
                 store["_conversation"] = history[-16:]
@@ -462,7 +480,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     all_sites = _read()
                     all_sites[key] = store
                     _write(all_sites)
-                return redirect(url_for("ironwolf_studios_preview",guild_id=key))
+                return redirect(url_for("ironwolf_studios_ai_designer",guild_id=key))
             elif result["ready"] and not site:
                 patch = result["site"]
                 accent = patch.get("accent") or "#58c7ff"
@@ -498,6 +516,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
 
     @app.route("/guild/<guild_id>/website/edit", methods=["GET", "POST"])
     def ironwolf_studios_editor(guild_id):
+        return redirect(url_for("ironwolf_studios_ai_designer", guild_id=guild_id))
         guild, response = authorized_guild(guild_id)
         if response:
             return response
@@ -684,6 +703,7 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
 
     @app.route("/guild/<guild_id>/website/preview")
     def ironwolf_studios_preview(guild_id):
+        return redirect(url_for("ironwolf_studios_ai_designer", guild_id=guild_id))
         guild, response = authorized_guild(guild_id)
         if response:
             return response
