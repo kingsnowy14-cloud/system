@@ -308,7 +308,12 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 generated_pages = generated["pages"]
                 generated_links = generated["links"]
             else:
-                generated_pages = site.get("pages", [])[:5]
+                page_title_input = request.form.get("page_title", "").strip()[:70]
+                page_content_input = request.form.get("page_content", "").strip()[:10000]
+                if page_title_input or page_content_input:
+                    generated_pages = [{"title": page_title_input or "Startseite", "content": page_content_input or about}]
+                else:
+                    generated_pages = site.get("pages", [])[:5]
                 generated_links = site.get("links", [])
             updated = {
                 "guild_id": key, "guild_name": guild.name, "slug": slug,
@@ -373,8 +378,11 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Serverbeschreibung</label><textarea name="description" maxlength="3000" rows="3" placeholder="Beschreibe deinen Discord-Server...">' + html.escape(site.get("description", "")) + '</textarea>'
-            + '<label>Dein KI-Prompt – wie soll die Website aussehen?</label><textarea name="ai_prompt" maxlength="3000" rows="5" required placeholder="Erstelle eine moderne Gaming-Website mit Startseite, Regeln, Team und FAQ..."></textarea>'
-            + '<p class="muted">Die KI erstellt Texte und bis zu 5 Seiten. Prompt leer lassen, um die bestehende Website nur zu speichern.</p>'
+            + '<label>KI-Website-Generator – optional</label><textarea name="ai_prompt" maxlength="3000" rows="4" placeholder="Optional: Erstelle eine moderne Gaming-Website mit Startseite, Regeln, Team und FAQ..."></textarea>'
+            + '<p class="muted">Du kannst Inhalte auch manuell bearbeiten. Mit einem KI-Prompt erstellt die KI die Seiten neu.</p>'
+            + '<label>Startseiten-Überschrift</label><input name="page_title" maxlength="70" value="' + html.escape((site.get("pages") or [{}])[0].get("title", "Startseite"), quote=True) + '">'
+            + '<label>Startseiten-Inhalt</label><textarea name="page_content" maxlength="10000" rows="9" placeholder="Schreibe hier deinen Website-Text...">' + html.escape((site.get("pages") or [{}])[0].get("content", site.get("about", ""))) + '</textarea>'
+            + '<label>Links (eine Zeile pro Link: Name | https://...)</label><textarea name="links" rows="4" placeholder="Regeln | https://example.com/regeln">' + html.escape(link_text) + '</textarea>'
             + '<label>Discord-Invite-Link (Pflichtfeld)</label><input name="discord_invite" type="url" required placeholder="https://discord.gg/deinserver" value="' + html.escape(site.get("discord_invite", ""), quote=True) + '">'
             + '<p class="muted">Dieser Link erscheint als „Discord beitreten“-Button direkt unter „Made with IronWolf Studios“.</p>'
             + '<h2>🎨 Design & Darstellung</h2>'
