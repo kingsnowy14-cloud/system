@@ -6778,7 +6778,7 @@ def guild_page(guild_id):
             for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+                settings_html += f'<div class="check" id="protection-{key}"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
             settings_html += "<h3>Configure AutoMod</h3>"
             for key, label, minimum, maximum, default in [("automod_threshold", "Messages before spam detection", 3, 20, 6), ("automod_window_seconds", "Spam detection window (seconds)", 3, 30, 8), ("automod_timeout_minutes", "Timeout duration (minutes)", 1, 60, 2)]:
                 value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
@@ -6849,7 +6849,7 @@ def guild_page(guild_id):
                     except (TypeError, ValueError):
                         minutes = default_minutes
                     settings_html += (
-                        f'<article class="protection-card"><h4>{label}</h4><p>{description}</p>'
+                        f'<article class="protection-card" id="protection-{key}"><h4>{label}</h4><p>{description}</p>'
                         f'<label for="{key}">When detected</label><select class="protection-action" id="{key}" name="{key}" data-timeout="{timeout_key}">'
                     )
                     for action_value, action_label in (("warn", "Warn"), ("timeout", "Timeout"), ("kick", "Kick"), ("ban", "Ban")):
@@ -7154,7 +7154,44 @@ def guild_security_center(guild_id):
     guild, response = _authorized_guild(guild_id)
     if response:
         return response
-    return redirect(url_for("guild_page", guild_id=str(guild.id), section="security") + "#settings-panel")
+    gid = str(guild.id)
+    items = [
+        ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security#protection-anti_raid_enabled"),
+        ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security#protection-anti_nuke_enabled"),
+        ("🤖", "AutoMod", "Aktiviert die automatische Spam- und Flood-Erkennung.", f"/guild/{gid}?section=general#automod_enabled"),
+        ("📨", "Anti-Spam", "Erkennt wiederholte und unerwünschte Nachrichten.", f"/guild/{gid}?section=security#protection-anti_spam_action"),
+        ("🌊", "Anti-Flood", "Erkennt zu viele Nachrichten in kurzer Zeit.", f"/guild/{gid}?section=security#protection-anti_flood_action"),
+        ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security#protection-anti_scam_action"),
+        ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security#protection-anti_invite_action"),
+        ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security#protection-anti_link_action"),
+        ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}/ping-protection"),
+        ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security#protection-anti_alt_action"),
+        ("🛡️", "WolfShield", "Zentrale Link-, Invite-, Webhook- und Scam-Whitelist.", f"/guild/{gid}/wolfshield"),
+        ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
+        ("🧪", "Security Lab", "Führt sichere, nicht-destruktive Sicherheitschecks aus.", f"/guild/{gid}/security-lab"),
+    ]
+    cards = ''.join(
+        '<a class="security-menu-card" href="' + href + '"><span class="security-menu-icon">' + icon +
+        '</span><span><strong>' + html.escape(title) + '</strong><small>' + html.escape(description) +
+        '</small></span><span class="security-menu-arrow">↗</span></a>'
+        for icon, title, description, href in items
+    )
+    body = (
+        '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · SECURITY CENTER</span>'
+        '<h1>🛡️ Security & Protection</h1>'
+        '<p>Wähle ein Schutzmodul aus, um dessen Einstellungen direkt zu öffnen.</p></section>'
+        '<style>.security-menu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px;margin-top:22px}'
+        '.security-menu-card{display:flex;align-items:center;gap:14px;min-height:94px;padding:17px;border:1px solid var(--border);'
+        'border-radius:15px;background:linear-gradient(145deg,rgba(91,141,255,.10),rgba(127,127,127,.035));'
+        'text-decoration:none;color:var(--text);transition:transform .18s,border-color .18s}'
+        '.security-menu-card:hover{transform:translateY(-2px);border-color:var(--accent)}'
+        '.security-menu-icon{font-size:27px}.security-menu-card strong{display:block;font-size:15px}'
+        '.security-menu-card small{display:block;color:var(--muted);font-size:12px;margin-top:5px;line-height:1.45}'
+        '.security-menu-arrow{margin-left:auto;color:var(--accent);font-size:18px}</style>'
+        '<section class="security-menu-grid">' + cards + '</section>'
+        '<p style="margin-top:22px"><a class="button secondary" href="/guild/' + gid + '">← Zur Serverübersicht</a></p>'
+    )
+    return _render(guild.name + " · Security Center", body)
 
 
 @app.route("/guild/<guild_id>/security-lab", methods=["GET", "POST"])
