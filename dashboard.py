@@ -10375,7 +10375,7 @@ def guild_server_statistics(guild_id):
                     f"💬 Messages: **{analytics['messages']:,}**",
                 ])
             async def _send_statistics_report():
-                await report_channel.send("\\n".join(report_lines))
+                await report_channel.send("\n".join(report_lines))
             if not _bot or not getattr(_bot, "loop", None) or not _bot.loop.is_running():
                 abort(503, "The bot is not ready to send the statistics report.")
             try:
