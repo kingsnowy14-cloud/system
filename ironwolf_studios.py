@@ -230,22 +230,29 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
 
     @app.after_request
     def ironwolf_studios_navigation_link(response):
+        # The builder shortcut belongs only in an authenticated, authorized
+        # Discord server dashboard, never on the public landing page.
+        match = re.match(r"^/guild/(\d+)(?:/|$)", request.path)
         if (
-            request.path.startswith("/guild/")
+            match
             and session.get("access_token")
             and response.status_code == 200
             and response.mimetype == "text/html"
         ):
             try:
+                guild, denied = authorized_guild(match.group(1))
+                if guild is None or denied is not None:
+                    return response
                 page = response.get_data(as_text=True)
-                marker = '</nav>'
+                marker = "</nav>"
                 link = (
                     '<a class="nav-server" href="/guild/' +
-                    html.escape(request.path.split("/")[2], quote=True) +
+                    html.escape(match.group(1), quote=True) +
                     '/website">🌐 IronWolf Studios</a>'
                 )
                 if marker in page and "/website\">🌐 IronWolf Studios</a>" not in page:
                     response.set_data(page.replace(marker, link + marker, 1))
             except Exception:
+                # A failed permission check must never expose the builder link.
                 pass
         return response
