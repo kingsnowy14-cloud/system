@@ -6581,7 +6581,12 @@ def guild_page(guild_id):
                             if len(value) > meta["max_length"]:
                                 abort(400, f"{meta['label']} is too long.")
                             cfg[key] = value
-                    for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
+                    auto_roles = {str(value) for value in cfg.get("protection_automod_whitelist_role_ids", []) if str(value).isdigit()}
+            auto_channels = {str(value) for value in cfg.get("protection_automod_whitelist_channel_ids", []) if str(value).isdigit()}
+            auto_role_options = ''.join('<option value="' + str(rid) + '"' + (' selected' if str(rid) in auto_roles else '') + '>' + html.escape(rname) + '</option>' for rid, rname in roles)
+            auto_channel_options = ''.join('<option value="' + str(cid) + '"' + (' selected' if str(cid) in auto_channels else '') + '>' + html.escape(cname) + '</option>' for cid, cname in channels)
+            settings_html += '<h3>AutoMod-Whitelist</h3><p class="muted">Diese Ausnahmen gelten ausschließlich für AutoMod.</p><label>Ausgenommene Rollen</label><select name="automod_whitelist_roles" multiple size="4">' + auto_role_options + '</select><label>Ausgenommene Kanäle</label><select name="automod_whitelist_channels" multiple size="4">' + auto_channel_options + '</select>'
+            for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed", "automod_enabled"):
                         cfg[key] = request.form.get(key) == "on"
                     numeric_settings = {
                         "automod_threshold": (3, 20, 6),
@@ -6617,6 +6622,13 @@ def guild_page(guild_id):
                     if selected_bot_language not in {"auto", "en", "de"}:
                         abort(400, "Please select a supported bot language.")
                     cfg["bot_language"] = selected_bot_language
+                if settings_section == "general":
+                    for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
+                        field = f"automod_whitelist_{kind}s"
+                        selected = request.form.getlist(field)
+                        if any(value not in allowed_ids for value in selected):
+                            abort(400, "Ungültige AutoMod-Whitelist-Auswahl.")
+                        cfg[f"protection_automod_whitelist_{kind}_ids"] = sorted({int(value) for value in selected if value.isdigit()})
                 if settings_section == "channels":
                     for key in CHANNEL_SETTINGS:
                         if key not in request.form:
@@ -6700,7 +6712,7 @@ def guild_page(guild_id):
                         abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
                     secure_cfg["blocked_domains"] = domains
                     save_security_guild_state(guild.id, secure_cfg)
-                    whitelist_modules = ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod", "honeypot")
+                    whitelist_modules = ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke")
                     for module in whitelist_modules:
                         for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
                             field = f"protection_whitelist:{module}:{kind}s"
@@ -6867,8 +6879,14 @@ def guild_page(guild_id):
                         f'</select><div class="protection-timeout"{timeout_hidden}>'
                         f'<label for="{timeout_key}">Timeout duration (minutes)</label>'
                         f'<input id="{timeout_key}" name="{timeout_key}" type="number" min="1" max="1440" value="{minutes}" required>'
-                        '</div></article>'
+                        '</div>'
                     )
+                    whitelist_slug = {"raid_action": "anti_raid", "anti_ping_action": "ping"}.get(key, key.removesuffix("_action"))
+                    selected_roles = {str(value) for value in cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []) if str(value).isdigit()}
+                    selected_channels = {str(value) for value in cfg.get(f"protection_{whitelist_slug}_whitelist_channel_ids", []) if str(value).isdigit()}
+                    role_options = ''.join('<option value="' + str(role_id) + '"' + (' selected' if str(role_id) in selected_roles else '') + '>' + html.escape(role_name) + '</option>' for role_id, role_name in roles)
+                    channel_options = ''.join('<option value="' + str(channel_id) + '"' + (' selected' if str(channel_id) in selected_channels else '') + '>' + html.escape(channel_name) + '</option>' for channel_id, channel_name in channels)
+                    settings_html += '<h5>Whitelist – nur ' + label + '</h5><label for="wl-' + whitelist_slug + '-roles">Ausgenommene Rollen</label><select id="wl-' + whitelist_slug + '-roles" name="protection_whitelist:' + whitelist_slug + ':roles" multiple size="3">' + role_options + '</select><label for="wl-' + whitelist_slug + '-channels">Ausgenommene Kanäle</label><select id="wl-' + whitelist_slug + '-channels" name="protection_whitelist:' + whitelist_slug + ':channels" multiple size="3">' + channel_options + '</select></article>'
                 settings_html += '</div></section>'
             settings_html += (
                 '<script>'
@@ -6898,21 +6916,7 @@ def guild_page(guild_id):
             settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
             blocked_domains = secure_cfg.get("blocked_domains", [])
             settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
-            whitelist_cards = [
-                ("anti_scam", "Anti-Scam"),
-                ("anti_invite", "Anti-Invite"), ("anti_link", "Anti-Link / Webhook"), ("ping", "Ping Protection"),
-                ("anti_alt", "Anti-Alt"), ("anti_raid", "Anti-Raid"), ("anti_nuke", "Anti-Nuke"),
-                ("anti_spam", "Anti-Spam"), ("anti_flood", "Anti-Flood"),
-                ("automod", "AutoMod"), ("honeypot", "Honeypot"),
-            ]
-            settings_html += '<section class="protection-group"><h3>🧾 Separate Whitelists</h3><p class="muted">Jedes Schutzsystem hat eine eigene Whitelist. Rollen oder Kanäle hier gelten nur für das jeweilige System und sind nicht an andere Regeln gebunden.</p><div class="protection-grid">'
-            for slug, label in whitelist_cards:
-                selected_roles = {str(value) for value in cfg.get(f"protection_{slug}_whitelist_role_ids", []) if str(value).isdigit()}
-                selected_channels = {str(value) for value in cfg.get(f"protection_{slug}_whitelist_channel_ids", []) if str(value).isdigit()}
-                role_options = ''.join('<option value="' + str(role_id) + '"' + (' selected' if str(role_id) in selected_roles else '') + '>' + html.escape(role_name) + '</option>' for role_id, role_name in roles)
-                channel_options = ''.join('<option value="' + str(channel_id) + '"' + (' selected' if str(channel_id) in selected_channels else '') + '>' + html.escape(channel_name) + '</option>' for channel_id, channel_name in channels)
-                settings_html += '<article class="protection-card"><h4>' + label + ' · Whitelist</h4><label for="wl-' + slug + '-roles">Ausgenommene Rollen</label><select id="wl-' + slug + '-roles" name="protection_whitelist:' + slug + ':roles" multiple size="4">' + role_options + '</select><small>Mit Strg/Cmd mehrere Rollen auswählen.</small><label for="wl-' + slug + '-channels">Ausgenommene Kanäle</label><select id="wl-' + slug + '-channels" name="protection_whitelist:' + slug + ':channels" multiple size="4">' + channel_options + '</select><small>Mit Strg/Cmd mehrere Kanäle auswählen.</small></article>'
-            settings_html += '</div></section>'
+
         if request.args.get("saved") == "1":
             settings_html += '<div class="notice">✅ Changes saved successfully.</div>'
         settings_html += '<div style="display:flex;justify-content:flex-end;margin-top:18px"><button type="submit">💾 Save changes</button></div>'
