@@ -12458,6 +12458,12 @@ def start_dashboard(bot, config, save_json, guild_config):
         print("[DASHBOARD] AI image generator routes registered.", flush=True)
     except Exception as exc:
         print(f"[DASHBOARD] AI image generator route registration failed: {type(exc).__name__}: {exc}", flush=True)
+    try:
+        import ironwolf_studios
+        ironwolf_studios.register(app, _authorized_guild, _require_login, _csrf_ok, _csrf_field, _render)
+        print("[DASHBOARD] IronWolf Studios website builder routes registered.", flush=True)
+    except Exception as exc:
+        print(f"[DASHBOARD] IronWolf Studios route registration failed: {type(exc).__name__}: {exc}", flush=True)
     if not _env("DASHBOARD_SECRET_KEY"):
         print("[DASHBOARD] WARNING: DASHBOARD_SECRET_KEY is not set; sessions will reset on restart.", flush=True)
     port = int(os.getenv("PORT", "8080"))
