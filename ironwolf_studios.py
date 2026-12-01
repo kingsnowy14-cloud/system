@@ -207,9 +207,9 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
             contents.append({"role": item["role"], "parts": [{"text": str(item.get("text", ""))[:3500]}]})
     user_parts = [{"text":
         "Discord-Server: " + guild_name +
-        "\\nBestehende Website (nur bei Änderung bearbeiten): " + json.dumps(existing or {}, ensure_ascii=False)[:12000] +
-        ("\\nLogo hochgeladen: " + logo if logo else "") +
-        "\\nNeue Nachricht: " + message[:3500]}]
+        "\nBestehende Website (nur bei Änderung bearbeiten): " + json.dumps(existing or {}, ensure_ascii=False)[:12000] +
+        ("\nLogo hochgeladen: " + logo if logo else "") +
+        "\nNeue Nachricht: " + message[:3500]}]
     if logo:
         logo_file = _MEDIA / str(logo).rsplit("/", 1)[-1]
         if logo_file.is_file():
