@@ -3118,13 +3118,13 @@ def _whitelist_picker(field_name, items, selected, label, picker_id):
     count = len(selected)
     return (
         '<div class="wl-picker" id="' + html.escape(picker_id, quote=True) + '">'
+        '<input class="wl-search" type="search" placeholder="🔎 Rolle oder Kanal suchen…" aria-label="' + html.escape(label, quote=True) + ' durchsuchen">'
         '<details><summary><strong>' + html.escape(label) + '</strong><span class="wl-count">' + str(count) + ' ausgewählt</span></summary>'
-        '<input class="wl-search" type="search" placeholder="Suchen…" aria-label="' + html.escape(label, quote=True) + ' durchsuchen">'
         '<div class="wl-options">' + (''.join(rows) if rows else '<small>Keine Einträge vorhanden.</small>') + '</div>'
         '</details></div>'
         '<style>.wl-picker{margin:8px 0 12px}.wl-picker details{border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:rgba(127,127,127,.035)}'
         '.wl-picker summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;list-style:none}.wl-picker summary::-webkit-details-marker{display:none}'
-        '.wl-count{font-size:12px;color:var(--muted);white-space:nowrap}.wl-search{width:100%;box-sizing:border-box;margin:10px 0 7px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:inherit}'
+        '.wl-count{font-size:12px;color:var(--muted);white-space:nowrap}.wl-search{width:100%;box-sizing:border-box;margin:0 0 8px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:inherit}'
         '.wl-options{max-height:180px;overflow:auto;display:grid;gap:3px}.wl-option{display:flex!important;align-items:center;gap:9px;padding:7px 8px;border-radius:7px;cursor:pointer;font-weight:400!important;margin:0!important}'
         '.wl-option:hover{background:rgba(127,127,127,.10)}.wl-option input{width:auto!important;margin:0}</style>'
         '<script>(function(){if(window.__iwWhitelistPicker)return;window.__iwWhitelistPicker=true;'
@@ -6877,113 +6877,124 @@ def guild_page(guild_id):
             if protection_module:
                 settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
                 settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. Andere Schutzmodule bleiben unverändert.</p>'
-            settings_html += (
-                '<div class="notice" style="margin-bottom:18px"><strong>One control panel for your server protection.</strong> '
-                'Enable the protections you need, choose one response per system, and set a timeout only when Timeout is selected. '
-                'All settings are saved for this Discord server.</div>'
-                '<style>'
-                '.protection-group{margin:18px 0;padding:16px;border:1px solid var(--border);border-radius:16px;background:rgba(127,127,127,.035)}'
-                '.protection-group h3{margin:0 0 6px}.protection-group>p{margin:0 0 14px}'
-                '.protection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}'
-                '.protection-card{padding:14px;border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.045);min-width:0}'
-                '.protection-card h4{margin:0 0 5px;font-size:15px}.protection-card p{font-size:12px;color:var(--muted);margin:0 0 12px;min-height:32px}'
-                '.protection-card label{display:block;font-size:12px;font-weight:700;margin:8px 0 5px}'
-                '.protection-card select,.protection-card input[type=number]{width:100%;box-sizing:border-box}'
-                '.protection-timeout[hidden]{display:none}'
-                '</style>'
-            )
-            for key in ("anti_nuke_enabled", "anti_raid_enabled"):
-                if protection_module and key != ("anti_nuke_enabled" if protection_module == "anti_nuke" else "anti_raid_enabled"):
-                    continue
-                if protection_module and protection_module not in {"anti_nuke", "anti_raid"}:
-                    continue
-                label = BOOL_SETTINGS[key]
-                checked = " checked" if cfg.get(key, False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
-            protection_groups = [
-                ("💬 Message protection", "Detects disruptive message patterns and suspicious content.", [
-                    ("anti_spam_action", "Anti-Spam", "Detects repeated or unsolicited messages.", "timeout", "anti_spam_timeout_minutes", 2),
-                    ("anti_flood_action", "Anti-Flood", "Detects rapid message bursts in a short period.", "timeout", "anti_flood_timeout_minutes", 2),
-                    ("anti_scam_action", "Anti-Scam", "Detects suspicious scam content and malicious links.", "warn", "anti_scam_timeout_minutes", 5),
-                ]),
-                ("🔗 Link & invite protection", "Control how suspicious links and unauthorized invites are handled.", [
-                    ("anti_invite_action", "Anti-Invite", "Detects Discord invite links that are not allowed.", "warn", "anti_invite_timeout_minutes", 5),
-                    ("anti_link_action", "Anti-Link / Webhook", "Checks links posted by members and webhooks.", "warn", "anti_link_timeout_minutes", 5),
-                ]),
-                ("🛡️ Member & server protection", "Protect members, roles, and the server during suspicious activity.", [
-                    ("anti_ping_action", "Ping Protection", "Detects mentions of protected users or roles.", "warn", "anti_ping_timeout_minutes", 5),
-                    ("anti_alt_action", "Anti-Alt", "Responds to newly created accounts based on your configured checks.", "warn", "anti_alt_timeout_minutes", 5),
-                    ("raid_action", "Anti-Raid", "Responds to bursts of new members during a raid event.", "timeout", "raid_timeout_minutes", 10),
-                    ("anti_nuke_action", "Anti-Nuke", "Responds to suspicious destructive server actions.", "kick", "anti_nuke_timeout_minutes", 5),
-                ]),
-            ]
-            for group_title, group_help, systems in protection_groups:
-                if protection_module:
-                    systems = [item for item in systems if {"anti_spam_action":"anti_spam","anti_flood_action":"anti_flood","anti_scam_action":"anti_scam","anti_invite_action":"anti_invite","anti_link_action":"anti_link","anti_ping_action":"ping","anti_alt_action":"anti_alt","raid_action":"anti_raid","anti_nuke_action":"anti_nuke"}.get(item[0]) == protection_module]
-                    if not systems:
+            if protection_module == "automod":
+                settings_html += '<h3>🤖 AutoMod</h3><p class="muted">AutoMod hat eigene Einstellungen und eine eigene Whitelist. Welcome-Nachrichten werden hier nicht angezeigt.</p>'
+                checked = " checked" if cfg.get("automod_enabled", False) else ""
+                settings_html += f'<div class="check"><input type="checkbox" id="automod_enabled" name="automod_enabled"{checked}><label for="automod_enabled">AutoMod aktivieren</label></div>'
+                for key, label, minimum, maximum, default in (("automod_threshold", "Nachrichten bis zur Spam-Erkennung", 3, 20, 6), ("automod_window_seconds", "Erkennungszeitraum (Sekunden)", 3, 30, 8), ("automod_timeout_minutes", "Timeout-Dauer (Minuten)", 1, 60, 2)):
+                    value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
+                    settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
+                settings_html += '<h4>AutoMod-Whitelist</h4>'
+                settings_html += _whitelist_picker("protection_whitelist:automod:roles", roles, cfg.get("protection_automod_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-automod-roles")
+                settings_html += _whitelist_picker("protection_whitelist:automod:channels", channels, cfg.get("protection_automod_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-automod-channels")
+            if protection_module != "automod":
+                settings_html += (
+                    '<div class="notice" style="margin-bottom:18px"><strong>One control panel for your server protection.</strong> '
+                    'Enable the protections you need, choose one response per system, and set a timeout only when Timeout is selected. '
+                    'All settings are saved for this Discord server.</div>'
+                    '<style>'
+                    '.protection-group{margin:18px 0;padding:16px;border:1px solid var(--border);border-radius:16px;background:rgba(127,127,127,.035)}'
+                    '.protection-group h3{margin:0 0 6px}.protection-group>p{margin:0 0 14px}'
+                    '.protection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}'
+                    '.protection-card{padding:14px;border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.045);min-width:0}'
+                    '.protection-card h4{margin:0 0 5px;font-size:15px}.protection-card p{font-size:12px;color:var(--muted);margin:0 0 12px;min-height:32px}'
+                    '.protection-card label{display:block;font-size:12px;font-weight:700;margin:8px 0 5px}'
+                    '.protection-card select,.protection-card input[type=number]{width:100%;box-sizing:border-box}'
+                    '.protection-timeout[hidden]{display:none}'
+                    '</style>'
+                )
+                for key in ("anti_nuke_enabled", "anti_raid_enabled"):
+                    if protection_module and key != ("anti_nuke_enabled" if protection_module == "anti_nuke" else "anti_raid_enabled"):
                         continue
-                settings_html += f'<section class="protection-group"><h3>{group_title}</h3><p class="muted">{group_help}</p><div class="protection-grid">'
-                for key, label, description, default_action, timeout_key, default_minutes in systems:
-                    selected_action = str(cfg.get(key, default_action)).lower()
-                    if selected_action not in {"warn", "timeout", "kick", "ban"}:
-                        selected_action = default_action
-                    try:
-                        minutes = max(1, min(1440, int(cfg.get(timeout_key, default_minutes) or default_minutes)))
-                    except (TypeError, ValueError):
-                        minutes = default_minutes
-                    settings_html += (
-                        f'<article class="protection-card" id="protection-{key}"><h4>{label}</h4><p>{description}</p>'
-                        f'<label for="{key}">When detected</label><select class="protection-action" id="{key}" name="{key}" data-timeout="{timeout_key}">'
-                    )
-                    for action_value, action_label in (("warn", "Warn"), ("timeout", "Timeout"), ("kick", "Kick"), ("ban", "Ban")):
-                        selected = " selected" if selected_action == action_value else ""
-                        settings_html += f'<option value="{action_value}"{selected}>{action_label}</option>'
-                    timeout_hidden = "" if selected_action == "timeout" else " hidden"
-                    settings_html += (
-                        f'</select><div class="protection-timeout"{timeout_hidden}>'
-                        f'<label for="{timeout_key}">Timeout duration (minutes)</label>'
-                        f'<input id="{timeout_key}" name="{timeout_key}" type="number" min="1" max="1440" value="{minutes}" required>'
-                        '</div>'
-                    )
-                    threshold_key = {"raid_action": "raid_threshold", "anti_nuke_action": "anti_nuke_threshold"}.get(key)
-                    if threshold_key:
-                        threshold_meta = NUMBER_SETTINGS[threshold_key]
-                        threshold_value = max(threshold_meta["min"], min(threshold_meta["max"], int(cfg.get(threshold_key, threshold_meta["default"]) or threshold_meta["default"])))
-                        settings_html += f'<label for="{threshold_key}">{html.escape(threshold_meta["label"])}</label><input id="{threshold_key}" name="{threshold_key}" type="number" min="{threshold_meta["min"]}" max="{threshold_meta["max"]}" value="{threshold_value}" required><small>{html.escape(threshold_meta["help"])}</small>'
-                    whitelist_slug = {"raid_action": "anti_raid", "anti_ping_action": "ping"}.get(key, key.removesuffix("_action"))
-                    settings_html += '<h5>Whitelist – nur ' + label + '</h5>'
-                    settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":roles", roles, cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-" + whitelist_slug + "-roles")
-                    settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":channels", channels, cfg.get(f"protection_{whitelist_slug}_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-" + whitelist_slug + "-channels")
-                    settings_html += '</article>'
-                settings_html += '</div></section>'
-            settings_html += (
-                '<script>'
-                'document.querySelectorAll(".protection-action").forEach(select=>{'
-                'const update=()=>{const box=select.parentElement.querySelector(".protection-timeout");'
-                'if(box){box.hidden=select.value!=="timeout";}};'
-                'select.addEventListener("change",update);update();});'
-                '</script>'
-            )
-            for key, meta in NUMBER_SETTINGS.items():
-                value = int(cfg.get(key, meta["default"]) or meta["default"])
-                value = max(meta["min"], min(meta["max"], value))
-                settings_html += f'<label for="{key}">{html.escape(meta["label"])}</label><small>{html.escape(meta["help"])}</small><input id="{key}" name="{key}" type="number" min="{meta["min"]}" max="{meta["max"]}" step="1" value="{value}" required>'
-            from security_suite import guild_state as security_guild_state
-            secure_cfg = security_guild_state(guild.id)
-            settings_html += '<section class="protection-group"><h3>⚙️ Advanced security settings</h3><p class="muted">Additional checks, verification roles, logging, and custom blocked domains.</p>'
-            for key, label in [("secure_alt_alerts_enabled", "Enable alerts for very new accounts"), ("secure_scam_enabled", "Enable link and scam filter")]:
-                source_key = "alt_alerts_enabled" if key == "secure_alt_alerts_enabled" else "scam_enabled"
-                checked = " checked" if secure_cfg.get(source_key, False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{label}</label></div>'
-            alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
-            settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
-            secure_channels = options(channels, secure_cfg.get("log_channel_id"))
-            settings_html += '<label for="secure_log_channel">Security log channel</label><select id="secure_log_channel" name="secure_log_channel">' + secure_channels + '</select>'
-            settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
-            settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
-            settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
-            blocked_domains = secure_cfg.get("blocked_domains", [])
-            settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
+                    if protection_module and protection_module not in {"anti_nuke", "anti_raid"}:
+                        continue
+                    label = BOOL_SETTINGS[key]
+                    checked = " checked" if cfg.get(key, False) else ""
+                    settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+                protection_groups = [
+                    ("💬 Message protection", "Detects disruptive message patterns and suspicious content.", [
+                        ("anti_spam_action", "Anti-Spam", "Detects repeated or unsolicited messages.", "timeout", "anti_spam_timeout_minutes", 2),
+                        ("anti_flood_action", "Anti-Flood", "Detects rapid message bursts in a short period.", "timeout", "anti_flood_timeout_minutes", 2),
+                        ("anti_scam_action", "Anti-Scam", "Detects suspicious scam content and malicious links.", "warn", "anti_scam_timeout_minutes", 5),
+                    ]),
+                    ("🔗 Link & invite protection", "Control how suspicious links and unauthorized invites are handled.", [
+                        ("anti_invite_action", "Anti-Invite", "Detects Discord invite links that are not allowed.", "warn", "anti_invite_timeout_minutes", 5),
+                        ("anti_link_action", "Anti-Link / Webhook", "Checks links posted by members and webhooks.", "warn", "anti_link_timeout_minutes", 5),
+                    ]),
+                    ("🛡️ Member & server protection", "Protect members, roles, and the server during suspicious activity.", [
+                        ("anti_ping_action", "Ping Protection", "Detects mentions of protected users or roles.", "warn", "anti_ping_timeout_minutes", 5),
+                        ("anti_alt_action", "Anti-Alt", "Responds to newly created accounts based on your configured checks.", "warn", "anti_alt_timeout_minutes", 5),
+                        ("raid_action", "Anti-Raid", "Responds to bursts of new members during a raid event.", "timeout", "raid_timeout_minutes", 10),
+                        ("anti_nuke_action", "Anti-Nuke", "Responds to suspicious destructive server actions.", "kick", "anti_nuke_timeout_minutes", 5),
+                    ]),
+                ]
+                for group_title, group_help, systems in protection_groups:
+                    if protection_module:
+                        systems = [item for item in systems if {"anti_spam_action":"anti_spam","anti_flood_action":"anti_flood","anti_scam_action":"anti_scam","anti_invite_action":"anti_invite","anti_link_action":"anti_link","anti_ping_action":"ping","anti_alt_action":"anti_alt","raid_action":"anti_raid","anti_nuke_action":"anti_nuke"}.get(item[0]) == protection_module]
+                        if not systems:
+                            continue
+                    settings_html += f'<section class="protection-group"><h3>{group_title}</h3><p class="muted">{group_help}</p><div class="protection-grid">'
+                    for key, label, description, default_action, timeout_key, default_minutes in systems:
+                        selected_action = str(cfg.get(key, default_action)).lower()
+                        if selected_action not in {"warn", "timeout", "kick", "ban"}:
+                            selected_action = default_action
+                        try:
+                            minutes = max(1, min(1440, int(cfg.get(timeout_key, default_minutes) or default_minutes)))
+                        except (TypeError, ValueError):
+                            minutes = default_minutes
+                        settings_html += (
+                            f'<article class="protection-card" id="protection-{key}"><h4>{label}</h4><p>{description}</p>'
+                            f'<label for="{key}">When detected</label><select class="protection-action" id="{key}" name="{key}" data-timeout="{timeout_key}">'
+                        )
+                        for action_value, action_label in (("warn", "Warn"), ("timeout", "Timeout"), ("kick", "Kick"), ("ban", "Ban")):
+                            selected = " selected" if selected_action == action_value else ""
+                            settings_html += f'<option value="{action_value}"{selected}>{action_label}</option>'
+                        timeout_hidden = "" if selected_action == "timeout" else " hidden"
+                        settings_html += (
+                            f'</select><div class="protection-timeout"{timeout_hidden}>'
+                            f'<label for="{timeout_key}">Timeout duration (minutes)</label>'
+                            f'<input id="{timeout_key}" name="{timeout_key}" type="number" min="1" max="1440" value="{minutes}" required>'
+                            '</div>'
+                        )
+                        threshold_key = {"raid_action": "raid_threshold", "anti_nuke_action": "anti_nuke_threshold"}.get(key)
+                        if threshold_key:
+                            threshold_meta = NUMBER_SETTINGS[threshold_key]
+                            threshold_value = max(threshold_meta["min"], min(threshold_meta["max"], int(cfg.get(threshold_key, threshold_meta["default"]) or threshold_meta["default"])))
+                            settings_html += f'<label for="{threshold_key}">{html.escape(threshold_meta["label"])}</label><input id="{threshold_key}" name="{threshold_key}" type="number" min="{threshold_meta["min"]}" max="{threshold_meta["max"]}" value="{threshold_value}" required><small>{html.escape(threshold_meta["help"])}</small>'
+                        whitelist_slug = {"raid_action": "anti_raid", "anti_ping_action": "ping"}.get(key, key.removesuffix("_action"))
+                        settings_html += '<h5>Whitelist – nur ' + label + '</h5>'
+                        settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":roles", roles, cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-" + whitelist_slug + "-roles")
+                        settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":channels", channels, cfg.get(f"protection_{whitelist_slug}_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-" + whitelist_slug + "-channels")
+                        settings_html += '</article>'
+                    settings_html += '</div></section>'
+                settings_html += (
+                    '<script>'
+                    'document.querySelectorAll(".protection-action").forEach(select=>{'
+                    'const update=()=>{const box=select.parentElement.querySelector(".protection-timeout");'
+                    'if(box){box.hidden=select.value!=="timeout";}};'
+                    'select.addEventListener("change",update);update();});'
+                    '</script>'
+                )
+                for key, meta in NUMBER_SETTINGS.items():
+                    value = int(cfg.get(key, meta["default"]) or meta["default"])
+                    value = max(meta["min"], min(meta["max"], value))
+                    settings_html += f'<label for="{key}">{html.escape(meta["label"])}</label><small>{html.escape(meta["help"])}</small><input id="{key}" name="{key}" type="number" min="{meta["min"]}" max="{meta["max"]}" step="1" value="{value}" required>'
+                from security_suite import guild_state as security_guild_state
+                secure_cfg = security_guild_state(guild.id)
+                settings_html += '<section class="protection-group"><h3>⚙️ Advanced security settings</h3><p class="muted">Additional checks, verification roles, logging, and custom blocked domains.</p>'
+                for key, label in [("secure_alt_alerts_enabled", "Enable alerts for very new accounts"), ("secure_scam_enabled", "Enable link and scam filter")]:
+                    source_key = "alt_alerts_enabled" if key == "secure_alt_alerts_enabled" else "scam_enabled"
+                    checked = " checked" if secure_cfg.get(source_key, False) else ""
+                    settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{label}</label></div>'
+                alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
+                settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
+                secure_channels = options(channels, secure_cfg.get("log_channel_id"))
+                settings_html += '<label for="secure_log_channel">Security log channel</label><select id="secure_log_channel" name="secure_log_channel">' + secure_channels + '</select>'
+                settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
+                settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
+                settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
+                blocked_domains = secure_cfg.get("blocked_domains", [])
+                settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea></section>'
 
         if request.args.get("saved") == "1":
             settings_html += '<div class="notice">✅ Changes saved successfully.</div>'
@@ -7252,7 +7263,7 @@ def guild_security_center(guild_id):
     items = [
         ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security&module=anti_raid#settings-panel"),
         ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security&module=anti_nuke#settings-panel"),
-        ("🤖", "AutoMod", "Aktiviert die automatische Spam- und Flood-Erkennung.", f"/guild/{gid}?section=general#automod_enabled"),
+        ("🤖", "AutoMod", "Aktiviert die automatische Spam- und Flood-Erkennung.", f"/guild/{gid}?section=security&module=automod#settings-panel"),
         ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security&module=anti_scam#settings-panel"),
         ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security&module=anti_invite#settings-panel"),
         ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security&module=anti_link#settings-panel"),
