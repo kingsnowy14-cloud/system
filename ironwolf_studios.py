@@ -47,6 +47,19 @@ def _safe_url(value):
     return parsed.geturl() if parsed.scheme in {"https", "http"} and parsed.netloc and not parsed.username and not parsed.password else ""
 
 
+def _discord_invite(value):
+    target = _safe_url(value)
+    parsed = urlparse(target)
+    host = (parsed.hostname or "").lower()
+    if host not in {"discord.gg", "www.discord.gg", "discord.com", "www.discord.com"}:
+        return ""
+    if host.endswith("discord.com") and not parsed.path.startswith("/invite/"):
+        return ""
+    if host.endswith("discord.gg") and not parsed.path.strip("/"):
+        return ""
+    return target
+
+
 def _links(raw):
     result = []
     for line in str(raw or "").splitlines()[:20]:
@@ -113,6 +126,11 @@ def _page(site):
         f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(item["label"])} <span>↗</span></a>'
         for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url"))
     )
+    invite = _discord_invite(site.get("discord_invite"))
+    invite_html = (
+        f'<a class="discord-invite" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">💬 Discord beitreten</a>'
+        if invite else '<span class="invite-missing">Discord-Invite folgt</span>'
+    )
     return f"""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · IronWolf Studios</title><meta name="description" content="{description[:300]}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
@@ -129,13 +147,15 @@ section{{margin-top:34px;padding:28px;border:1px solid #ffffff16;border-radius:2
 .gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}}figure{{margin:0;overflow:hidden;border-radius:14px;background:#0004}}figure img{{width:100%;height:230px;object-fit:cover;display:block}}
 .links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}}.link-card{{padding:16px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:13px;background:#ffffff08;color:#f4f8fc;text-decoration:none;font-weight:800}}.link-card span{{float:right;color:var(--accent)}}
 footer{{text-align:center;color:#71869a;font-size:12px;padding:28px;border-top:1px solid #ffffff12}}footer strong{{color:#a7dfff}}
+.discord-invite{{display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:var(--accent);color:#07111d;text-decoration:none;font-weight:900;font-size:14px}}
+.invite-missing{{display:block;margin-top:10px;color:#71869a}}
 @media(max-width:600px){{main{{margin:24px auto}}section{{padding:20px}}}}
 </style></head><body><nav>🐺 IRONWOLF <span>STUDIOS</span></nav><main>
 <header class="hero"><div class="eyebrow">Community website</div><h1>{title}</h1><p class="lead">{description}</p>{hero_html}</header>
 {('<section><h2>Über uns</h2><p>'+about+'</p></section>') if about else ''}
 {('<section><h2>Galerie</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
 {('<section><h2>Links & Community</h2><div class="links">'+links+'</div></section>') if links else ''}
-</main><footer>Made with <strong>IronWolf Studios</strong></footer></body></html>"""
+</main><footer>Made with <strong>IronWolf Studios</strong><br>{invite_html}</footer></body></html>"""
 
 
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
@@ -162,6 +182,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 for other_id, other in store.items():
                     if other_id != key and isinstance(other, dict) and other.get("slug") == slug:
                         abort(409, "Dieser Website-Link ist bereits vergeben. Wähle einen anderen Namen.")
+            discord_invite = _discord_invite(request.form.get("discord_invite", ""))
+            if not discord_invite:
+                abort(400, "Bitte gib einen gültigen Discord-Invite-Link ein (discord.gg/... oder discord.com/invite/...).")
             accent = request.form.get("accent", "#58c7ff")
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
                 abort(400, "Ungültige Akzentfarbe.")
@@ -175,6 +198,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 "guild_id": key, "guild_name": guild.name, "slug": slug,
                 "title": title, "description": description, "about": about,
                 "accent": accent, "hero_image": hero_image,
+                "discord_invite": discord_invite,
                 "images": images, "links": _links(request.form.get("links", "")),
                 "updated_by": str(session.get("user_id", "")),
             }
@@ -193,6 +217,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
             + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
             + '<label>Kurze Beschreibung</label><input name="description" maxlength="300" value="' + html.escape(site.get("description", ""), quote=True) + '">'
+            + '<label>Discord-Invite-Link (Pflichtfeld)</label><input name="discord_invite" type="url" required placeholder="https://discord.gg/deinserver" value="' + html.escape(site.get("discord_invite", ""), quote=True) + '">'
+            + '<p class="muted">Dieser Link erscheint als „Discord beitreten“-Button direkt unter „Made with IronWolf Studios“.</p>'
             + '<label>Über deinen Server</label><textarea name="about" maxlength="6000" rows="8">' + html.escape(site.get("about", "")) + '</textarea>'
             + '<label>Akzentfarbe</label><input type="color" name="accent" value="' + html.escape(site.get("accent", "#58c7ff"), quote=True) + '">'
             + '<label>Titelbild / Banner (JPG, PNG, WEBP, GIF; max. 4 MB)</label><input type="file" name="hero_image" accept="image/jpeg,image/png,image/webp,image/gif">'
