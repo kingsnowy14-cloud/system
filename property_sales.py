@@ -99,7 +99,7 @@ class PropertyTicketView(discord.ui.View):
         item.update({"sold": True, "buyer_id": match.group(1), "sold_by": str(interaction.user.id)})
         _save()
         await self.cog.refresh_listing(interaction.guild, item)
-        await interaction.response.send_message(f"🏡 {item['name']} was sold to <@{match.group(1)}> .")
+        await interaction.response.send_message(f"🏡 {item['name']} was sold to <@{match.group(1)}>.")
 
     @discord.ui.button(label="Close ticket", style=discord.ButtonStyle.danger, custom_id="bloodfang:property:close")
     async def close(self, interaction, button):
