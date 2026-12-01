@@ -13391,15 +13391,7 @@ async def on_ready():
     if not _social_alert_task_started:
         _social_alert_task_started = True
         asyncio.create_task(social_alert_loop())
-    if os.getenv("DASHBOARD_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"} and not getattr(bot, "_dashboard_started", False):
-        try:
-            from dashboard import start_dashboard
-            start_dashboard(bot, config, save_json, guild_config)
-            print(f"Dashboard startup requested (PORT={os.getenv('PORT', '8080')}).", flush=True)
-        except Exception as exc:
-            print(f"Could not start dashboard: {type(exc).__name__}: {exc}", flush=True)
-    elif os.getenv("DASHBOARD_ENABLED", "true").strip().lower() not in {"1", "true", "yes", "on"}:
-        print("Dashboard disabled: set DASHBOARD_ENABLED=true in Railway Variables.", flush=True)
+
 
 
 @bot.tree.error
@@ -14463,4 +14455,15 @@ setup_wolfguard(bot, guild_config, config, data, save_json, CONFIG_FILE, DATA_FI
 if __name__ == "__main__":
     if not TOKEN:
         raise RuntimeError("DISCORD_TOKEN environment variable is missing.")
+    # Start the HTTP dashboard independently of Discord gateway readiness.
+    # This keeps the website available even while Discord is reconnecting.
+    if os.getenv("DASHBOARD_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}:
+        try:
+            from dashboard import start_dashboard
+            start_dashboard(bot, config, save_json, guild_config)
+            print(f"Dashboard startup requested (PORT={os.getenv('PORT', '8080')}).", flush=True)
+        except Exception as exc:
+            print(f"Could not start dashboard: {type(exc).__name__}: {exc}", flush=True)
+    else:
+        print("Dashboard disabled: set DASHBOARD_ENABLED=true in Railway Variables.", flush=True)
     bot.run(TOKEN)
