@@ -6657,6 +6657,31 @@ def guild_page(guild_id):
                             abort(400, "Ungültiger Kanal oder ungültige Kategorie ausgewählt.")
                         cfg[key] = int(raw) if raw else None
                 if settings_section == "security":
+                    if "protection_logs_enabled" in request.form:
+                        cfg["protection_logs_enabled"] = request.form.get("protection_logs_enabled") == "on"
+                    if "protection_log_channel_id" in request.form:
+                        raw_global_log = request.form.get("protection_log_channel_id", "").strip()
+                        if raw_global_log and raw_global_log not in channel_ids:
+                            abort(400, "Select a valid global protection log channel.")
+                        cfg["protection_log_channel_id"] = int(raw_global_log) if raw_global_log else None
+                    if "protection_alert_role_id" in request.form:
+                        raw_alert_role = request.form.get("protection_alert_role_id", "").strip()
+                        if raw_alert_role and raw_alert_role not in role_ids:
+                            abort(400, "Select a valid protection alert role.")
+                        cfg["protection_alert_role_id"] = int(raw_alert_role) if raw_alert_role else None
+                    log_systems = ("automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "verification", "lockdown", "backup")
+                    if not isinstance(cfg.get("protection_log_channels"), dict):
+                        cfg["protection_log_channels"] = {}
+                    for log_system in log_systems:
+                        field = f"protection_log_{log_system}"
+                        if field in request.form:
+                            raw_log = request.form.get(field, "").strip()
+                            if raw_log and raw_log not in channel_ids:
+                                abort(400, f"Select a valid log channel for {log_system}.")
+                            if raw_log:
+                                cfg["protection_log_channels"][log_system] = int(raw_log)
+                            else:
+                                cfg["protection_log_channels"].pop(log_system, None)
                     protection_module = request.form.get("protection_module", "").strip()
                     valid_protection_modules = {"automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}
                     if protection_module and protection_module not in valid_protection_modules:
@@ -6742,6 +6767,10 @@ def guild_page(guild_id):
                         cfg[key] = value
                     from security_suite import guild_state as security_guild_state, save_guild_state as save_security_guild_state
                     secure_cfg = security_guild_state(guild.id)
+                    secure_cfg["protection_logs_enabled"] = cfg.get("protection_logs_enabled", False)
+                    secure_cfg["global_log_channel_id"] = cfg.get("protection_log_channel_id")
+                    secure_cfg["alert_role_id"] = cfg.get("protection_alert_role_id")
+                    secure_cfg["log_channels"] = {key: value for key, value in cfg.get("protection_log_channels", {}).items() if key in ("verification", "lockdown", "backup", "anti_alt", "anti_scam")}
                     if "secure_alt_alerts_enabled" in request.form:
                         secure_cfg["alt_alerts_enabled"] = request.form.get("secure_alt_alerts_enabled") == "on"
                     try:
@@ -6768,7 +6797,7 @@ def guild_page(guild_id):
                         abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
                     if raw_domains is not None:
                         secure_cfg["blocked_domains"] = domains
-                    if any(key in request.form for key in ("secure_alt_alerts_enabled", "secure_alt_min_days", "secure_scam_enabled", "secure_log_channel", "secure_verify_channel", "secure_verified_role", "secure_unverified_role", "secure_blocked_domains")):
+                    if any(key in request.form for key in ("secure_alt_alerts_enabled", "secure_alt_min_days", "secure_scam_enabled", "secure_log_channel", "secure_verify_channel", "secure_verified_role", "secure_unverified_role", "secure_blocked_domains", "protection_logs_enabled", "protection_log_channel_id", "protection_alert_role_id")) or any(key.startswith("protection_log_") for key in request.form):
                         save_security_guild_state(guild.id, secure_cfg)
                     whitelist_modules = (protection_module,) if protection_module else ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod")
                     for module in whitelist_modules:
@@ -6882,6 +6911,17 @@ def guild_page(guild_id):
             protection_module = request.args.get("module", "").strip()
             if protection_module not in {"automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke"}:
                 protection_module = ""
+            if not protection_module:
+                logs_enabled = " checked" if cfg.get("protection_logs_enabled", False) else ""
+                settings_html += '<section class="protection-group"><h3>📋 Protection Logs</h3><p class="muted">Choose one global channel for all security events and/or a dedicated channel for each protection. Events go to both channels when both are set. The optional role is pinged once per incident, never @here or @everyone.</p>'
+                settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_enabled + '><label for="protection_logs_enabled">Enable Protection Logs</label></div>'
+                settings_html += '<label for="protection_log_channel_id">Global log channel (all protection systems)</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select>'
+                settings_html += '<label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select><h4>Dedicated log channels</h4>'
+                log_labels = [("automod","AutoMod"),("anti_spam","Anti-Spam"),("anti_flood","Anti-Flood"),("anti_scam","Anti-Scam"),("anti_invite","Anti-Invite"),("anti_link","Anti-Link / Webhook"),("ping","Ping Protection"),("anti_alt","Anti-Alt / New Accounts"),("anti_raid","Anti-Raid"),("anti_nuke","Anti-Nuke"),("verification","Verification"),("lockdown","Lockdown"),("backup","Backups")]
+                for log_system, log_label in log_labels:
+                    current_log = cfg.get("protection_log_channels", {}).get(log_system)
+                    settings_html += f'<label for="protection_log_{log_system}">{log_label}</label><select id="protection_log_{log_system}" name="protection_log_{log_system}">{options(channels, current_log)}</select>'
+                settings_html += '</section>'
             if protection_module:
                 settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
                 settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. Andere Schutzmodule bleiben unverändert.</p>'
