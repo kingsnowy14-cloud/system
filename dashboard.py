@@ -10326,6 +10326,16 @@ def guild_statts(guild_id):
     return _render(guild.name + " · Statts", body)
 
 
+def guild_voice_channel_options(guild, selected=None):
+    """Render safe options for voice channels in the selected guild."""
+    rows = ['<option value="">— Nicht zugewiesen —</option>']
+    for channel in sorted(guild.voice_channels, key=lambda item: (item.category.position if item.category else -1, item.position)):
+        mark = " selected" if str(channel.id) == str(selected or "") else ""
+        label = (channel.category.name + " / " if channel.category else "") + "🔊 " + channel.name
+        rows.append(f'<option value="{channel.id}"{mark}>{html.escape(label)}</option>')
+    return "".join(rows)
+
+
 def guild_text_channel_options(guild, selected=None):
     """Render safe options for text channels in the selected guild."""
     rows = []
@@ -10381,12 +10391,28 @@ def guild_server_statistics(guild_id):
             if str(previous.get("channel_id")) == str(destination.id) and previous.get("message_id"):
                 embed_settings["message_id"] = previous["message_id"]
             cfg["server_statistics_embed"] = embed_settings
-            # Disable the old individual voice-channel counters.
-            cfg["server_statistics_channels"] = {}
+
+            # Save one optional voice channel per statistic. These channels are
+            # renamed to their current counter value by the same five-minute worker.
+            voice_settings = {}
+            for key, _label, _template, _counter in stats_types:
+                raw_voice_id = request.form.get("voice_stat_" + key, "").strip()
+                if not raw_voice_id:
+                    continue
+                voice_channel = next(
+                    (channel for channel in guild.voice_channels if str(channel.id) == raw_voice_id),
+                    None,
+                ) if raw_voice_id.isdigit() else None
+                if voice_channel is None:
+                    abort(400, "Bitte gültige Sprachkanäle für die Statistik auswählen.")
+                voice_settings[key] = voice_channel.id
+            cfg["server_statistics_channels"] = voice_settings
             cfg.pop("server_statistics_channel", None)
             _save_json(data_path("config.json"), _config)
-            _audit_dashboard_change(guild.id, "Server-Statistik-Embed", session.get("user_id"),
-                                    f"Embed-Kanal #{destination.name}; ausgewählt: {len(selected_stats)}/6")
+            _audit_dashboard_change(
+                guild.id, "Server-Statistik-Embed und Sprachkanäle", session.get("user_id"),
+                f"Embed-Kanal #{destination.name}; {len(selected_stats)}/6 Embed-Werte; {len(voice_settings)}/6 Sprachkanäle",
+            )
             return redirect(url_for("guild_server_statistics", guild_id=gid, saved="1"))
         if action == "post_report":
             raw_channel_id = request.form.get("report_channel", "").strip()
@@ -10496,7 +10522,11 @@ def guild_server_statistics(guild_id):
         saved_embed = {}
     saved_channel = saved_embed.get("channel_id", cfg.get("server_statistics_report_channel"))
     selected_stats = set(saved_embed.get("selected_stats", [item[0] for item in stats_types]))
+    saved_voice = cfg.get("server_statistics_channels", {})
+    if not isinstance(saved_voice, dict):
+        saved_voice = {}
     stat_checks = []
+    voice_selects = []
     for key, label, _template, _counter in stats_types:
         checked = " checked" if key in selected_stats else ""
         stat_checks.append(
@@ -10504,18 +10534,26 @@ def guild_server_statistics(guild_id):
             '<input type="checkbox" name="embed_stat" value="' + key + '"' + checked + '>'
             + html.escape(label) + '</label>'
         )
+        voice_selects.append(
+            '<label>' + html.escape(label) + '<select name="voice_stat_' + key + '">'
+            + guild_voice_channel_options(guild, saved_voice.get(key))
+            + '</select></label>'
+        )
     body = (
-        '<section class="card"><h1>📊 Server-Statistik · Embed</h1>'
-        '<p class="muted">Wähle einen normalen Discord-Textkanal und alle sechs Statistikwerte aus. IronWolf erstellt dort eine einzige Embed-Nachricht und aktualisiert sie automatisch alle fünf Minuten. Wenn nicht alle sechs Werte ausgewählt sind, wird die Statistiknachricht ausgeblendet.</p>'
+        '<section class="card"><h1>📊 Server-Statistik · Embed & Sprachkanäle</h1>'
+        '<p class="muted">IronWolf sendet eine einzige Embed-Nachricht in den ausgewählten Textkanal und aktualisiert sie alle fünf Minuten. Zusätzlich kannst du für jede Statistik einen eigenen Sprachkanal auswählen. Dessen Name zeigt den aktuellen Zählerstand und wird ebenfalls alle fünf Minuten aktualisiert.</p>'
         + ('<p class="pill">Einstellungen gespeichert</p>' if request.args.get("saved") == "1" else '')
         + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="save_embed">'
-        + '<label>Discord-Textkanal<select name="embed_channel" required>'
+        + '<h3>Embed-Nachricht</h3><label>Discord-Textkanal<select name="embed_channel" required>'
         + '<option value="">— Textkanal auswählen —</option>'
         + guild_text_channel_options(guild, saved_channel)
-        + '</select></label><h3>Statistiken (alle sechs müssen ausgewählt sein)</h3>'
+        + '</select></label><h3>Statistiken im Embed (alle sechs müssen ausgewählt sein)</h3>'
         + ''.join(stat_checks)
-        + '<button type="submit">💾 Embed-Einstellungen speichern</button></form>'
-        + '<p class="muted">Benötigte Bot-Rechte im Kanal: Kanal ansehen, Nachrichten senden und Links einbetten. Die alten einzelnen Statistik-Sprachkanäle werden nicht mehr aktualisiert.</p>'
+        + '<h3>Voice-Chat-Kanäle als Live-Zähler (optional)</h3>'
+        + '<p class="muted">Wähle für jede Statistik einen eigenen Sprachkanal. Nicht zugewiesene Werte erhalten keinen Voice-Kanal.</p>'
+        + ''.join(voice_selects)
+        + '<button type="submit">💾 Einstellungen speichern</button></form>'
+        + '<p class="muted">Benötigte Rechte: Im Textkanal Kanal ansehen, Nachrichten senden und Links einbetten; für die Voice-Kanalnamen Kanal ansehen und Kanäle verwalten.</p>'
         + '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serverübersicht</a></p></section>'
     )
     return _render(guild.name + " · Server-Statistik", body)
