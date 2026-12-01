@@ -197,7 +197,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Zielgruppe/Zweck, Seitenanzahl und Seiteninhalte, Designentscheidung und Discord-Invite geklärt sein. "
         "Die Website darf maximal 5 Seiten haben. Erstelle für jede vereinbarte Seite echten, individuellen Inhalt. "
         "Bei einer Änderung darfst du ready=true setzen, sobald der Änderungswunsch eindeutig ist. "
-        "Wenn der Nutzer einen Sprachumschalter oder mehrere Sprachen verlangt, liefere im site-Objekt translations mit vollständigen Übersetzungen für jede gewünschte Sprache. Format: translations: {"en":{"title":"...","description":"...","pages":[{"title":"...","content":"..."}]},"de":{...}}. Übersetze alle Navigations- und Seiteninhalte vollständig und natürlich, ohne Inhalte zu kürzen oder zu erfinden. Wenn kein Sprachumschalter gewünscht ist, lasse translations leer. "
+        "Wenn der Nutzer einen Sprachumschalter Deutsch/Englisch oder DE/EN verlangt, liefere IMMER vollständige Übersetzungen für BEIDE Sprachen im site-Objekt translations: {de:{title,description,pages:[{title,content}]},en:{title,description,pages:[{title,content}]}}. Übersetze jede Seite vollständig und natürlich, einschließlich Seitentitel, Navigation, Überschriften und gesamtem Inhalt. Der Umschalter muss dann auf der Website sichtbar sein. Wenn andere Sprachen gewünscht sind, liefere diese zusätzlich mit Sprachcodes. Erfinde keine Inhalte. Wenn kein Sprachumschalter gewünscht ist, lasse translations leer. "
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), "
         "site (Objekt mit title, slug, description, about, accent, logo_color, discord_invite, translations, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
@@ -288,7 +288,7 @@ def _studio_chat_html(guild, history, site, csrf_field):
     links = ('<section class="card"><h2>Deine Website</h2>' +
              ('<p>🌍 Öffentlicher Website-Link: <a target="_blank" rel="noopener" href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
              '<p>Änderungen kannst du weiterhin hier im IronWolf-Dashboard mit der KI vornehmen.</p></section>') if site else ""
-    return """<!doctype html><html lang="{active_language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
+    return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:620px;overflow:auto;scroll-behavior:smooth}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
 <header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
 <h1>Erstelle oder ändere deine Website mit der KI</h1><p class="muted">Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.</p>
@@ -766,7 +766,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
         )
         standalone = """<!doctype html>
-<html lang="{active_language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IronWolf Studios · Website bearbeiten</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 Inter,system-ui,sans-serif}
