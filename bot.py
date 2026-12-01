@@ -1114,13 +1114,6 @@ async def _restore_server_backup(interaction: discord.Interaction, code: str):
     embed.set_footer(text="Powered by IronWolf · This backup code has now been redeemed")
     await interaction.followup.send(embed=embed, ephemeral=True)
 
-@bot.tree.command(name="serverbackup", description="Restore a server backup using an 8-character code.")
-@app_commands.default_permissions(manage_guild=True)
-@app_commands.describe(code="The 8-character server backup code")
-@app_commands.guild_only()
-async def serverbackup_command(interaction: discord.Interaction, code: str):
-    await _restore_server_backup(interaction, code)
-
 @bot.tree.command(name="serverbackupcode", description="Restore a server backup using an 8-character code.")
 @app_commands.default_permissions(manage_guild=True)
 @app_commands.describe(code="The 8-character server backup code")
