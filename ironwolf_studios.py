@@ -196,7 +196,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Die Website darf maximal 5 Seiten haben. Erstelle für jede vereinbarte Seite echten, individuellen Inhalt. "
         "Bei einer Änderung darfst du ready=true setzen, sobald der Änderungswunsch eindeutig ist. "
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), "
-        "site (Objekt mit title, slug, description, about, accent, logo_color, discord_invite, pages als Liste "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, discord_invite, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
         "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Schreibe Deutsch."
@@ -513,9 +513,16 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 patch = result["site"]
                 updated = dict(site)
                 for field in ("title","slug","description","about","accent","logo_color","discord_invite","pages","links"):
-                    if field in patch and patch[field] not in (None,"",[]):
+                    if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
+                updated["slug"] = _slug(updated.get("slug") or updated.get("title") or guild.name)
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated.get("accent") or "")):
+                    updated["accent"] = site.get("accent", "#58c7ff")
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated.get("logo_color") or "")):
+                    updated["logo_color"] = site.get("logo_color", "")
+                if not _discord_invite(updated.get("discord_invite")):
+                    updated["discord_invite"] = site.get("discord_invite", "")
                 if logo_path:
                     updated["logo_image"] = logo_path
                 store["_draft"] = updated
