@@ -1607,6 +1607,7 @@ a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,s
 <aside class="iw-site-corner" aria-label="IronWolf website information">
   <a class="iw-copyright-toggle" href="/copyright">© Copyright</a>
   <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
+</aside>
 
 {_selection_menu_script()}
 <script>
