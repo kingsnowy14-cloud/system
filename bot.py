@@ -1543,6 +1543,10 @@ DEFAULT_GUILD_CONFIG = {
     "automod_threshold": 6,
     "automod_window_seconds": 8,
     "automod_timeout_minutes": 2,
+    "protection_logs_enabled": False,
+    "protection_log_channel_id": None,
+    "protection_alert_role_id": None,
+    "protection_log_channels": {},
     "verify_channel": None,
     "verified_role": None,
     "unverified_role": None,
@@ -4736,7 +4740,7 @@ async def moderation_clean(
         deleted = await channel.purge(limit=anzahl, check=should_delete, bulk=True, reason=f"/clean von {interaction.user} ({interaction.user.id}); Typ: {typ.value}")
         await interaction.followup.send(
             f"🧹 **Bereinigung abgeschlossen**\n"
-            f"**Kanal:** {channel.mention}\n"
+            f"**Channel:** {channel.mention}\n"
             f"**Auswahl:** {typ.name}\n"
             f"**Durchsuchte Nachrichten:** maximal {anzahl}\n"
             f"**Gelöscht:** {len(deleted)} Nachricht(en)"
@@ -5446,7 +5450,7 @@ async def case_command(interaction: discord.Interaction, nummer: app_commands.Ra
     if not case:
         await interaction.response.send_message("This case was not found. Cases will be recorded from now on.", ephemeral=True)
         return
-    embed = create_embed(title=f"Moderationsfall #{case['id']}", description=f"**Aktion:** {case['action']}\n**Member:** <@{case['user_id']}>\n**Moderator:** <@{case['moderator_id']}>\n**Grund:** {case['reason']}\n**Zeit:** {case['timestamp']}", color=discord.Color.orange())
+    embed = create_embed(title=f"Moderationsfall #{case['id']}", description=f"**Action:** {case['action']}\n**Member:** <@{case['user_id']}>\n**Moderator:** <@{case['moderator_id']}>\n**Grund:** {case['reason']}\n**Zeit:** {case['timestamp']}", color=discord.Color.orange())
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -6730,8 +6734,8 @@ async def inspect_message_security(message: discord.Message, cfg: dict) -> bool:
     await security_log(
         message.guild,
         "🛡️ Nachrichtenschutz ausgelöst",
-        f"**Mitglied:** {member.mention} (`{member.id}`)\n"
-        f"**Erkennung:** {reason}\n**Aktion:** {action}\n"
+        f"**Member:** {member.mention} (`{member.id}`)\n"
+        f"**Detection:** {reason}\n**Aktion:** {action}\n"
         f"**Kanal:** {message.channel.mention}",
         discord.Color.orange(),
     )
@@ -6999,8 +7003,58 @@ _nuke_handled = set()                   # avoid handling the same audit entry tw
 _nuke_handled_order = deque()           # bounds memory use for long-running bots
 
 
-async def security_log(guild: discord.Guild, title: str, description: str, color=discord.Color.orange()):
+async def security_log(guild: discord.Guild, title: str, description: str, color=discord.Color.orange(), system: str = None):
     cfg = guild_config(guild.id)
+    if system is None:
+        title_key = str(title).casefold()
+        if "anti-nuke" in title_key:
+            system = "anti_nuke"
+        elif "anti-raid" in title_key:
+            system = "anti_raid"
+        elif "ping-schutz" in title_key:
+            system = "ping"
+        elif "link-schutz" in title_key:
+            system = "anti_link"
+        elif "anti-flood" in title_key:
+            system = "anti_flood"
+        elif "nachrichtenschutz" in title_key:
+            system = "anti_spam"
+        elif "neues discord-konto" in title_key:
+            system = "anti_alt"
+    if system:
+        if not cfg.get("protection_logs_enabled", False):
+            return
+        channel_map = cfg.get("protection_log_channels", {})
+        if not isinstance(channel_map, dict):
+            channel_map = {}
+        target_ids = []
+        for raw_id in (channel_map.get(system), cfg.get("protection_log_channel_id")):
+            try:
+                channel_id = int(raw_id) if raw_id else None
+            except (TypeError, ValueError):
+                channel_id = None
+            if channel_id and channel_id not in target_ids:
+                target_ids.append(channel_id)
+        channels = [guild.get_channel(channel_id) for channel_id in target_ids]
+        channels = [channel for channel in channels if isinstance(channel, discord.TextChannel)]
+        if not channels:
+            return
+        role_id = cfg.get("protection_alert_role_id")
+        role = guild.get_role(int(role_id)) if role_id else None
+        global_id = int(cfg.get("protection_log_channel_id") or 0)
+        ping_channel_id = global_id if global_id in {channel.id for channel in channels} else channels[0].id
+        # Security event mentions are restricted to the selected role only.
+        embed = create_embed(title=title, description=description, color=color,
+                             timestamp=datetime.now(timezone.utc), guild=guild)
+        for channel in channels:
+            ping_here = bool(role and channel.id == ping_channel_id)
+            content = f"<@&{role.id}>" if ping_here else None
+            allowed = discord.AllowedMentions(roles=[role] if ping_here else [], users=False, everyone=False)
+            try:
+                await channel.send(content=content, embed=embed, allowed_mentions=allowed)
+            except discord.HTTPException:
+                pass
+        return
     channel_id = cfg.get("security_log_channel")
     channel = guild.get_channel(channel_id) if channel_id else None
     if isinstance(channel, discord.TextChannel):
@@ -7106,11 +7160,11 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
     await security_log(
         guild,
         "🛡️ Anti-Nuke: Aktion erkannt",
-        f"**Akteur:** {actor.mention} (`{actor.id}`)\n"
+        f"**Actor:** {actor.mention} (`{actor.id}`)\n"
         f"**Aktion:** {discord.utils.escape_markdown(action_name)}\n"
-        f"**Ziel:** {discord.utils.escape_markdown(str(target_name))}\n"
-        f"**Aktionen in 60 Sekunden:** {len(events)}/{threshold}\n"
-        f"**Audit-Grund:** {discord.utils.escape_markdown(reason or 'Keiner')}",
+        f"**Target:** {discord.utils.escape_markdown(str(target_name))}\n"
+        f"**Actions within 60 seconds:** {len(events)}/{threshold}\n"
+        f"**Audit reason:** {discord.utils.escape_markdown(reason or 'Keiner')}",
     )
 
     if len(events) >= threshold:
@@ -7122,8 +7176,8 @@ async def record_nuke_action(guild: discord.Guild, action_name: str, action: dis
         await security_log(
             guild,
             "🚨 Anti-Nuke: Mitglied sanktioniert" if success else "⚠️ Anti-Nuke konnte nicht eingreifen",
-            f"Verdächtiger Akteur: {actor.mention}\nAktion: {action_note}\n"
-            f"Schwelle: {len(events)}/{threshold} destruktive Aktionen in 60 Sekunden.",
+            f"Suspicious actor: {actor.mention}\nAction: {action_note}\n"
+            f"Threshold: {len(events)}/{threshold} destructive actions within 60 seconds.",
             discord.Color.red(),
         )
         if success:
@@ -9700,9 +9754,9 @@ async def on_member_join(member: discord.Member):
             )
             await security_log(
                 member.guild,
-                "🔎 Neues Discord-Konto beigetreten",
-                f"{member.mention} (`{member.id}`) ist mit einem erst "
-                f"{account_age_seconds / 3600:.1f} Stunden alten Konto beigetreten. Aktion: {action_note}",
+                "🔎 New Discord Account Joined",
+                f"{member.mention} (`{member.id}`) joined with an account only "
+                f"{account_age_seconds / 3600:.1f} hours old. Action: {action_note}",
                 discord.Color.orange(),
             )
             if alt_success and alt_action in {"kick", "ban"}:
@@ -9738,7 +9792,7 @@ async def on_member_join(member: discord.Member):
             joins.popleft()
         raid_threshold = max(3, min(30, int(cfg.get("raid_threshold", 8) or 8)))
         if len(joins) >= raid_threshold and (len(joins) == raid_threshold or len(joins) % raid_threshold == 0):
-            await security_log(member.guild, "Anti-Raid: Beitrittswelle erkannt", f"{len(joins)} Mitglieder sind innerhalb von 60 Sekunden beigetreten. Alarm ausgelöst; automatische Quarantäne ist nicht konfiguriert.", discord.Color.red())
+            await security_log(member.guild, "Anti-Raid: Beitrittswelle erkannt", f"{len(joins)} members joined within 60 seconds. Alert triggered; automatic quarantine is not configured.", discord.Color.red())
     # Attribute this join to an invite by comparing its use count with the last snapshot.
     if cfg.get("invite_tracker_enabled") and (cfg.get("invite_log_channel") or cfg.get("invite_leaderboard_channel")) :
         guild_id = member.guild.id
@@ -9849,8 +9903,8 @@ async def on_member_join(member: discord.Member):
         _raid_lockdown_until[guild_id] = lockdown_until
         await security_log(
             member.guild, "🚨 Anti-Raid: Beitrittswelle erkannt",
-            f"**{len(joins)} Mitglieder in {window_seconds} Sekunden.**\n"
-            f"Schutzphase: {lockdown_seconds} Sekunden · Aktion: {cfg.get('raid_action', 'timeout')}.",
+            f"**{len(joins)} members in {window_seconds} seconds.**\n"
+            f"Protection window: {lockdown_seconds} seconds · Action: {cfg.get('raid_action', 'timeout')}.",
             discord.Color.red(),
         )
 
@@ -9883,9 +9937,9 @@ async def on_member_join(member: discord.Member):
                     age_note += f" Unter der konfigurierten Altersgrenze von {min_account_age_days} Tagen."
                 await security_log(
                     member.guild, "🔎 Anti-Raid: Beitritt während Schutzphase",
-                    f"Mindestens ein Mitglied ist während der Schutzphase beigetreten. "
-                    f"Letzter erfasster Beitritt: {member.mention} (`{member.id}`). {age_note} "
-                    "Keine automatische Moderationsaktion konfiguriert; weitere Hinweise werden gedrosselt.",
+                    f"At least one member joined during the protection window. "
+                    f"Most recent join: {member.mention} (`{member.id}`). {age_note} "
+                    "No automatic moderation action is configured; further alerts are rate-limited.",
                     discord.Color.orange(),
                 )
 
