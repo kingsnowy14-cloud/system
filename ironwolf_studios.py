@@ -1,0 +1,228 @@
+"""IronWolf Studios: user-managed public server websites."""
+import html
+import json
+import os
+import re
+import secrets
+import threading
+from pathlib import Path
+from urllib.parse import urlparse
+
+from flask import abort, redirect, request, session, url_for
+from PIL import Image, UnidentifiedImageError
+from storage import DATA_DIR, data_path
+
+_STORE = data_path("ironwolf_studios_sites.json")
+_MEDIA = DATA_DIR / "ironwolf_studios_media"
+_MEDIA.mkdir(parents=True, exist_ok=True)
+_LOCK = threading.RLock()
+_MAX_IMAGES = 8
+_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+_ALLOWED_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
+
+
+def _read():
+    try:
+        value = json.loads(_STORE.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _write(value):
+    temporary = _STORE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, _STORE)
+
+
+def _slug(value):
+    value = str(value or "").strip().lower()
+    value = re.sub(r"[^a-z0-9-]+", "-", value)
+    value = re.sub(r"-{2,}", "-", value).strip("-")
+    return value[:48].strip("-")
+
+
+def _safe_url(value):
+    parsed = urlparse(str(value or "").strip())
+    return parsed.geturl() if parsed.scheme in {"https", "http"} and parsed.netloc and not parsed.username and not parsed.password else ""
+
+
+def _links(raw):
+    result = []
+    for line in str(raw or "").splitlines()[:20]:
+        if "|" not in line:
+            continue
+        label, target = line.split("|", 1)
+        target = _safe_url(target)
+        label = label.strip()[:60]
+        if label and target:
+            result.append({"label": label, "url": target})
+    return result
+
+
+def _upload_images(files, current):
+    saved = list(current or [])
+    for upload in files:
+        if not upload or not upload.filename:
+            continue
+        raw = upload.read(_MAX_IMAGE_BYTES + 1)
+        if len(raw) > _MAX_IMAGE_BYTES:
+            raise ValueError("Jedes Bild darf höchstens 4 MB groß sein.")
+        try:
+            from io import BytesIO
+            with Image.open(BytesIO(raw)) as image:
+                image_format = image.format
+                if image_format not in _ALLOWED_FORMATS:
+                    raise ValueError("Erlaubt sind JPG, PNG, WEBP und GIF.")
+                image.verify()
+            with Image.open(BytesIO(raw)) as image:
+                image.load()
+                if image.width > 5000 or image.height > 5000 or image.width * image.height > 16_000_000:
+                    raise ValueError("Das Bild ist zu groß aufgelöst (maximal 16 Megapixel).")
+                filename = secrets.token_hex(16) + "." + _ALLOWED_FORMATS[image_format]
+                destination = _MEDIA / filename
+                if image_format == "GIF":
+                    image.save(destination, format="GIF")
+                else:
+                    image.convert("RGB" if image.mode not in ("RGBA", "LA") else "RGBA").save(
+                        destination, format="PNG" if image.mode in ("RGBA", "LA") else "JPEG",
+                        quality=88, optimize=True
+                    )
+                    filename = destination.stem + (".png" if image.mode in ("RGBA", "LA") else ".jpg")
+                    destination = _MEDIA / filename
+                saved.append("/studios-media/" + filename)
+        except (UnidentifiedImageError, OSError) as exc:
+            raise ValueError("Eine Datei ist kein gültiges Bild.") from exc
+    if len(saved) > _MAX_IMAGES:
+        raise ValueError("Maximal 8 Bilder pro Website.")
+    return saved
+
+
+def _page(site):
+    title = html.escape(site.get("title") or "Community")
+    description = html.escape(site.get("description") or "")
+    about = html.escape(site.get("about") or "").replace("\n", "<br>")
+    accent = site.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("accent", ""))) else "#58c7ff"
+    hero = site.get("hero_image") or ""
+    hero_html = f'<div class="hero-image"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
+    gallery = "".join(
+        f'<figure><img loading="lazy" src="{html.escape(src, quote=True)}" alt="{title}"></figure>'
+        for src in site.get("images", []) if isinstance(src, str) and src.startswith("/studios-media/")
+    )
+    links = "".join(
+        f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(item["label"])} <span>↗</span></a>'
+        for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url"))
+    )
+    return f"""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · IronWolf Studios</title><meta name="description" content="{description[:300]}">
+<meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
+<style>
+:root{{--accent:{accent};--bg:#080d18;--panel:#101c2c;--muted:#a9bacb}}
+*{{box-sizing:border-box}}body{{margin:0;background:radial-gradient(ellipse at 50% -10%,color-mix(in srgb,var(--accent) 23%,transparent),transparent 42%),var(--bg);color:#f4f8fc;font:16px/1.7 Inter,system-ui,sans-serif}}
+nav{{position:sticky;top:0;background:#080d18dd;backdrop-filter:blur(16px);border-bottom:1px solid #ffffff18;padding:17px max(22px,calc((100vw - 1100px)/2));font-weight:900;letter-spacing:1px}}
+nav span{{color:var(--accent)}}main{{max-width:1100px;margin:48px auto;padding:0 22px 80px}}
+.hero{{padding:clamp(28px,6vw,72px);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:26px;background:linear-gradient(135deg,#14263a,#0d1726);box-shadow:0 24px 80px #0006}}
+.eyebrow{{color:var(--accent);font-size:12px;font-weight:900;letter-spacing:2px;text-transform:uppercase}}
+h1{{font-size:clamp(38px,7vw,72px);line-height:1.04;margin:14px 0}}.lead{{color:var(--muted);font-size:18px;max-width:760px}}
+.hero-image{{margin-top:28px;max-height:430px;overflow:hidden;border-radius:18px}}.hero-image img{{width:100%;max-height:430px;object-fit:cover;display:block}}
+section{{margin-top:34px;padding:28px;border:1px solid #ffffff16;border-radius:20px;background:var(--panel)}}h2{{margin:0 0 14px;font-size:25px}}
+.gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}}figure{{margin:0;overflow:hidden;border-radius:14px;background:#0004}}figure img{{width:100%;height:230px;object-fit:cover;display:block}}
+.links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}}.link-card{{padding:16px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:13px;background:#ffffff08;color:#f4f8fc;text-decoration:none;font-weight:800}}.link-card span{{float:right;color:var(--accent)}}
+footer{{text-align:center;color:#71869a;font-size:12px;padding:28px;border-top:1px solid #ffffff12}}footer strong{{color:#a7dfff}}
+@media(max-width:600px){{main{{margin:24px auto}}section{{padding:20px}}}}
+</style></head><body><nav>🐺 IRONWOLF <span>STUDIOS</span></nav><main>
+<header class="hero"><div class="eyebrow">Community website</div><h1>{title}</h1><p class="lead">{description}</p>{hero_html}</header>
+{('<section><h2>Über uns</h2><p>'+about+'</p></section>') if about else ''}
+{('<section><h2>Galerie</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
+{('<section><h2>Links & Community</h2><div class="links">'+links+'</div></section>') if links else ''}
+</main><footer>Made with <strong>IronWolf Studios</strong></footer></body></html>"""
+
+
+def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
+    @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
+    def ironwolf_studios_editor(guild_id):
+        guild, response = authorized_guild(guild_id)
+        if response:
+            return response
+        key = str(guild.id)
+        with _LOCK:
+            store = _read()
+            site = dict(store.get(key) or {})
+        if request.method == "POST":
+            if not csrf_ok():
+                abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
+            title = request.form.get("title", "").strip()[:90] or guild.name
+            description = request.form.get("description", "").strip()[:300]
+            about = request.form.get("about", "").strip()[:6000]
+            slug = _slug(request.form.get("slug") or guild.name)
+            if not slug:
+                abort(400, "Bitte gib einen gültigen Website-Namen ein.")
+            with _LOCK:
+                store = _read()
+                for other_id, other in store.items():
+                    if other_id != key and isinstance(other, dict) and other.get("slug") == slug:
+                        abort(409, "Dieser Website-Link ist bereits vergeben. Wähle einen anderen Namen.")
+            accent = request.form.get("accent", "#58c7ff")
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+                abort(400, "Ungültige Akzentfarbe.")
+            try:
+                images = _upload_images(request.files.getlist("images"), site.get("images", []))
+                hero_images = _upload_images([request.files.get("hero_image")], [site["hero_image"]] if site.get("hero_image") else [])
+            except ValueError as exc:
+                abort(400, str(exc))
+            hero_image = hero_images[-1] if hero_images else ""
+            updated = {
+                "guild_id": key, "guild_name": guild.name, "slug": slug,
+                "title": title, "description": description, "about": about,
+                "accent": accent, "hero_image": hero_image,
+                "images": images, "links": _links(request.form.get("links", "")),
+                "updated_by": str(session.get("user_id", "")),
+            }
+            with _LOCK:
+                store = _read()
+                store[key] = updated
+                _write(store)
+            return redirect(url_for("ironwolf_studios_editor", guild_id=key, saved="1"))
+        link_text = "\n".join(f'{item.get("label","")} | {item.get("url","")}' for item in site.get("links", []) if isinstance(item, dict))
+        saved = '<div class="notice">Website gespeichert. <a target="_blank" rel="noopener" href="/sites/' + html.escape(site.get("slug", ""), quote=True) + '">Öffentliche Website öffnen ↗</a></div>' if request.args.get("saved") and site else ""
+        preview = ('<p class="muted">Dein öffentlicher Link: <code>' + html.escape(request.host_url.rstrip("/") + "/sites/" + site.get("slug", "")) + '</code></p>') if site else ""
+        body = (
+            '<span class="pill">IRONWOLF STUDIOS</span><h1 style="margin-top:12px">🌐 Server-Website erstellen</h1>'
+            '<p class="muted">Gestalte eine öffentliche Website für <strong>' + html.escape(guild.name) + '</strong>. Änderungen werden direkt veröffentlicht.</p>'
+            + saved + preview + '<section class="card"><form method="post" enctype="multipart/form-data">' + csrf_field()
+            + '<label>Website-Name</label><input name="title" maxlength="90" required value="' + html.escape(site.get("title", guild.name), quote=True) + '">'
+            + '<label>Dein Website-Link (nur Kleinbuchstaben, Zahlen und Bindestriche)</label><input name="slug" maxlength="48" required value="' + html.escape(site.get("slug", _slug(guild.name)), quote=True) + '">'
+            + '<label>Kurze Beschreibung</label><input name="description" maxlength="300" value="' + html.escape(site.get("description", ""), quote=True) + '">'
+            + '<label>Über deinen Server</label><textarea name="about" maxlength="6000" rows="8">' + html.escape(site.get("about", "")) + '</textarea>'
+            + '<label>Akzentfarbe</label><input type="color" name="accent" value="' + html.escape(site.get("accent", "#58c7ff"), quote=True) + '">'
+            + '<label>Titelbild / Banner (JPG, PNG, WEBP, GIF; max. 4 MB)</label><input type="file" name="hero_image" accept="image/jpeg,image/png,image/webp,image/gif">'
+            + '<label>Weitere Bilder (maximal 8 insgesamt, je 4 MB)</label><input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>'
+            + '<label>Externe Links – eine Zeile pro Link: Name | https://adresse</label><textarea name="links" rows="5" placeholder="Discord | https://discord.gg/...&#10;YouTube | https://youtube.com/...">' + html.escape(link_text) + '</textarea>'
+            + '<button type="submit">💾 Website veröffentlichen</button></form></section>'
+            + '<section class="card"><h2>📌 Hinweis</h2><p>Die Website ist öffentlich erreichbar. Du kannst nur Websites für Discord-Server bearbeiten, bei denen du Server verwalten oder Administrator bist und auf denen IronWolf läuft. Der Footer „Made with IronWolf Studios“ bleibt auf jeder Seite sichtbar.</p></section>'
+        )
+        return render(guild.name + " · IronWolf Studios", body)
+
+    @app.route("/sites/<slug>")
+    def ironwolf_studios_public(slug):
+        slug = _slug(slug)
+        if not slug:
+            abort(404)
+        with _LOCK:
+            site = next((dict(value) for value in _read().values() if isinstance(value, dict) and value.get("slug") == slug), None)
+        if not site:
+            abort(404)
+        return _page(site)
+
+    @app.route("/studios-media/<path:filename>")
+    def ironwolf_studios_media(filename):
+        if not re.fullmatch(r"[a-f0-9]{32}\.(?:jpg|png|gif|webp)", filename):
+            abort(404)
+        path = _MEDIA / filename
+        if not path.is_file():
+            abort(404)
+        from flask import send_from_directory
+        response = send_from_directory(_MEDIA, filename, conditional=True)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "public, max-age=86400"
+        return response
