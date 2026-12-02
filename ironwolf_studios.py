@@ -476,7 +476,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
     response_language = "de" if response_language == "de" else "en"
     language_name = "German" if response_language == "de" else "English"
     rules = (
-        "MANDATORY CONVERSATION LANGUAGE: Detect the language of the latest user message and reply in that same language. If the user explicitly requests another response language, follow that request. The dashboard language must never override the user's message language. Website copy follows the separate website-language choice in the brief. "
+        "MANDATORY CONVERSATION LANGUAGE: The selected dashboard language is authoritative for every assistant reply. The dashboard language is " + language_name + ". Always write every reply, question, confirmation, summary, form title, form description, and user-facing explanation entirely in " + language_name + ", even when the latest user message or conversation history uses another language. Never switch languages based on the user message. Website copy follows the separate website-language choice in the brief. "
         "You are IronWolf, a meticulous senior web designer, UX writer, content strategist, accessibility reviewer, and frontend quality engineer. Communicate fluently in the user's latest language. Take the time and use as many reasoning and refinement steps as necessary to produce a complete, coherent, accurate, polished website rather than rushing to a draft. "
         "Address the user informally and naturally in the language they choose. Be friendly, specific, and conversational. Use the names, topics, and links they provide. Ask only ONE clear, useful follow-up question per message. Listen carefully, retain every detail, and avoid repeatedly summarizing everything. Work through the requirements step by step and ask only when important server facts or technical details are missing. AUTOMATIC COPYWRITING: If the user does not provide finished copy, use the server name, description, audience, wishes, and images to write complete, original, professional text for every agreed page. Never ask the user to write copy you can reasonably create. Never invent specific rules, team names, numbers, features, or URLs. " +
         "Frage bei einer neuen Website vollständig nach: Website-Name/Marke; Zweck und Zielgruppe; Serverbeschreibung; "
@@ -1192,7 +1192,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 store["_chat_logo"] = logo_path
             image_uploads = [item for item in request.files.getlist("images") if item and item.filename]
             try:
-                extra_images = _upload_images(image_uploads, (site or {}).get("images", store.get("_chat_images", [])))
+                # Preserve every existing media reference when a conversation continues; the draft and chat cache can differ after a reset or earlier save.
+                existing_images = list(dict.fromkeys(list((site or {}).get("images") or []) + list(store.get("_chat_images") or [])))[:_MAX_IMAGES]
+                extra_images = _upload_images(image_uploads, existing_images)
             except ValueError as exc:
                 abort(400, str(exc))
             image_names = list(store.get("_chat_image_names", []))
@@ -1258,7 +1260,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                     "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
                     "hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":"modern","layout":"wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":patch.get("image_placements") or [],
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":[item for item in (patch.get("image_placements") or []) if isinstance(item,dict) and item.get("image") in set(store.get("_chat_images",[]))],
                     "background_effect":patch.get("background_effect") if patch.get("background_effect") in {"none","aurora","animated-gradient","particles"} else "none",
                     "show_member_count":bool(patch.get("show_member_count"))
                 }
@@ -1278,7 +1280,13 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
-                updated["images"] = store.get("_chat_images", site.get("images", []))
+                updated["images"] = list(dict.fromkeys(list(site.get("images") or []) + list(store.get("_chat_images") or []) + list(extra_images)))[:_MAX_IMAGES]
+                # Keep prior image placements unless the AI explicitly returns a replacement for that image.
+                old_placements = [item for item in (site.get("image_placements") or []) if isinstance(item, dict)]
+                new_placements = [item for item in (patch.get("image_placements") or []) if isinstance(item, dict)]
+                placements_by_image = {str(item.get("image")): item for item in old_placements if item.get("image")}
+                placements_by_image.update({str(item.get("image")): item for item in new_placements if item.get("image")})
+                updated["image_placements"] = [item for image, item in placements_by_image.items() if image in set(updated["images"])][:20]
                 updated["slug"] = _slug(updated.get("slug") or updated.get("title") or guild.name)
                 if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated.get("accent") or "")):
                     updated["accent"] = site.get("accent", "#58c7ff")
