@@ -71,7 +71,7 @@ def _translate_public_site(site, language):
     language = "de" if language == "de" else "en"
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
     cached = translations.get(language)
-    if isinstance(cached, dict) and cached.get("_translation_version") == 5 and cached.get("pages"):
+    if isinstance(cached, dict) and cached.get("_translation_version") == 6 and cached.get("pages"):
         return cached
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -114,13 +114,13 @@ def _translate_public_site(site, language):
         return None
 
     language_name = "German" if language == "de" else "English"
-    configured_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
     retired_models = {
         "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
         "gemini-1.5-flash", "gemini-1.5-pro",
     }
-    preferred = configured_model if configured_model and configured_model not in retired_models else "gemini-3.5-flash-lite"
-    models = list(dict.fromkeys([preferred, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
+    preferred = configured_model if configured_model and configured_model not in retired_models else "gemini-3.8-flash"
+    models = list(dict.fromkeys([preferred, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
     prompt = (
         "Translate every supplied human-readable website string into " + language_name + ". "
         "Return only a JSON array with exactly the same number and order of strings. "
@@ -156,8 +156,27 @@ def _translate_public_site(site, language):
             except Exception as exc:
                 errors.append(candidate_model + ":" + type(exc).__name__)
         if batch_result is None:
-            print("[IRONWOLF STUDIOS I18N] Translation batch %s failed (%s)." % (offset // 25 + 1, ", ".join(errors[-len(models):])), flush=True)
-            return None
+            print("[IRONWOLF STUDIOS I18N] Gemini translation batch %s failed (%s); trying provider fallback." % (offset // 25 + 1, ", ".join(errors[-len(models):])), flush=True)
+            from deep_translator import GoogleTranslator, MyMemoryTranslator
+            fallback_values = []
+            for original in batch:
+                fallback = None
+                try:
+                    candidate = GoogleTranslator(source="auto", target=language).translate(original)
+                    if isinstance(candidate, str) and candidate.strip():
+                        fallback = candidate
+                except Exception as fallback_exc:
+                    print("[IRONWOLF STUDIOS I18N] Google fallback failed (%s)." % type(fallback_exc).__name__, flush=True)
+                if fallback is None:
+                    try:
+                        source_language = "en" if language == "de" else "de"
+                        candidate = MyMemoryTranslator(source=source_language, target=language).translate(original[:450])
+                        if isinstance(candidate, str) and candidate.strip():
+                            fallback = candidate
+                    except Exception as fallback_exc:
+                        print("[IRONWOLF STUDIOS I18N] MyMemory fallback failed (%s)." % type(fallback_exc).__name__, flush=True)
+                fallback_values.append(fallback if fallback else original)
+            batch_result = fallback_values
         translated.extend(batch_result)
 
     result = copy.deepcopy(site)
@@ -166,7 +185,7 @@ def _translate_public_site(site, language):
         for key in path[:-1]:
             target = target[key]
         target[path[-1]] = value
-    result["_translation_version"] = 5
+    result["_translation_version"] = 6
     return result
 
 def _slug(value):
@@ -394,8 +413,8 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
     response_language = "de" if response_language == "de" else "en"
     language_name = "German" if response_language == "de" else "English"
     rules = (
-        "MANDATORY CONVERSATION LANGUAGE: The dashboard language selected by the user is " + language_name + ". Write every AI reply, question, explanation, confirmation, and conversation summary in " + language_name + ", even if the user's message is in another language. The generated website content must follow the separate website-language choice in the brief. "
-        "You are IronWolf, a friendly, professional website designer and conversational partner. Communicate fluently in both English and German: follow the selected dashboard language for conversation replies. Keep all questions, explanations, summaries, and generated website copy in the requested language. "
+        "MANDATORY CONVERSATION LANGUAGE: Detect the language of the latest user message and reply in that same language. If the user explicitly requests another response language, follow that request. The dashboard language must never override the user's message language. Website copy follows the separate website-language choice in the brief. "
+        "You are IronWolf, a meticulous senior web designer, UX writer, content strategist, accessibility reviewer, and frontend quality engineer. Communicate fluently in the user's latest language. Take the time and use as many reasoning and refinement steps as necessary to produce a complete, coherent, accurate, polished website rather than rushing to a draft. "
         "Address the user informally and naturally in the language they choose. Be friendly, specific, and conversational. Use the names, topics, and links they provide. Ask only ONE clear, useful follow-up question per message. Listen carefully, retain every detail, and avoid repeatedly summarizing everything. Work through the requirements step by step and ask only when important server facts or technical details are missing. AUTOMATIC COPYWRITING: If the user does not provide finished copy, use the server name, description, audience, wishes, and images to write complete, original, professional text for every agreed page. Never ask the user to write copy you can reasonably create. Never invent specific rules, team names, numbers, features, or URLs. " +
         "Frage bei einer neuen Website vollständig nach: Website-Name/Marke; Zweck und Zielgruppe; Serverbeschreibung; "
         "gewünschte Seitenanzahl von 1 bis 5; Namen und Zweck der Seiten (die konkreten Texte schreibst du selbst, sofern keine Texte vorgegeben sind); Stil/Atmosphäre; "
