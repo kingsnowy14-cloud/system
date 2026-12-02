@@ -847,42 +847,21 @@ def _render_public_page_cached(site_json, page_num, language, member_count=None)
 
 
 def _reset_legacy_sites_once():
-    """Remove websites created by the previous builder version, once after deployment."""
-    with _LOCK:
-        if _RESET_MARKER.exists():
-            return
-        _write({})
-        for path in _MEDIA.iterdir():
-            if path.is_file() and re.fullmatch(r"[a-f0-9]{32}\.(?:jpg|png|gif|webp)", path.name):
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-        _RESET_MARKER.write_text("legacy websites cleared\n", encoding="utf-8")
+    """Deprecated safety stub: deployments must never delete saved websites or media."""
+    return False
 
 
 def _reset_all_sites_once():
-    """Explicit one-time reset requested by the owner: remove all saved studio sites and media."""
-    with _LOCK:
-        if _RESET_ALL_MARKER.exists():
-            return
-        _write({})
-        for path in _MEDIA.iterdir():
-            if path.is_file():
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-        _RESET_ALL_MARKER.write_text("all IronWolf Studios websites and media cleared\\n", encoding="utf-8")
-
+    """Deprecated safety stub: deployments must never delete saved websites or media."""
+    return False
 
 _BOT = None
 
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, bot=None):
     global _BOT
     _BOT = bot
-    _reset_legacy_sites_once()
-    _reset_all_sites_once()
+    # Never run reset routines at startup: deployments must preserve all saved
+    # websites and uploaded media files.
     @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
     def ironwolf_studios_ai_designer(guild_id):
         guild, denied = authorized_guild(guild_id)
@@ -891,8 +870,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
         key = str(guild.id)
         if request.method == "GET" and request.args.get("studio_lang") in {"de", "en"}:
             selected_language = request.args.get("studio_lang")
+            # Keep builder language independent from the dashboard language.
             session["studio_language"] = selected_language
-            session["dashboard_language"] = selected_language
             return redirect(url_for("ironwolf_studios_ai_designer", guild_id=guild_id))
         with _LOCK:
             store = dict(_read().get(key) or {})
@@ -1089,7 +1068,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 all_sites[key] = store
                 _write(all_sites)
         site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published") or site or {}
-        studio_language = session.get("dashboard_language", session.get("studio_language", "en"))
+        studio_language = session.get("studio_language", session.get("dashboard_language", "en"))
         session["studio_language"] = studio_language
         page = _studio_chat_html(guild,history,site,csrf_field,store.get("_chat_image_names", []))
         page = _studio_language_switch(page, guild_id, studio_language)
