@@ -4002,7 +4002,7 @@ def _dashboard_translation_pattern(language):
         return None, {}
     replacements = dict(catalogue)
     alternatives = "|".join(re.escape(source) for source, _target in catalogue)
-    pattern = re.compile(r"(?<!\\w)(?:" + alternatives + r")(?!\\w)")
+    pattern = re.compile(r"(?<!\w)(?:" + alternatives + r")(?!\w)")
     return pattern, replacements
 
 def _translate_dashboard(value, language):
