@@ -509,9 +509,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 missing = [label for label, name in fields if not request.form.get(name, "").strip()]
                 if missing:
                     abort(400, "Bitte fülle alle Pflichtfelder aus: " + ", ".join(missing))
-                message = "Bitte erstelle auf Basis dieses verbindlichen Website-Briefings eine Website.\\n" + "\\n".join(
+                message = "Bitte erstelle auf Basis dieses verbindlichen Website-Briefings eine Website." + chr(10) + chr(10).join(
                     label + ": " + request.form.get(name, "").strip() for label, name in fields
-                ) + "\\nDie Seitenzuordnung ist verbindlich: Inhalte dürfen ausschließlich auf den jeweils genannten Seiten erscheinen. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
+                ) + chr(10) + "Die Seitenzuordnung ist verbindlich: Inhalte dürfen ausschließlich auf den jeweils genannten Seiten erscheinen. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
             else:
                 message = request.form.get("message","").strip()[:3500]
                 if not message:
