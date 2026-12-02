@@ -378,7 +378,11 @@ def register():
         return d._render(guild.name + " · Voice Support", body)
 
 
-    @d.app.route("/guild/<guild_id>/security-center", methods=["GET"])
+    @d.app.route(
+        "/guild/<guild_id>/security-center",
+        methods=["GET"],
+        endpoint="voice_support_guild_security_center",
+    )
     def guild_security_center(guild_id):
         """Structured, read-only security hub for this Discord server."""
         guild, response = d._authorized_guild(guild_id)
