@@ -19,6 +19,7 @@ _MEDIA = DATA_DIR / "ironwolf_studios_media"
 _MEDIA.mkdir(parents=True, exist_ok=True)
 _LOCK = threading.RLock()
 _RESET_MARKER = DATA_DIR / "ironwolf_studios_legacy_reset_v3.done"
+_RESET_ALL_MARKER = DATA_DIR / "ironwolf_studios_all_sites_reset_20261202.done"
 _MAX_IMAGES = 20
 _MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _ALLOWED_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
@@ -191,6 +192,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Wenn es eine bestehende Website gibt, bedeutet 'ändere', 'mach', 'füge hinzu', 'entferne', 'überarbeite' "
         "oder ein ähnlicher Wunsch immer UPDATE. Nur eine klare Aufforderung wie 'erstelle mir eine neue Website' "
         "bedeutet NEW. Bei UPDATE ändere ausschließlich die gewünschten Teile und bewahre alle anderen Inhalte. "
+        "SEITENZUORDNUNG IST VERBINDLICH: Wenn der Nutzer sagt, dass etwas 'auf Seite X', 'auf der Startseite', 'im FAQ' oder auf einer bestimmten Unterseite stehen soll, darf dieser Inhalt AUSSCHLIESSLICH auf genau dieser Seite erscheinen. Füge ihn niemals automatisch auf anderen Seiten, in globalen Sektionen, Header, Footer oder Navigation ein. Wenn der Nutzer eine Änderung einer bestimmten Seite zuordnet, ändere nur diese Seite und lasse alle anderen Seiten inhaltlich unverändert. Nur wenn der Nutzer ausdrücklich 'auf allen Seiten', 'überall', 'global' oder 'im Header/Footer' sagt, darf es seitenübergreifend erscheinen. Frage bei unklarer Platzierung nach. "
         "Erfrage bei einer Änderung nur Details, die für diese Änderung nötig sind. "
         "Du darfst ready=true erst setzen, wenn alle für den Auftrag nötigen Informationen klar sind und der Nutzer "
         "die Zusammenfassung bzw. den Entwurf bestätigt hat. Bei einer neuen Website müssen Name, Beschreibung, "
@@ -281,6 +283,23 @@ def _chat_text(value):
 
 def _studio_chat_html(guild, history, site, csrf_field):
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
+    if not history and not site:
+        return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios · Website-Grundlage</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:32px auto;padding:0 22px 60px}h1{font-size:clamp(29px,5vw,42px);line-height:1.15}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}label{display:block;margin:15px 0 6px;font-weight:750}input:not([type=file]),textarea,select{width:100%;padding:12px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}textarea{resize:vertical}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:18px;cursor:pointer}small{color:#a9bbcf}</style></head><body>
+<header>🐺 IRONWOLF STUDIOS · WEBSITE-GRUNDLAGE</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
+<h1>Erst die Grundlage. Dann gestaltet die KI deine Website.</h1><p class="muted">Fülle dieses Briefing aus. Damit weiß die KI von Anfang an, welche Seiten du brauchst, welche Inhalte wohin gehören und wie die Website aussehen soll. Danach kannst du im Chat alles weiter verfeinern.</p>
+<section class="card"><form method="post" enctype="multipart/form-data">""" + csrf_field() + """<input type="hidden" name="brief_form" value="1">
+<label>1. Name der Website *</label><input name="brief_title" required maxlength="90" placeholder="z. B. NightWolf Gaming">
+<label>2. Worum geht es bei deinem Server und was ist das Ziel der Website? *</label><textarea name="brief_purpose" required rows="3" placeholder="Beschreibe deine Community und was Besucher tun sollen."></textarea>
+<label>3. Wer ist die Zielgruppe? *</label><input name="brief_audience" required placeholder="z. B. Gamer, Roleplay-Fans ...">
+<label>4. Welche Seiten soll die Website haben? *</label><input name="brief_pages" required placeholder="z. B. Startseite, Über uns, Regeln, Team, FAQ">
+<label>5. Was soll auf welche Seite? *</label><textarea name="brief_placement" required rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Inhalte werden nur auf den Seiten platziert, die du hier angibst. Das gilt später genauso für jede Chat-Anweisung.</small>
+<label>6. Gewünschter Stil, Farben und Hintergrund *</label><textarea name="brief_design" required rows="3" placeholder="z. B. dunkles, modernes Gaming-Design in Schwarz und Violett, keine weißen Flächen."></textarea>
+<label>7. Sprache der Website *</label><select name="brief_language" required><option value="Deutsch">Deutsch</option><option value="Deutsch und Englisch">Deutsch und Englisch mit Sprachumschalter</option><option value="Englisch">Englisch</option></select>
+<label>8. Discord-Einladungslink *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
+<label>Logo (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
+<label>Weitere Bilder (optional, bis zu 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+<button type="submit">Grundlage an die KI senden ↗</button></form></section></main></body></html>"""
     rows = []
     for item in (history or [])[-60:]:
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
@@ -446,8 +465,24 @@ def _reset_legacy_sites_once():
         _RESET_MARKER.write_text("legacy websites cleared\n", encoding="utf-8")
 
 
+def _reset_all_sites_once():
+    """Explicit one-time reset requested by the owner: remove all saved studio sites and media."""
+    with _LOCK:
+        if _RESET_ALL_MARKER.exists():
+            return
+        _write({})
+        for path in _MEDIA.iterdir():
+            if path.is_file():
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+        _RESET_ALL_MARKER.write_text("all IronWolf Studios websites and media cleared\\n", encoding="utf-8")
+
+
 def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
     _reset_legacy_sites_once()
+    _reset_all_sites_once()
     @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
     def ironwolf_studios_ai_designer(guild_id):
         guild, denied = authorized_guild(guild_id)
@@ -463,9 +498,24 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
         if request.method == "POST":
             if not csrf_ok():
                 abort(400,"CSRF-Prüfung fehlgeschlagen.")
-            message = request.form.get("message","").strip()[:3500]
-            if not message:
-                abort(400,"Bitte schreibe eine Nachricht.")
+            if request.form.get("brief_form") == "1":
+                fields = [
+                    ("Website-Name", "brief_title"), ("Zweck und Serverbeschreibung", "brief_purpose"),
+                    ("Zielgruppe", "brief_audience"), ("Gewünschte Seiten", "brief_pages"),
+                    ("Verbindliche Seitenzuordnung der Inhalte", "brief_placement"),
+                    ("Design und Farben", "brief_design"), ("Gewünschte Sprache", "brief_language"),
+                    ("Discord-Invite", "brief_invite")
+                ]
+                missing = [label for label, name in fields if not request.form.get(name, "").strip()]
+                if missing:
+                    abort(400, "Bitte fülle alle Pflichtfelder aus: " + ", ".join(missing))
+                message = "Bitte erstelle auf Basis dieses verbindlichen Website-Briefings eine Website.\\n" + "\\n".join(
+                    label + ": " + request.form.get(name, "").strip() for label, name in fields
+                ) + "\\nDie Seitenzuordnung ist verbindlich: Inhalte dürfen ausschließlich auf den jeweils genannten Seiten erscheinen. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
+            else:
+                message = request.form.get("message","").strip()[:3500]
+                if not message:
+                    abort(400,"Bitte schreibe eine Nachricht.")
             logo_path = ""
             upload = request.files.get("logo")
             if upload and upload.filename:
