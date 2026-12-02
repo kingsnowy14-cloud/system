@@ -196,10 +196,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
     rules = (
         "You are IronWolf, a friendly, professional website designer and conversational partner. Communicate fluently in both English and German: follow the language the user writes in, and switch immediately when they switch. Keep all questions, explanations, summaries, and generated website copy in the requested language. "
-        "Sprich den Nutzer konsequent mit DU an, natürlich, freundlich und konkret. Sprich ihn direkt an und verwende seine genannten Namen, Themen und Links im Gespräch, statt allgemeine Standardfragen zu stellen. Führe ein echtes Gespräch "
-        "wie ein guter menschlicher Webdesigner: höre genau zu, merke dir jedes Detail, fasse nicht ständig "
-        "alles neu zusammen und stelle immer nur EINE klare, sinnvolle Rückfrage pro Nachricht. "
-        "Arbeite dich Schritt für Schritt durch alle Details und hake nur nach, wenn wichtige Serverfakten oder technische Angaben fehlen. AUTOMATISCHE TEXTERSTELLUNG: Wenn der Nutzer keine fertigen Texte vorgibt, analysiere alle Angaben, den Servernamen, die Beschreibung, Zielgruppe, Wünsche und Bilder und schreibe selbst vollständige, individuelle, professionelle und passende Texte für alle vereinbarten Seiten. Warte nicht auf fertige Formulierungen und frage nicht nach Texten, die du selbst sinnvoll verfassen kannst. Erfinde keine konkreten Regeln, Teamnamen, Zahlen, Funktionen oder URLs. " +
+        "Address the user informally and naturally in the language they choose. Be friendly, specific, and conversational. Use the names, topics, and links they provide. Ask only ONE clear, useful follow-up question per message. Listen carefully, retain every detail, and avoid repeatedly summarizing everything. Work through the requirements step by step and ask only when important server facts or technical details are missing. AUTOMATIC COPYWRITING: If the user does not provide finished copy, use the server name, description, audience, wishes, and images to write complete, original, professional text for every agreed page. Never ask the user to write copy you can reasonably create. Never invent specific rules, team names, numbers, features, or URLs. " +
         "Frage bei einer neuen Website vollständig nach: Website-Name/Marke; Zweck und Zielgruppe; Serverbeschreibung; "
         "gewünschte Seitenanzahl von 1 bis 5; Namen und Zweck der Seiten (die konkreten Texte schreibst du selbst, sofern keine Texte vorgegeben sind); Stil/Atmosphäre; "
         "Hauptfarben und Hintergrund; Logo (falls vorhanden); Banner/Bilder; Discord-Einladungslink; "
@@ -353,22 +350,22 @@ def _chat_text(value):
 def _studio_chat_html(guild, history, site, csrf_field):
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     if not history and not site:
-        return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios · Website-Grundlage</title>
+        return """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios · Website setup</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:32px auto;padding:0 22px 60px}h1{font-size:clamp(29px,5vw,42px);line-height:1.15}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}label{display:block;margin:15px 0 6px;font-weight:750}input:not([type=file]),textarea,select{width:100%;padding:12px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}textarea{resize:vertical}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:18px;cursor:pointer}small{color:#a9bbcf}</style></head><body>
-<header>🐺 IRONWOLF STUDIOS · WEBSITE-GRUNDLAGE</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
-<h1>Erst die Grundlage. Dann gestaltet die KI deine Website.</h1><p class="muted">Fülle dieses Briefing aus. Damit weiß die KI von Anfang an, welche Seiten du brauchst, welche Inhalte wohin gehören und wie die Website aussehen soll. Danach kannst du im Chat alles weiter verfeinern.</p>
+<header>🐺 IRONWOLF STUDIOS · WEBSITE SETUP</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
+<h1>Start with the basics. Let AI design your website.</h1><p class="muted">Complete this brief so the AI understands your pages, content placement, and preferred design. You can refine everything in the chat afterwards.</p>
 <section class="card"><form method="post" enctype="multipart/form-data">""" + csrf_field() + """<input type="hidden" name="brief_form" value="1">
-<label>1. Name der Website *</label><input name="brief_title" required maxlength="90" placeholder="z. B. NightWolf Gaming">
-<label>2. Worum geht es bei deinem Server und was ist das Ziel der Website? *</label><textarea name="brief_purpose" required rows="3" placeholder="Beschreibe deine Community und was Besucher tun sollen."></textarea>
-<label>3. Wer ist die Zielgruppe? *</label><input name="brief_audience" required placeholder="z. B. Gamer, Roleplay-Fans ...">
-<label>4. Welche Seiten soll die Website haben? *</label><input name="brief_pages" required placeholder="z. B. Startseite, Über uns, Regeln, Team, FAQ">
-<label>5. Optionale Stichpunkte / Seitenzuordnung (Texte schreibt die KI)</label><textarea name="brief_placement" rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Optional: Nenne Stichpunkte oder genaue Platzierungen. Wenn du das Feld leer lässt, analysiert die KI deine Angaben und schreibt passende Texte und Seitenaufteilungen selbst.</small>
-<label>6. Gewünschter Stil, Farben und Hintergrund *</label><textarea name="brief_design" required rows="3" placeholder="z. B. dunkles, modernes Gaming-Design in Schwarz und Violett, keine weißen Flächen."></textarea>
+<label>1. Website name *</label><input name="brief_title" required maxlength="90" placeholder="z. B. NightWolf Gaming">
+<label>2. What is your server about, and what should the website achieve? *</label><textarea name="brief_purpose" required rows="3" placeholder="Beschreibe deine Community und was Besucher tun sollen."></textarea>
+<label>3. Who is the target audience? *</label><input name="brief_audience" required placeholder="z. B. Gamer, Roleplay-Fans ...">
+<label>4. Which pages should the website include? *</label><input name="brief_pages" required placeholder="z. B. Startseite, Über uns, Regeln, Team, FAQ">
+<label>5. Optional notes / page placement (AI writes the copy)</label><textarea name="brief_placement" rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Optional: Add notes or specify where content belongs. If left blank, the AI will create suitable copy and page structure from your brief.</small>
+<label>6. Preferred style, colors, and background *</label><textarea name="brief_design" required rows="3" placeholder="z. B. dunkles, modernes Gaming-Design in Schwarz und Violett, keine weißen Flächen."></textarea>
 <label>7. Website language *</label><select name="brief_language" required><option value="English">English</option><option value="German">German</option><option value="English and German">English and German with language switch</option></select>
-<label>8. Discord-Einladungslink *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
+<label>8. Discord invite link *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
 <label>Logo (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
-<label>Weitere Bilder (optional, bis zu 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-<button type="submit">Grundlage an die KI senden ↗</button></form></section></main></body></html>"""
+<label>Additional images (optional, up to 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+<button type="submit">Send brief to AI ↗</button></form></section></main></body></html>"""
     rows = []
     for item in (history or [])[-60:]:
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
