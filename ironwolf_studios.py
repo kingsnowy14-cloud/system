@@ -469,7 +469,7 @@ def _studio_language_switch(page, guild_id, language):
 </style><script>
 (function(){
  const language = '""" + language + """';
- const translations = {
+ const enToDe = {
   'Start with the basics. Let AI design your website.':'Beginne mit den Grundlagen. Lass die KI deine Website gestalten.',
   'Complete this brief so the AI understands your pages, content placement, and preferred design. You can refine everything in the chat afterwards.':'Fülle dieses Formular aus, damit die KI deine Seiten, Inhaltsplatzierung und dein gewünschtes Design versteht. Im Chat kannst du anschließend alles weiter anpassen.',
   '1. Website name *':'1. Website-Name *',
@@ -482,9 +482,16 @@ def _studio_language_switch(page, guild_id, language):
   '7. Website language *':'7. Sprache der Website *',
   'Show live Discord member count on my website':'Live-Mitgliederzahl von Discord auf meiner Website anzeigen',
   '8. Discord invite link *':'8. Discord-Einladungslink *',
-  'Logo (optional)':'Logo (optional)',
   'Additional images (optional, up to 20)':'Weitere Bilder (optional, bis zu 20)',
   'Send brief to AI ↗':'Briefing an die KI senden ↗',
+  'e.g. NightWolf Gaming':'z. B. NightWolf Gaming',
+  'Describe your community and what visitors should do.':'Beschreibe deine Community und was Besucher tun sollen.',
+  'e.g. gamers, roleplay fans ...':'z. B. Gamer, Roleplay-Fans ...',
+  'e.g. Home, About, Rules, Team, FAQ':'z. B. Startseite, Über uns, Regeln, Team, FAQ',
+  'e.g. a dark modern gaming design in black and violet, no white sections.':'z. B. ein dunkles modernes Gaming-Design in Schwarz und Violett, ohne weiße Bereiche.',
+  'Website language *':'Sprache der Website *'
+ };
+ const deToEn = {
   'Erstelle oder ändere deine Website mit der KI':'Create or edit your website with AI',
   'Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.':'The AI will chat with you until it has enough information. Maximum 5 pages. Change requests update your existing website instead of creating a new one.',
   'Deine Nachricht':'Your message',
@@ -500,13 +507,11 @@ def _studio_language_switch(page, guild_id, language):
   'Antworten an die KI senden ↗':'Send answers to AI ↗',
   'Kurze Rückfragen':'A few quick questions',
   'Website-Verwaltung':'Website management',
-  'Server: ':'Server: '
+  'Dateinamen der ausgewählten Bilder erscheinen hier. Jedes Bild wird vor dem Speichern auf sexuelle Inhalte geprüft.':'The selected image filenames appear here. Every image is checked for sexual content before it is saved.',
+  'Erzähl mir, was du dir vorstellst – ich frage dich Schritt für Schritt nach allen Details...':'Tell me what you have in mind – I will ask for the details step by step...',
+  'Beschreibe deine Community und was Besucher tun sollen.':'Describe your community and what visitors should do.'
  };
- if(language === 'de'){
-  const reverse = {};
-  Object.keys(translations).forEach(key => reverse[translations[key]] = key);
-  Object.assign(translations, reverse);
- }
+ const translations = language === 'de' ? enToDe : deToEn;
  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
  let node;
  while((node = walker.nextNode())){
