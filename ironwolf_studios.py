@@ -10,7 +10,6 @@ import socket
 from html.parser import HTMLParser
 import secrets
 import threading
-import base64
 from functools import lru_cache
 import requests
 from pathlib import Path
@@ -76,6 +75,16 @@ def _slug(value):
 
 def _moderate_image(raw):
     """Reject explicit sexual imagery; fail closed if moderation is unavailable."""
+    from io import BytesIO
+    try:
+        with Image.open(BytesIO(raw)) as source:
+            preview = source.convert("RGB")
+            preview.thumbnail((1200, 1200))
+            buffer = BytesIO()
+            preview.save(buffer, format="JPEG", quality=85)
+            scan_bytes = buffer.getvalue()
+    except Exception as exc:
+        raise ValueError("Das Bild konnte nicht für die Sicherheitsprüfung gelesen werden.") from exc
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise ValueError("Bildprüfung nicht verfügbar. Upload wurde aus Sicherheitsgründen abgebrochen.")
@@ -86,7 +95,7 @@ def _moderate_image(raw):
             headers={"Content-Type": "application/json"},
             json={"contents": [{"role": "user", "parts": [
                 {"text": "Moderate this image for a public community website. Return only JSON with boolean sexual_content and short reason. sexual_content=true for pornography, explicit sexual acts, visible genitalia, or sexually explicit nudity. If uncertain, set true. Ordinary non-sexual clothing, swimwear, art and medical diagrams are not automatically sexual."},
-                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}}
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(scan_bytes).decode("ascii")}}
             ]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0}},
             timeout=25
         )
@@ -316,7 +325,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "LIVE-DISCORD-DATEN: Wenn der Nutzer die echte Discord-Mitgliederzahl auf der Website anzeigen möchte, setze show_member_count=true. Die Zahl kommt aus dem verbundenen Bot und darf niemals erfunden werden. " 
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), form (optional: null oder Objekt mit title, description und fields; jedes Feld hat name, label, type [text, textarea, select, radio, checkbox], required, options und placeholder). " +
         "FORMULARE IM GESPRÄCH: Wenn mehrere zusammengehörige Angaben effizienter per Formular geklärt werden können, liefere ein kurzes form-Objekt mit passenden Auswahlfeldern, statt viele Einzelfragen zu stellen. Verwende nur wirklich nötige Fragen, sinnvolle Optionen und erlaube optionale Antworten. Bei einer einzelnen fehlenden Information stelle nur eine normale Rückfrage. " +
-        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, background_effect [none|aurora|animated-gradient|particles], show_member_count (boolean), discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
         "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Keep the conversation reply in the mandatory selected dashboard language; website copy follows the website language requested in the brief."
