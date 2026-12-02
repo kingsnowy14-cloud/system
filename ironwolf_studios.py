@@ -1630,7 +1630,11 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
             translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
             localized = translations.get(requested_language)
             if isinstance(localized, dict) and localized.get("_translation_version") == 6 and localized.get("pages"):
-                site = localized
+                source_site = site
+                site = dict(localized)
+                for preserved_key in ("guild_id", "show_member_count", "custom_cursor", "images", "image_placements", "hero_image", "hero_image_page", "logo_image", "discord_invite", "discord_invite_page", "slug"):
+                    if preserved_key not in site:
+                        site[preserved_key] = source_site.get(preserved_key)
             else:
                 # Render immediately in the site's source language; build the
                 # requested translation asynchronously for the next visit.
