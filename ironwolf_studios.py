@@ -735,7 +735,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
                     "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":patch.get("font") if patch.get("font") in {"modern","classic","round","mono"} else "modern","layout":patch.get("layout") if patch.get("layout") in {"wide","compact"} else "wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {}
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":patch.get("image_placements") or []
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
