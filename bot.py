@@ -821,7 +821,7 @@ _ironwolf_feature_view_registered = False
 
 
 async def send_ironwolf_feature_overview():
-    """Publish or refresh the English feature overview and its private German button."""
+    """Update existing public feature overview messages; never create new posts."""
     global _ironwolf_feature_view_registered
     if not _ironwolf_feature_view_registered:
         bot.add_view(IronWolfFeatureOverviewView())
@@ -843,12 +843,22 @@ async def send_ironwolf_feature_overview():
         pass
 
     all_embeds = build_ironwolf_feature_overview_embeds("en")
-    # Discord permits at most 10 embeds per message. The complete catalogue
-    # currently spans 14 embeds, so publish it as two linked-in-order messages.
     embed_chunks = [all_embeds[offset:offset + 10] for offset in range(0, len(all_embeds), 10)]
     previous_ids = previous.get("message_ids")
     if not isinstance(previous_ids, list):
         previous_ids = [previous.get("message_id")] if previous.get("message_id") else []
+
+    # Recover existing posts by their embed titles if the local marker is absent
+    # or an old message ID is no longer recorded. This search is read-only.
+    existing_by_title = {}
+    expected_titles = {chunk[0].title for chunk in embed_chunks if chunk and chunk[0].title}
+    if len(existing_by_title) < len(expected_titles):
+        async for candidate in channel.history(limit=100):
+            if candidate.author.id != bot.user.id:
+                continue
+            for embed in candidate.embeds:
+                if embed.title in expected_titles and embed.title not in existing_by_title:
+                    existing_by_title[embed.title] = candidate
 
     messages = []
     actions = []
@@ -859,49 +869,51 @@ async def send_ironwolf_feature_overview():
                 existing = await channel.fetch_message(int(previous_ids[index]))
             except (ValueError, TypeError, discord.NotFound):
                 existing = None
-        view = IronWolfFeatureOverviewView() if index == 0 else None
+        if existing is None and chunk:
+            existing = existing_by_title.get(chunk[0].title)
         if existing is None:
-            message = await channel.send(
-                embeds=chunk,
-                view=view,
-                allowed_mentions=discord.AllowedMentions.none(),
+            actions.append(f"skipped-missing-page-{index + 1}")
+            print(
+                f"[FEATURE OVERVIEW] Existing page {index + 1} was not found in channel {channel_id}; "
+                "no new message was created.",
+                flush=True,
             )
-            actions.append("sent")
-        else:
-            await existing.edit(
-                content=None,
-                embeds=chunk,
-                view=view,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            message = existing
-            actions.append("updated")
-        messages.append(message)
+            continue
 
-    # Remove stale extra pages if the catalogue ever shrinks.
-    for stale_id in previous_ids[len(embed_chunks):]:
-        try:
-            stale = await channel.fetch_message(int(stale_id))
-            await stale.delete()
-        except (ValueError, TypeError, discord.NotFound, discord.Forbidden, discord.HTTPException):
-            pass
+        view = IronWolfFeatureOverviewView() if index == 0 else None
+        await existing.edit(
+            content=None,
+            embeds=chunk,
+            view=view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        messages.append(existing)
+        actions.append("updated")
 
-    first_message = messages[0]
-    record = {
-        "channel_id": channel.id,
-        "message_id": first_message.id,
-        "message_ids": [message.id for message in messages],
-        "message_url": first_message.jump_url,
-        "message_urls": [message.jump_url for message in messages],
-        "sent_at": previous.get("sent_at") or datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    temporary = marker.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(marker)
+    # Do not delete, replace, or create messages in this channel.
+    if messages:
+        first_message = next(
+            (message for message in messages if any(
+                embed.title == (embed_chunks[0][0].title if embed_chunks and embed_chunks[0] else None)
+                for embed in message.embeds
+            )),
+            messages[0],
+        )
+        record = {
+            "channel_id": channel.id,
+            "message_id": first_message.id,
+            "message_ids": [message.id for message in messages],
+            "message_url": first_message.jump_url,
+            "message_urls": [message.jump_url for message in messages],
+            "sent_at": previous.get("sent_at") or datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        temporary = marker.with_suffix(".tmp")
+        temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(marker)
     print(
-        f"[FEATURE OVERVIEW] Published {len(all_embeds)} embeds across {len(messages)} messages "
-        f"({', '.join(actions)}): {first_message.jump_url}",
+        f"[FEATURE OVERVIEW] Refreshed {len(messages)} existing message(s) in channel {channel_id}; "
+        f"no messages created or deleted ({', '.join(actions)}).",
         flush=True,
     )
 
@@ -14343,20 +14355,17 @@ async def publish_server_backup_public_messages():
             existing = None
 
         if existing is None:
-            # The configured post may have been deleted. Recreate it once and
-            # persist its new ID so subsequent restarts edit instead of duplicate.
-            existing = await overview_channel.send(
-                embed=overview_embed,
-                allowed_mentions=discord.AllowedMentions.none(),
+            print(
+                f"[FEATURE OVERVIEW] Existing message {overview_message_id} was not found; "
+                "no new message was created.",
+                flush=True,
             )
-            action = "Recreated missing feature message"
-        else:
-            await existing.edit(embed=overview_embed, allowed_mentions=discord.AllowedMentions.none())
-            action = "Updated existing feature message"
+            return
 
+        await existing.edit(embed=overview_embed, allowed_mentions=discord.AllowedMentions.none())
         data[overview_key] = existing.id
         save_json(DATA_FILE, data)
-        print(f"[FEATURE OVERVIEW] {action} {existing.id}.", flush=True)
+        print(f"[FEATURE OVERVIEW] Updated existing feature message {existing.id}.", flush=True)
     except (discord.Forbidden, discord.HTTPException) as exc:
         print(f"[FEATURE OVERVIEW] Publishing failed: {type(exc).__name__}: {exc}", flush=True)
 
