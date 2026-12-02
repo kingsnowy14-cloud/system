@@ -438,10 +438,19 @@ def _page(site, page_num=1, language=None):
     logo = site.get("logo_image") or ""
     logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="Logo" class="site-logo">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
     logo_color = site.get("logo_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("logo_color", ""))) else accent
-    gallery = "".join(
-        f'<figure><img loading="lazy" src="{html.escape(src, quote=True)}" alt="{title}"></figure>'
-        for src in site.get("images", []) if isinstance(src, str) and src.startswith("/studios-media/")
-    )
+    placements = site.get("image_placements") if isinstance(site.get("image_placements"), list) else []
+    current_title = str(current_page.get("title", "")) if render_pages else ""
+    current_images = []
+    for placement in placements:
+        if not isinstance(placement, dict):
+            continue
+        page_ref = str(placement.get("page") or "1").strip()
+        image_src = placement.get("image")
+        if (page_ref == str(page_num) or page_ref.casefold() == current_title.casefold()) and isinstance(image_src, str) and image_src.startswith("/studios-media/"):
+            alt_text = html.escape(str(placement.get("alt") or "Community-Bild"), quote=True)
+            caption = html.escape(str(placement.get("caption") or ""))
+            current_images.append(f'<figure><img loading="lazy" src="{html.escape(image_src, quote=True)}" alt="{alt_text}">' + (f'<figcaption>{caption}</figcaption>' if caption else '') + '</figure>')
+    gallery = "".join(current_images)
     links = "".join(
         f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(item["label"])}</span><b>↗</b></a>'
         for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url"))
