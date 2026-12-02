@@ -385,6 +385,7 @@ class ShiftTracker(commands.Cog):
     async def before_pause_worker(self):
         await self.bot.wait_until_ready()
 
+    @app_commands.command(name="schichtpanel_erstellen", description="Erstellt ein Schicht-Panel im aktuellen Kanal.")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(manage_guild=True)
     @app_commands.describe(name="Panel name, e.g. Police or EMS", logkanal="Channel for all shift logs",
@@ -433,6 +434,7 @@ class ShiftTracker(commands.Cog):
         await interaction.response.send_message(f"✅ Shift panel **{name}** erstellt. ID: `{panel_id}` · Limit: {limit}.", ephemeral=True)
         await self.log(guild, panel, f"⚙️ Shift panel **{name}** wurde von {interaction.user.mention} erstellt.")
 
+    @app_commands.command(name="schichtpanel_liste", description="Zeigt alle Schicht-Panels dieses Servers.")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(manage_guild=True)
     async def list_panels(self, interaction: discord.Interaction):
@@ -443,6 +445,7 @@ class ShiftTracker(commands.Cog):
         lines = [f"• **{p['name']}** · ID `{pid}` · Log: <#{p['log_channel_id']}>" for pid, p in panels.items()]
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
+    @app_commands.command(name="schichtpanel_loeschen", description="Löscht ein Schicht-Panel ohne aktive Schichten.")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(manage_guild=True)
     @app_commands.describe(panel_id="ID aus /schichtpanel_liste")
