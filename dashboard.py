@@ -902,7 +902,6 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
     nav = (
         '<a class="skip-link" href="#main-content">Skip to content</a><nav class="top-nav" aria-label="Main navigation"><a href="/" class="brand-mark">🐺 IRONWOLF <span class="muted">/ TEAM MANAGEMENT</span></a>'
         + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Switch Server</a>' if logged_in else ''))
-        + ('<a class="nav-server" href="/website/create">✨ Create Website with AI</a>' if logged_in and request.path == "/" else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
@@ -4065,7 +4064,6 @@ _DASHBOARD_GERMAN_MAP.update({
     "No matching servers found.": "Keine passenden Server gefunden.",
     "No matching servers found": "Keine passenden Server gefunden",
     "Promote your Discord server": "Bewirb deinen Discord-Server",
-    "Create Website with AI": "Website mit KI erstellen",
     "Sign in with Discord": "Mit Discord anmelden",
     "Sign in again": "Erneut anmelden",
     "Your server. Your rules.": "Dein Server. Deine Regeln.",
@@ -5282,46 +5280,6 @@ body:has(.iw-site-corner) .iw-site-corner{display:none!important}
     return _render("Copyright & Legal Information", body)
 
 
-@app.route("/website/create")
-def website_create_server_selection():
-    login = _require_login()
-    if login:
-        return login
-    try:
-        guilds = _user_guilds()
-    except (requests.RequestException, ValueError, KeyError):
-        session.clear()
-        return redirect("/login")
-    cards = []
-    for item in guilds:
-        try:
-            gid = str(item.get("id", ""))
-            permissions = int(item.get("permissions", "0"))
-        except (TypeError, ValueError):
-            continue
-        if not gid.isdigit() or not (permissions & (MANAGE_GUILD | ADMINISTRATOR)):
-            continue
-        guild = _bot.get_guild(int(gid)) if _bot else None
-        if not guild:
-            continue
-        name = html.escape(str(item.get("name", "Discord server")))
-        cards.append(
-            '<a class="card dashboard-card" href="/guild/' + gid + '/website">'
-            '<h2>🌐 ' + name + '</h2><p>Open the AI website builder for this server.</p>'
-            '<span class="card-link">Create website with AI →</span></a>'
-        )
-    body = (
-        '<section class="card hero"><span class="pill">IRONWOLF STUDIOS</span>'
-        '<h1>Select a server</h1><p>Choose the Discord server for which you want to create a website.</p>'
-        '</section><div class="grid">' +
-        ("".join(cards) if cards else '<div class="card"><h2>No eligible servers found</h2>'
-         '<p>You need Administrator or Manage Server permissions, and IronWolf must be installed on the server.</p>'
-         '<a class="button secondary" href="/">Back to dashboard</a></div>') +
-        '</div>'
-    )
-    return _render("Create Website with AI", body)
-
-
 @app.route("/")
 def index():
     # Keep the language selected by the user when returning to the dashboard home.
@@ -5392,7 +5350,7 @@ def index():
         invite_content = ''.join(invite_cards) or '<div class="notice">Du hast keinen Server mit Administrator- oder „Server verwalten“-Rechten gefunden. Bitte wähle beim Einladen einen Server aus, auf dem du diese Rechte besitzt.</div>'
         body = '<section class="card hero"><span class="pill">ERSTER SCHRITT</span><h1 style="margin-top:14px">IronWolf zuerst einladen</h1><p>Bevor du das Dashboard nutzen kannst, muss der Bot auf mindestens einem Server sein, den du verwalten darfst.</p><div class="notice">1. Wähle unten deinen Server. 2. Lade IronWolf ein. 3. Kehre hierher zurück und öffne anschließend das Dashboard.</div></section><h2>Server auswählen</h2><div class="grid">' + invite_content + '</div>'
         return _render("Bot einladen", body)
-    body = '<section class="card hero"><span class="pill">WELCOME TO IRONWOLF</span><h1 style="margin-top:14px">Your Control Center 🐺</h1><p>Manage your connected Discord servers from one convenient interface.</p><div class="notice">✨ <strong>Premium costs €5 per year.</strong><br>🎁 Servers with more than <strong>10,000 human members (bots excluded)</strong> receive <strong>1 year of Premium for free</strong> when IronWolf is installed. The member count is verified automatically.<br><a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord ↗</a></div><div class="grid"><div><h2>How it works</h2><ol><li>Select the server you want to manage below.</li><li>Under <strong>Settings</strong>, configure channels, roles, and server options.</li><li>Under <strong>Modules</strong>, enable or disable features for this server.</li><li>Open <strong>Commands</strong> to manage prefix and slash commands by category.</li><li>Use the <strong>Action Center</strong> for supported moderation actions.</li></ol></div><div><h2>Important notes</h2><ul><li>You need Administrator or Manage Server permissions.</li><li>The bot must be online on the server.</li><li>Changes to modules and commands apply only to the selected server.</li><li>Dangerous actions require additional confirmation and appropriate permissions.</li></ul></div></div></section><p><a class="button secondary" href="/server-promotion">📣 Promote your Discord server</a></p><h2 id="your-servers">Your servers</h2><p class="muted">Select a server to open its settings or use “Create Website with AI” in the top navigation.</p>'
+    body = '<section class="card hero"><span class="pill">WELCOME TO IRONWOLF</span><h1 style="margin-top:14px">Your Control Center 🐺</h1><p>Manage your connected Discord servers from one convenient interface.</p><div class="notice">✨ <strong>Premium costs €5 per year.</strong><br>🎁 Servers with more than <strong>10,000 human members (bots excluded)</strong> receive <strong>1 year of Premium for free</strong> when IronWolf is installed. The member count is verified automatically.<br><a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord ↗</a></div><div class="grid"><div><h2>How it works</h2><ol><li>Select the server you want to manage below.</li><li>Under <strong>Settings</strong>, configure channels, roles, and server options.</li><li>Under <strong>Modules</strong>, enable or disable features for this server.</li><li>Open <strong>Commands</strong> to manage prefix and slash commands by category.</li><li>Use the <strong>Action Center</strong> for supported moderation actions.</li></ol></div><div><h2>Important notes</h2><ul><li>You need Administrator or Manage Server permissions.</li><li>The bot must be online on the server.</li><li>Changes to modules and commands apply only to the selected server.</li><li>Dangerous actions require additional confirmation and appropriate permissions.</li></ul></div></div></section><p><a class="button secondary" href="/server-promotion">📣 Promote your Discord server</a></p><h2 id="your-servers">Your servers</h2><p class="muted">Select a server to open its settings.</p>'
     body += _public_status_panel()
     if str(session.get("user_id", "")) == PREMIUM_ADMIN_ID:
         body += '<p><a class="button" href="/premium">✨ Manage Premium →</a></p>'
@@ -12881,12 +12839,22 @@ def start_dashboard(bot, config, save_json, guild_config):
         print("[DASHBOARD] AI image generator routes registered.", flush=True)
     except Exception as exc:
         print(f"[DASHBOARD] AI image generator route registration failed: {type(exc).__name__}: {exc}", flush=True)
+    # Permanently remove only the retired AI website-builder data. Dashboard
+    # databases, settings, generated modules, and other user data are untouched.
     try:
-        import ironwolf_studios
-        ironwolf_studios.register(app, _authorized_guild, _require_login, _csrf_ok, _csrf_field, _render, bot=bot)
-        print("[DASHBOARD] IronWolf Studios website builder routes registered.", flush=True)
+        import shutil
+        data_dir = data_path(".").resolve()
+        for filename in (
+            "ironwolf_studios_sites.json",
+            "ironwolf_studios_sites.tmp",
+            "ironwolf_studios_legacy_reset_v3.done",
+            "ironwolf_studios_all_sites_reset_20261202.done",
+        ):
+            (data_dir / filename).unlink(missing_ok=True)
+        shutil.rmtree(data_dir / "ironwolf_studios_media", ignore_errors=True)
+        print("[DASHBOARD] Retired AI website-builder data and uploaded media purged.", flush=True)
     except Exception as exc:
-        print(f"[DASHBOARD] IronWolf Studios route registration failed: {type(exc).__name__}: {exc}", flush=True)
+        print(f"[DASHBOARD] Website-builder data purge failed: {type(exc).__name__}: {exc}", flush=True)
     if not _env("DASHBOARD_SECRET_KEY"):
         print("[DASHBOARD] WARNING: DASHBOARD_SECRET_KEY is not set; sessions will reset on restart.", flush=True)
     port = int(os.getenv("PORT", "8080"))
