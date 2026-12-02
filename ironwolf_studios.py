@@ -233,7 +233,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
-        "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Schreibe Deutsch."
+        "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Keep the conversation reply in the mandatory selected dashboard language; website copy follows the website language requested in the brief."
     )
     contents = []
     for item in (history or [])[-60:]:
