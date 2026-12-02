@@ -1752,76 +1752,86 @@ _MYMEMORY_FALLBACK_LANGUAGES = set(_MYMEMORY_LANGUAGE_NAMES)
 
 @lru_cache(maxsize=8192)
 def _cached_bot_translation(text, language):
-    """Translate text with caching, provider backoff, and a language-safe fallback."""
+    """Translate long bot messages in provider-safe chunks with a language-safe fallback."""
     if not text:
         return text
     if language == "en" and not re.search(
-        r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
+        r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
         r"verlassen|einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich|"
-        r"du|dein|deine|für|mit|auf|einen|eine|einem)\b",
+        r"du|dein|deine|für|mit|auf|einen|eine|einem)\\b",
         text,
         re.IGNORECASE,
     ):
         return text
 
     import time
+    from deep_translator import GoogleTranslator, MyMemoryTranslator
 
+    # Google Translate accepts longer inputs, but MyMemory rejects strings over
+    # roughly 500 characters. Keep every provider request below that limit.
+    chunks = []
+    remaining = text
+    while remaining:
+        if len(remaining) <= 450:
+            chunks.append(remaining)
+            break
+        split_at = remaining.rfind(" ", 0, 450)
+        newline_at = remaining.rfind("\\n", 0, 450)
+        split_at = max(split_at, newline_at)
+        if split_at < 80:
+            split_at = 450
+        chunks.append(remaining[:split_at])
+        remaining = remaining[split_at:]
+
+    translated_chunks = []
+    errors = []
     now = time.monotonic()
-    last_error = None
     cooldown_until = _BOT_TRANSLATION_COOLDOWN_UNTIL.get(language, 0)
-    if now >= cooldown_until:
-        try:
-            from deep_translator import GoogleTranslator
-            result = GoogleTranslator(source="auto", target=language).translate(text)
-            if isinstance(result, str) and result.strip():
-                return result
-            last_error = ValueError("Empty Google translation response")
-        except Exception as exc:
-            last_error = exc
-            # Avoid hammering a rate-limited provider for every message.
-            if "TooManyRequests" in type(exc).__name__ or "429" in str(exc):
-                _BOT_TRANSLATION_COOLDOWN_UNTIL[language] = now + 60
-    else:
-        last_error = RuntimeError("Google Translate temporarily rate-limited for this language")
-
-    if language not in _MYMEMORY_FALLBACK_LANGUAGES:
-        print(
-            f"[I18N] No compatible fallback for language {language}; preserving original text "
-            f"(primary: {type(last_error).__name__}).",
-            flush=True,
-        )
-        return text
-
-    fallback_errors = []
-    try:
-        from deep_translator import MyMemoryTranslator
-        # IronWolf contains both English and German source strings. Try both
-        # explicitly: assuming every non-English target starts in English
-        # silently breaks German messages on e.g. French or Spanish servers.
-        source_candidates = ("german", "english") if re.search(
-            r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
-            r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\b",
-            text,
-            re.IGNORECASE,
-        ) else ("english", "german")
-        target_language = _MYMEMORY_LANGUAGE_NAMES.get(language, language)
-        for fallback_source in source_candidates:
+    for chunk in chunks:
+        translated = None
+        if now >= cooldown_until:
             try:
-                result = MyMemoryTranslator(source=fallback_source, target=target_language).translate(text)
+                result = GoogleTranslator(source="auto", target=language).translate(chunk)
                 if isinstance(result, str) and result.strip():
-                    return result
-                fallback_errors.append("empty response from " + fallback_source)
+                    translated = result
+                else:
+                    errors.append("Google:empty response")
             except Exception as exc:
-                fallback_errors.append(type(exc).__name__ + " from " + fallback_source)
-    except Exception as exc:
-        fallback_errors.append(type(exc).__name__)
-    print(
-        f"[I18N] Translation providers unavailable for {language} "
-        f"(primary: {type(last_error).__name__}; fallback: {'; '.join(fallback_errors)}); "
-        "using original text.",
-        flush=True,
-    )
-    return text
+                errors.append("Google:" + type(exc).__name__)
+                if "TooManyRequests" in type(exc).__name__ or "429" in str(exc):
+                    _BOT_TRANSLATION_COOLDOWN_UNTIL[language] = now + 60
+                    cooldown_until = now + 60
+
+        if translated is None and language in _MYMEMORY_FALLBACK_LANGUAGES:
+            source_candidates = ("german", "english") if re.search(
+                r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
+                r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\\b",
+                chunk,
+                re.IGNORECASE,
+            ) else ("english", "german")
+            target_language = _MYMEMORY_LANGUAGE_NAMES.get(language, language)
+            for fallback_source in source_candidates:
+                try:
+                    result = MyMemoryTranslator(
+                        source=fallback_source, target=target_language
+                    ).translate(chunk)
+                    if isinstance(result, str) and result.strip():
+                        translated = result
+                        break
+                    errors.append("MyMemory:empty response")
+                except Exception as exc:
+                    errors.append("MyMemory:" + type(exc).__name__)
+
+        if translated is None:
+            print(
+                f"[I18N] Translation failed for {language}; preserving original text "
+                f"(chunk_length={len(chunk)}; errors={'; '.join(errors[-4:])}).",
+                flush=True,
+            )
+            return text
+        translated_chunks.append(translated)
+
+    return "".join(translated_chunks)
 
 def bot_text(guild_id, text):
     """Translate catalogued or uncatalogued text using the server-wide language."""
