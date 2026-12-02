@@ -974,7 +974,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
 <style>
 :root{{--bg:#080b12;--panel:#101725;--panel2:#151f30;--text:#f2f5fb;--muted:#98a7bd;--accent:#72c7ff;--accent2:#b7e5ff;--border:rgba(154,177,211,.17);--shadow:0 22px 70px rgba(0,0,0,.34);--glow:rgba(91,141,255,.14);}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth;scroll-padding-top:100px}}
-body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}.top-nav .nav-language-switch{{display:inline-flex;flex:0 0 auto;gap:3px;align-items:center;justify-content:center;margin:0;padding:2px 3px;border:1px solid rgba(87,196,255,.65);border-radius:8px;background:linear-gradient(135deg,rgba(18,45,75,.98),rgba(8,19,37,.98));box-shadow:0 0 8px rgba(25,157,255,.12)}}.top-nav .nav-language-label{{font-size:7px;font-weight:900;letter-spacing:.4px;color:#b9d8f3;padding:0 2px}}.top-nav .nav-language-switch button{{padding:3px 5px;min-width:42px;font-size:8px;line-height:1.2;font-weight:950;letter-spacing:.2px;border:1px solid rgba(151,190,224,.45);border-radius:6px;background:rgba(255,255,255,.07);color:#eaf5ff;cursor:pointer}}.top-nav .nav-language-switch button.active{{background:linear-gradient(135deg,#39c5ff,#147fe8)!important;color:#fff!important;border:1px solid #a8ecff!important;box-shadow:0 0 0 1px rgba(52,190,255,.18),0 0 9px rgba(35,170,255,.32)}}.top-nav .nav-language-switch button:not(.active){{opacity:.62}}@media(max-width:760px){{.top-nav .nav-language-switch{{order:5;flex:0 0 auto}}.top-nav .nav-language-label{{display:none}} .top-nav .nav-language-switch button{{min-width:38px;padding:3px 4px;font-size:8px}}}}
+body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}.top-nav .nav-language-switch{{display:inline-flex;flex:0 0 auto;gap:2px;align-items:center;justify-content:center;margin:0;padding:1px 2px;border:1px solid rgba(87,196,255,.65);border-radius:8px;background:linear-gradient(135deg,rgba(18,45,75,.98),rgba(8,19,37,.98));box-shadow:0 0 8px rgba(25,157,255,.12)}}.top-nav .nav-language-label{{font-size:6px;font-weight:900;letter-spacing:.25px;color:#b9d8f3;padding:0 1px}}.top-nav .nav-language-switch button{{padding:2px 4px;min-width:34px;font-size:7px;line-height:1.1;font-weight:950;letter-spacing:.1px;border:1px solid rgba(151,190,224,.45);border-radius:6px;background:rgba(255,255,255,.07);color:#eaf5ff;cursor:pointer}}.top-nav .nav-language-switch button.active{{background:linear-gradient(135deg,#39c5ff,#147fe8)!important;color:#fff!important;border:1px solid #a8ecff!important;box-shadow:0 0 0 1px rgba(52,190,255,.18),0 0 9px rgba(35,170,255,.32)}}.top-nav .nav-language-switch button:not(.active){{opacity:.62}}@media(max-width:760px){{.top-nav .nav-language-switch{{order:5;flex:0 0 auto}}.top-nav .nav-language-label{{display:none}} .top-nav .nav-language-switch button{{min-width:32px;padding:2px 3px;font-size:7px}}}}
 nav a:first-child{{font-weight:1000;font-size:19px;letter-spacing:1.4px;text-decoration:none;color:var(--text);text-shadow:0 0 22px rgba(91,141,255,.35)}}nav a:first-child::first-letter{{color:var(--accent)}}nav span{{flex:1}}nav a:not(:first-child){{padding:8px 13px;border:1px solid var(--border);border-radius:11px;text-decoration:none;font-weight:800;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));transition:transform .18s,border-color .18s,box-shadow .18s}}nav a:not(:first-child):hover{{transform:translateY(-2px);border-color:rgba(114,199,255,.7);box-shadow:0 0 20px rgba(91,141,255,.12);color:var(--accent)}}nav a.nav-server{{background:linear-gradient(120deg,rgba(91,141,255,.2),rgba(114,199,255,.12));border-color:rgba(125,161,231,.42);color:#e9f0ff}}a{{color:var(--accent);text-underline-offset:4px}}
 main{{max-width:1240px;margin:42px auto;padding:0 24px 54px}}main>p:last-child{{border-top:1px solid var(--border);padding-top:18px;margin-top:38px}}h1,h2,h3{{line-height:1.22;letter-spacing:-.4px}}h1{{font-size:clamp(30px,4vw,46px);margin:0 0 12px;font-weight:950;letter-spacing:-1px}}h2{{font-size:21px;margin:0 0 13px;font-weight:850}}h3{{font-size:14px;margin:22px 0 9px;color:var(--accent);text-transform:uppercase;letter-spacing:1px}}main>p.muted{{margin-top:0;margin-bottom:26px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px;align-items:start}}.grid>.card,.grid>div>.card{{margin:0 0 20px}}
@@ -3746,21 +3746,38 @@ def _translate_dashboard_batch(values, language):
 
 
 class _DashboardTextTranslator(HTMLParser):
-    """Translate visible HTML text only; never alter tags, attributes, scripts or styles."""
+    """Translate visible text plus short UI attributes without touching code or behaviour."""
+    TRANSLATABLE_ATTRIBUTES = {"title", "placeholder", "aria-label", "aria-description", "alt", "data-tooltip"}
+
     def __init__(self, language):
         super().__init__(convert_charrefs=False)
         self.language = language
         self.parts = []
         self.text_indexes = []
+        self.attribute_values = []
         self.skip_depth = 0
+
+    def _start_tag(self, tag, attrs, closed=False):
+        rendered = []
+        for name, value in attrs:
+            if name is None:
+                rendered.append(name if name else "")
+                continue
+            if value is not None and name.lower() in self.TRANSLATABLE_ATTRIBUTES and value.strip():
+                index = len(self.attribute_values)
+                self.attribute_values.append(value)
+                value = f"__IW_TRANSLATE_ATTR_{index}__"
+            rendered.append(name if value is None else f'{name}="{html.escape(value, quote=True)}"')
+        suffix = " />" if closed else ">"
+        self.parts.append("<" + tag + ((" " + " ".join(rendered)) if rendered else "") + suffix)
 
     def handle_starttag(self, tag, attrs):
         if tag.lower() in {"script", "style", "code", "pre", "textarea"}:
             self.skip_depth += 1
-        self.parts.append(self.get_starttag_text())
+        self._start_tag(tag, attrs)
 
     def handle_startendtag(self, tag, attrs):
-        self.parts.append(self.get_starttag_text())
+        self._start_tag(tag, attrs, closed=True)
 
     def handle_endtag(self, tag):
         self.parts.append(f"</{tag}>")
@@ -3775,12 +3792,19 @@ class _DashboardTextTranslator(HTMLParser):
             self.parts.append(data)
 
     def translate(self):
-        if self.text_indexes:
-            values = [self.parts[index] for index in self.text_indexes]
+        indexes = list(self.text_indexes)
+        values = [self.parts[index] for index in indexes] + list(self.attribute_values)
+        if values:
             try:
                 translated = _translate_dashboard_batch(values, self.language)
-                for index, value in zip(self.text_indexes, translated):
+                for index, value in zip(indexes, translated):
                     self.parts[index] = value
+                translated_attrs = translated[len(indexes):]
+                for index, value in enumerate(translated_attrs):
+                    self.parts = [
+                        part.replace(f"__IW_TRANSLATE_ATTR_{index}__", html.escape(value, quote=True))
+                        for part in self.parts
+                    ]
             except Exception as exc:
                 print(f"[I18N] Dashboard batch translator unavailable ({type(exc).__name__}); showing source text.", flush=True)
         return "".join(self.parts)
@@ -5042,6 +5066,7 @@ def website_create_server_selection():
 
 @app.route("/")
 def index():
+    session["dashboard_language"] = "en"
     login = _require_login()
     if login:
         body = """<section class="card hero"><span class="pill">CONTROL CENTER</span><h1 style="margin-top:16px">Dein Server. Deine Regeln.</h1>
