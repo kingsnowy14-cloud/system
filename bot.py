@@ -1823,12 +1823,44 @@ def _cached_bot_translation(text, language):
                     errors.append("MyMemory:" + type(exc).__name__)
 
         if translated is None:
-            print(
-                f"[I18N] Translation failed for {language}; preserving original text "
-                f"(chunk_length={len(chunk)}; errors={'; '.join(errors[-4:])}).",
-                flush=True,
-            )
-            return text
+            # Final fallback: use the configured Gemini API when both public
+            # translation providers are unavailable or rate-limited.
+            api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+            if api_key:
+                language_name = _MYMEMORY_LANGUAGE_NAMES.get(language, language)
+                configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+                retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+                preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-3.8-flash"
+                models = list(dict.fromkeys([preferred_model, "gemini-3.8-flash", "gemini-3.5-flash-lite"]))
+                request_body = {
+                    "systemInstruction": {"parts": [{"text":
+                        "Translate the supplied text into " + language_name + " (" + language + "). "
+                        "Preserve Discord mentions, channel IDs, URLs, placeholders, formatting and meaning. "
+                        "Return only the translation, without commentary."}]},
+                    "contents": [{"role": "user", "parts": [{"text": chunk}]}],
+                    "generationConfig": {"temperature": 0.1},
+                }
+                for candidate_model in models:
+                    try:
+                        response = requests.post(
+                            "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model + ":generateContent",
+                            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                            json=request_body, timeout=25,
+                        )
+                        response.raise_for_status()
+                        candidate = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        if candidate:
+                            translated = candidate
+                            break
+                    except Exception as gemini_error:
+                        errors.append("Gemini:" + type(gemini_error).__name__)
+            if translated is None:
+                print(
+                    f"[I18N] Translation failed for {language}; preserving original text "
+                    f"(chunk_length={len(chunk)}; errors={'; '.join(errors[-6:])}).",
+                    flush=True,
+                )
+                return text
         translated_chunks.append(translated)
 
     return "".join(translated_chunks)
