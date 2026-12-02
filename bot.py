@@ -842,40 +842,68 @@ async def send_ironwolf_feature_overview():
     except (OSError, json.JSONDecodeError):
         pass
 
-    message = None
-    if previous.get("message_id"):
+    all_embeds = build_ironwolf_feature_overview_embeds("en")
+    # Discord permits at most 10 embeds per message. The complete catalogue
+    # currently spans 14 embeds, so publish it as two linked-in-order messages.
+    embed_chunks = [all_embeds[offset:offset + 10] for offset in range(0, len(all_embeds), 10)]
+    previous_ids = previous.get("message_ids")
+    if not isinstance(previous_ids, list):
+        previous_ids = [previous.get("message_id")] if previous.get("message_id") else []
+
+    messages = []
+    actions = []
+    for index, chunk in enumerate(embed_chunks):
+        existing = None
+        if index < len(previous_ids) and previous_ids[index]:
+            try:
+                existing = await channel.fetch_message(int(previous_ids[index]))
+            except (ValueError, TypeError, discord.NotFound):
+                existing = None
+        view = IronWolfFeatureOverviewView() if index == 0 else None
+        if existing is None:
+            message = await channel.send(
+                embeds=chunk,
+                view=view,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            actions.append("sent")
+        else:
+            await existing.edit(
+                content=None,
+                embeds=chunk,
+                view=view,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            message = existing
+            actions.append("updated")
+        messages.append(message)
+
+    # Remove stale extra pages if the catalogue ever shrinks.
+    for stale_id in previous_ids[len(embed_chunks):]:
         try:
-            message = await channel.fetch_message(int(previous["message_id"]))
-        except (ValueError, TypeError, discord.NotFound):
-            message = None
+            stale = await channel.fetch_message(int(stale_id))
+            await stale.delete()
+        except (ValueError, TypeError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+            pass
 
-    if message is None:
-        message = await channel.send(
-            embeds=build_ironwolf_feature_overview_embeds("en"),
-            view=IronWolfFeatureOverviewView(),
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-        action = "Sent"
-    else:
-        await message.edit(
-            content=None,
-            embeds=build_ironwolf_feature_overview_embeds("en"),
-            view=IronWolfFeatureOverviewView(),
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-        action = "Updated"
-
+    first_message = messages[0]
     record = {
         "channel_id": channel.id,
-        "message_id": message.id,
-        "message_url": message.jump_url,
+        "message_id": first_message.id,
+        "message_ids": [message.id for message in messages],
+        "message_url": first_message.jump_url,
+        "message_urls": [message.jump_url for message in messages],
         "sent_at": previous.get("sent_at") or datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     temporary = marker.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(marker)
-    print(f"[FEATURE OVERVIEW] {action}: {message.jump_url}", flush=True)
+    print(
+        f"[FEATURE OVERVIEW] Published {len(all_embeds)} embeds across {len(messages)} messages "
+        f"({', '.join(actions)}): {first_message.jump_url}",
+        flush=True,
+    )
 
 
 bot.activate_system_module = activate_system_module
@@ -1698,11 +1726,16 @@ def server_now(guild_id):
     return datetime.now(server_timezone(guild_id))
 
 _BOT_TRANSLATION_COOLDOWN_UNTIL = {}
-_MYMEMORY_FALLBACK_LANGUAGES = {
-    "en", "de", "cs", "fr", "es", "it", "pt", "ru", "ja", "ko",
-    "nl", "pl", "tr", "uk", "sv", "da", "fi", "hu", "ro", "bg",
-    "el", "hr", "th", "vi", "id",
+_MYMEMORY_LANGUAGE_NAMES = {
+    "en": "english", "de": "german", "cs": "czech", "fr": "french",
+    "es": "spanish", "it": "italian", "pt": "portuguese", "ru": "russian",
+    "ja": "japanese", "ko": "korean", "nl": "dutch", "pl": "polish",
+    "tr": "turkish", "uk": "ukrainian", "sv": "swedish", "da": "danish",
+    "fi": "finnish", "hu": "hungarian", "ro": "romanian", "bg": "bulgarian",
+    "el": "greek", "hr": "croatian", "th": "thai", "vi": "vietnamese",
+    "id": "indonesian",
 }
+_MYMEMORY_FALLBACK_LANGUAGES = set(_MYMEMORY_LANGUAGE_NAMES)
 
 
 @lru_cache(maxsize=8192)
@@ -1753,15 +1786,16 @@ def _cached_bot_translation(text, language):
         # IronWolf contains both English and German source strings. Try both
         # explicitly: assuming every non-English target starts in English
         # silently breaks German messages on e.g. French or Spanish servers.
-        source_candidates = ("de", "en") if re.search(
-            r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
-            r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\\b",
+        source_candidates = ("german", "english") if re.search(
+            r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
+            r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\b",
             text,
             re.IGNORECASE,
-        ) else ("en", "de")
+        ) else ("english", "german")
+        target_language = _MYMEMORY_LANGUAGE_NAMES.get(language, language)
         for fallback_source in source_candidates:
             try:
-                result = MyMemoryTranslator(source=fallback_source, target=language).translate(text)
+                result = MyMemoryTranslator(source=fallback_source, target=target_language).translate(text)
                 if isinstance(result, str) and result.strip():
                     return result
                 fallback_errors.append("empty response from " + fallback_source)
