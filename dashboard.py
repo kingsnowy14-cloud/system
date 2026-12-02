@@ -4894,7 +4894,7 @@ def _public_status_panel():
 
 
 @app.route("/language", methods=["POST"])
-def set_dashboard_language():
+def set_legacy_dashboard_language():
     if not _csrf_ok():
         abort(400, "Security check failed. Please reload the page.")
     # Compatibility endpoint: the dashboard language is fixed to English.
