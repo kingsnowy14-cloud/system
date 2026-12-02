@@ -312,7 +312,8 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "Wenn der Nutzer einen Sprachumschalter Deutsch/Englisch oder DE/EN verlangt, liefere IMMER vollständige Übersetzungen für BEIDE Sprachen im site-Objekt translations: {de:{title,description,pages:[{title,content}]},en:{title,description,pages:[{title,content}]}}. Jede Sprache MUSS dieselbe Seitenanzahl wie die andere haben. Übersetze jede Seite vollständig und natürlich, einschließlich Seitentitel, Navigation, Überschriften, Beschreibung, Button-Texte und gesamtem Inhalt. Keine deutschen Resttexte in EN und keine englischen Resttexte in DE. Der Umschalter muss dann auf der Website sichtbar sein. Wenn andere Sprachen gewünscht sind, liefere diese zusätzlich mit Sprachcodes. Erfinde keine Inhalte. Wenn kein Sprachumschalter gewünscht ist, lasse translations leer. "
         "BILDERZUORDNUNG: Gib image_placements als Liste aus. Jedes Element enthält image (exakt eine gelieferte Bild-ID), page (Seitennummer ab 1 oder Seitentitel), alt und caption. Ordne jedes passende Bild einer konkreten Seite und dem passenden Inhalt zu. Bilder dürfen nicht automatisch global auf allen Seiten erscheinen. " +
         "LAYOUT: Nutze die verfügbare Breite der Website großzügig und ausgewogen; vermeide eine schmale Textspalte in der Mitte. Baue abwechslungsreiche Sektionen über die Seitenbreite, mit gut lesbarer maximaler Textzeilenlänge, klaren Abständen und responsivem Verhalten. Bilder sollen vollständig sichtbar sein (contain), sofern der Nutzer nicht ausdrücklich einen zugeschnittenen Hintergrund verlangt. Ordne Bilder passend zum jeweiligen Text an, nicht wahllos in einer separaten Galerie. " +
-        "DESIGNFELDER: Gib background, text_color, font und layout immer als vollständige Designwerte zurück, auch bei einer Änderung. Standard ohne anderslautenden Wunsch: dunkler Premium-Hintergrund #101827, helle Schrift #f2f5fb, moderne Schrift, breite Darstellung. Nutze keine weißen Karten/Flächen. Erzeuge für jede Website ein stimmiges, individuelles Design statt immer dieselbe Vorlage: passende Farbpalette, Typografie, Hero-Aufbau, Karten, Bildkomposition und dezente Animationen. " 
+        "DESIGNFELDER: Gib background, text_color, font, layout und background_effect zurück. background_effect ist einer von none, aurora, animated-gradient oder particles; Animationen müssen dezent und performant sein und prefers-reduced-motion beachten. " +
+        "LIVE-DISCORD-DATEN: Wenn der Nutzer die echte Discord-Mitgliederzahl auf der Website anzeigen möchte, setze show_member_count=true. Die Zahl kommt aus dem verbundenen Bot und darf niemals erfunden werden. " 
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), form (optional: null oder Objekt mit title, description und fields; jedes Feld hat name, label, type [text, textarea, select, radio, checkbox], required, options und placeholder). " +
         "FORMULARE IM GESPRÄCH: Wenn mehrere zusammengehörige Angaben effizienter per Formular geklärt werden können, liefere ein kurzes form-Objekt mit passenden Auswahlfeldern, statt viele Einzelfragen zu stellen. Verwende nur wirklich nötige Fragen, sinnvolle Optionen und erlaube optionale Antworten. Bei einer einzelnen fehlenden Information stelle nur eine normale Rückfrage. " +
         "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
@@ -384,6 +385,8 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         if isinstance(placement, dict) and str(placement.get("image") or "") in valid_image_ids:
             placements.append({"image": str(placement["image"]), "page": str(placement.get("page") or "1")[:70], "alt": str(placement.get("alt") or "Community-Bild")[:180], "caption": str(placement.get("caption") or "")[:240]})
     site["image_placements"] = placements
+    site["background_effect"] = site.get("background_effect") if site.get("background_effect") in {"none", "aurora", "animated-gradient", "particles"} else "none"
+    site["show_member_count"] = bool(site.get("show_member_count"))
     data["site"] = site
     raw_form = data.get("form")
     if isinstance(raw_form, dict) and isinstance(raw_form.get("fields"), list):
@@ -502,7 +505,7 @@ def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
 
 
 
-def _page(site, page_num=1, language=None):
+def _page(site, page_num=1, language=None, member_count=None):
     """Render a polished public website with optional complete language switch."""
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
     available = {"de": None, "en": None}
@@ -572,6 +575,10 @@ def _page(site, page_num=1, language=None):
         f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(item["label"])}</span><b>↗</b></a>'
         for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
     )
+    member_count_html = ""
+    if site.get("show_member_count") and isinstance(member_count, int) and member_count >= 0:
+        member_label = "Discord members" if active_language == "en" else "Discord-Mitglieder"
+        member_count_html = '<div class="live-members"><strong>' + format(member_count, ",") + '</strong><span>' + member_label + '</span></div>'
     invite = _discord_invite(site.get("discord_invite"))
     invite_page = str(site.get("discord_invite_page") or "").strip()
     invite_visible = not invite_page or invite_page == str(page_num) or (render_pages and invite_page.casefold() == current_title.casefold())
@@ -627,6 +634,7 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 .site-header{{box-shadow:0 8px 30px #0002}}.site-nav{{gap:5px}}
 @media(max-width:760px){{.site-logo{{width:64px;height:64px}}.brand-mark{{width:58px;height:58px}}.header-inner{{gap:12px}}}}
 .site-footer .discord-button{{background:var(--accent);color:white;box-shadow:none;padding:7px 11px;font-size:11px}}
+.live-members{{display:inline-flex;align-items:center;gap:12px;margin:18px 0;padding:16px 22px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:16px;background:var(--soft)}}.live-members strong{{font-size:clamp(28px,4vw,42px);color:var(--accent)}}.live-members span{{font-weight:750}}
 @media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:auto;max-height:360px}}.content-section{{padding:27px 23px}}}}
 </style></head><body>
 <header class="site-header"><div class="header-inner">
@@ -634,7 +642,7 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 <nav class="site-nav">{page_nav}</nav>{language_switch}{invite_html.replace('class="discord-button"', 'class="header-cta"')}
 </div></header>
 <main>
-<section class="hero"><div><div class="eyebrow">{labels["eyebrow"]}</div><h1>{title}</h1><p class="lead">{description}</p></div>{hero_html}</section>
+<section class="hero"><div><div class="eyebrow">{labels["eyebrow"]}</div><h1>{title}</h1><p class="lead">{description}</p>{member_count_html}</div>{hero_html}</section>
 <section class="content-section"><h2>{page_title}</h2><div class="page-content">{page_content}</div></section>
 {('<section class="gallery-section"><h2>'+labels["gallery"]+'</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
 {('<section class="links-section"><h2>'+labels["links"]+'</h2><div class="links">'+links+'</div></section>') if links else ''}
@@ -643,8 +651,8 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 </body></html>"""
 
 @lru_cache(maxsize=256)
-def _render_public_page_cached(site_json, page_num, language):
-    return _page(json.loads(site_json), page_num, language)
+def _render_public_page_cached(site_json, page_num, language, member_count=None):
+    return _page(json.loads(site_json), page_num, language, member_count)
 
 
 def _reset_legacy_sites_once():
@@ -677,7 +685,11 @@ def _reset_all_sites_once():
         _RESET_ALL_MARKER.write_text("all IronWolf Studios websites and media cleared\\n", encoding="utf-8")
 
 
-def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
+_BOT = None
+
+def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, bot=None):
+    global _BOT
+    _BOT = bot
     _reset_legacy_sites_once()
     _reset_all_sites_once()
     @app.route("/guild/<guild_id>/website", methods=["GET", "POST"])
@@ -801,7 +813,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "accent":accent,"logo_color":patch.get("logo_color") or "","logo_image":logo_path or store.get("_chat_logo", ""),
                     "hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":"modern","layout":"wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":patch.get("image_placements") or []
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":patch.get("image_placements") or [],
+                    "background_effect":patch.get("background_effect") if patch.get("background_effect") in {"none","aurora","animated-gradient","particles"} else "none",
+                    "show_member_count":bool(patch.get("show_member_count"))
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
@@ -815,7 +829,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
-                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","discord_invite_page","hero_image_page","pages","links","translations","image_placements"):
+                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","discord_invite_page","hero_image_page","pages","links","translations","image_placements","background_effect","show_member_count"):
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
@@ -1118,7 +1132,14 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
             abort(404)
         language = request.args.get("lang", "de").lower()
         site_json = json.dumps(site, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        response = Response(_render_public_page_cached(site_json, page_num, language), mimetype="text/html")
+        member_count = None
+        if site.get("show_member_count") and _BOT is not None:
+            try:
+                linked_guild = _BOT.get_guild(int(site.get("guild_id") or 0))
+                member_count = getattr(linked_guild, "member_count", None) if linked_guild else None
+            except (TypeError, ValueError, AttributeError):
+                member_count = None
+        response = Response(_render_public_page_cached(site_json, page_num, language, member_count), mimetype="text/html")
         response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
         return response
 
