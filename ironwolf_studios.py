@@ -187,6 +187,54 @@ def _translate_public_site(site, language):
     result["_translation_version"] = 6
     return result
 
+
+# Public page requests must never wait for third-party translation APIs.
+_TRANSLATION_JOBS = set()
+_TRANSLATION_JOBS_LOCK = threading.Lock()
+
+def _schedule_public_translation(site, language, slug):
+    job_key = (slug, language)
+    with _TRANSLATION_JOBS_LOCK:
+        if job_key in _TRANSLATION_JOBS:
+            return
+        _TRANSLATION_JOBS.add(job_key)
+
+    def run():
+        try:
+            localized = _translate_public_site(copy.deepcopy(site), language)
+            if not localized:
+                return
+            with _LOCK:
+                all_sites = _read()
+                for record_key, record_value in all_sites.items():
+                    if not isinstance(record_value, dict):
+                        continue
+                    published = record_value.get("published")
+                    current = published if isinstance(published, dict) else record_value
+                    if _slug(current.get("slug") or "") != slug:
+                        continue
+                    translations = dict(current.get("translations") or {})
+                    translations[language] = localized
+                    record = dict(record_value)
+                    if isinstance(record.get("published"), dict):
+                        record["published"] = dict(record["published"])
+                        record["published"]["translations"] = translations
+                    elif "_draft" not in record:
+                        record["translations"] = translations
+                    if isinstance(record.get("_draft"), dict):
+                        record["_draft"] = dict(record["_draft"])
+                        record["_draft"]["translations"] = translations
+                    all_sites[record_key] = record
+                    _write(all_sites)
+                    break
+        except Exception as exc:
+            print("[IRONWOLF STUDIOS I18N] Background translation failed (%s)." % type(exc).__name__, flush=True)
+        finally:
+            with _TRANSLATION_JOBS_LOCK:
+                _TRANSLATION_JOBS.discard(job_key)
+
+    threading.Thread(target=run, name="site-translate-%s-%s" % job_key, daemon=True).start()
+
 def _slug(value):
     value = str(value or "").strip().lower()
     value = re.sub(r"[^a-z0-9-]+", "-", value)
@@ -1461,44 +1509,14 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
             abort(404)
         requested_language = request.args.get("lang", "de").lower()
         if requested_language in {"de", "en"}:
-            localized = _translate_public_site(site, requested_language)
-            if localized:
-                translations = dict(site.get("translations") or {})
-                translations[requested_language] = localized
-                site = dict(site)
-                site["translations"] = translations
-                guild_key = str(site.get("guild_id") or "")
-                # Persist refreshed translations back into the existing saved website.
-                # Older records may not have guild_id on the published payload, so
-                # fall back to matching the published slug instead of silently losing
-                # the upgrade on the next request.
-                with _LOCK:
-                    all_sites = _read()
-                    record_key = guild_key if guild_key in all_sites else None
-                    if record_key is None:
-                        for candidate_key, candidate in all_sites.items():
-                            if not isinstance(candidate, dict):
-                                continue
-                            candidate_published = candidate.get("published")
-                            candidate_site = candidate_published if isinstance(candidate_published, dict) else candidate
-                            if _slug(candidate_site.get("slug") or "") == slug:
-                                record_key = str(candidate_key)
-                                break
-                    if record_key is not None:
-                        record = dict(all_sites.get(record_key) or {})
-                        published = record.get("published")
-                        if isinstance(published, dict):
-                            published = dict(published)
-                            published["translations"] = translations
-                            record["published"] = published
-                        elif "_draft" not in record:
-                            record["translations"] = translations
-                        if isinstance(record.get("_draft"), dict):
-                            draft = dict(record["_draft"])
-                            draft["translations"] = translations
-                            record["_draft"] = draft
-                        all_sites[record_key] = record
-                        _write(all_sites)
+            translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
+            localized = translations.get(requested_language)
+            if isinstance(localized, dict) and localized.get("_translation_version") == 6 and localized.get("pages"):
+                site = localized
+            else:
+                # Render immediately in the site's source language; build the
+                # requested translation asynchronously for the next visit.
+                _schedule_public_translation(site, requested_language, slug)
         pages = site.get("pages") if isinstance(site.get("pages"), list) else []
         if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
             abort(404)
