@@ -908,7 +908,14 @@ def _page(site, page_num=1, language=None, member_count=None):
     pages = site.get("pages") if isinstance(site.get("pages"), list) else []
     pages = pages[:5]
     render_pages = localized.get("pages") if isinstance(localized.get("pages"), list) and localized.get("pages") else pages
-    if render_pages:
+    stats_page = bool(site.get("show_member_count"))
+    stats_page_num = len(render_pages) + 1
+    if stats_page and int(page_num or 1) == stats_page_num:
+        page_title = "Discord-Mitglieder" if active_language == "de" else "Discord Members"
+        current_page = {"title": page_title, "content": ""}
+        live_value = format(member_count, ",") if isinstance(member_count, int) and member_count >= 0 else ("Nicht verfügbar" if active_language == "de" else "Unavailable")
+        page_content = '<section class="member-stat-page"><span class="stat-kicker">LIVE · DISCORD</span><strong class="stat-number">' + html.escape(live_value) + '</strong><p>' + ("Mitglieder auf unserem Discord-Server" if active_language == "de" else "members in our Discord server") + '</p></section>'
+    elif render_pages:
         page_num = max(1, min(int(page_num or 1), len(render_pages)))
         current_page = render_pages[page_num - 1]
         page_title = html.escape(str(current_page.get("title", "Page")))
@@ -923,6 +930,10 @@ def _page(site, page_num=1, language=None, member_count=None):
         html.escape(str(p.get("title", "Page" if active_language == "en" else "Seite"))) + '</a>'
         for i, p in enumerate(render_pages, 1)
     )
+    if stats_page:
+        stats_label = "Discord-Mitglieder" if active_language == "de" else "Discord Members"
+        stats_url = "/sites/" + html.escape(site.get("slug", ""), quote=True) + "/" + str(stats_page_num) + ("?lang=" + active_language if active_language != "de" else "")
+        page_nav += '<a class="nav-link' + (' active' if page_num == stats_page_num else '') + '" href="' + stats_url + '">' + stats_label + '</a>'
     labels = {
         "de": {"eyebrow":"Offizielle Community-Website","gallery":"Einblicke in unsere Community","links":"Entdecke mehr","join":"Discord beitreten","footer":"Diese Website wurde mit","language":"Sprache auswählen"},
         "en": {"eyebrow":"Official community website","gallery":"Community highlights","links":"Explore more","join":"Join our Discord","footer":"This website was created with","language":"Choose language"}
@@ -934,6 +945,8 @@ def _page(site, page_num=1, language=None, member_count=None):
     font = font_map.get(site.get("font"), font_map["modern"])
     background_effect = site.get("background_effect") if site.get("background_effect") in {"aurora", "animated-gradient", "particles"} else "none"
     effect_css = ""
+    if site.get("custom_cursor"):
+        effect_css += " @media (pointer:fine) and (prefers-reduced-motion:no-preference){body{cursor: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%226%22 fill=%22%23" + accent.lstrip("#") + "%22 stroke=%22white%22 stroke-width=%222%22/%3E%3C/svg%3E') 12 12,auto}a,button{cursor:pointer}}"
     if background_effect == "aurora":
         effect_css = "body:before{content:'';position:fixed;inset:-35%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 20% 30%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 42%),radial-gradient(ellipse at 80% 65%,color-mix(in srgb,var(--logo-color) 32%,transparent),transparent 40%);filter:blur(55px);animation:iwAurora 18s ease-in-out infinite alternate}@keyframes iwAurora{to{transform:translate3d(5%,3%,0) rotate(12deg) scale(1.08)}}"
     elif background_effect == "animated-gradient":
@@ -1013,9 +1026,6 @@ def _page(site, page_num=1, language=None, member_count=None):
         for item in render_links if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
     )
     member_count_html = ""
-    if site.get("show_member_count") and isinstance(member_count, int) and member_count >= 0:
-        member_label = "Discord members" if active_language == "en" else "Discord-Mitglieder"
-        member_count_html = '<div class="live-members"><strong>' + format(member_count, ",") + '</strong><span>' + member_label + '</span></div>'
     invite = _discord_invite(site.get("discord_invite"))
     invite_page = str(site.get("discord_invite_page") or "").strip()
     invite_visible = not invite_page or invite_page == str(page_num) or (render_pages and invite_page.casefold() == current_title.casefold())
@@ -1626,7 +1636,8 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
                 # requested translation asynchronously for the next visit.
                 _schedule_public_translation(site, requested_language, slug)
         pages = site.get("pages") if isinstance(site.get("pages"), list) else []
-        if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
+        max_public_page = min(5, len(pages)) + (1 if site.get("show_member_count") else 0)
+        if page_num < 1 or (pages and page_num > max_public_page) or (not pages and page_num > max_public_page):
             abort(404)
         language = requested_language if requested_language in {"de", "en"} else "de"
         site_json = json.dumps(site, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
