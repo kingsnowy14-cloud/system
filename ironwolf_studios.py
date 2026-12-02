@@ -465,6 +465,7 @@ def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
 <label>5. Optional notes / page placement (AI writes the copy)</label><textarea name="brief_placement" rows="5" placeholder="Home: welcome text and news&#10;Rules: all community rules&#10;Team: members and roles&#10;FAQ: frequently asked questions"></textarea><small>Optional: Add notes or specify where content belongs. If left blank, the AI will create suitable copy and page structure from your brief.</small>
 <label>6. Preferred style, colors, and background *</label><textarea name="brief_design" required rows="3" placeholder="e.g. a dark modern gaming design in black and violet, no white sections."></textarea>
 <label>7. Website language *</label><select name="brief_language" required><option value="English">English</option><option value="German">German</option><option value="English and German">English and German with language switch</option></select>
+<label><input type="checkbox" name="show_member_count" value="1"> Show live Discord member count on my website</label>
 <label>8. Discord invite link *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
 <label>Logo (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
 <label>Additional images (optional, up to 20)</label><input id="brief-images" type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple><ul id="brief-image-list" aria-live="polite"></ul>
@@ -739,6 +740,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 message = "Bitte erstelle auf Basis dieses Website-Briefings eine Website." + chr(10) + chr(10).join(
                     label + ": " + request.form.get(name, "").strip() for label, name in fields
                 ) + chr(10) + "Optionale Stichpunkte und Seitenzuordnung: " + request.form.get("brief_placement", "").strip() + chr(10) + "Wenn keine fertigen Texte angegeben sind, schreibe alle passenden Texte selbst. Eine Seitenzuordnung ist nur dann verbindlich, wenn ich sie konkret angebe; ansonsten entscheide selbst sinnvoll. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
+                message += chr(10) + "Show live Discord member count: " + ("yes" if request.form.get("show_member_count") == "1" else "no")
             elif request.form.get("interactive_form") == "1":
                 answers = []
                 for field_name in sorted(name for name in request.form.keys() if name.startswith("answer_")):
