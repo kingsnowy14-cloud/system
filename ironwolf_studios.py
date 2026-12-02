@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import threading
+import base64
 from functools import lru_cache
 import requests
 from pathlib import Path
@@ -70,6 +71,32 @@ def _slug(value):
     return value[:48].strip("-")
 
 
+def _moderate_image(raw):
+    """Reject explicit sexual imagery; fail closed if moderation is unavailable."""
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise ValueError("Bildprüfung nicht verfügbar. Upload wurde aus Sicherheitsgründen abgebrochen.")
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+    try:
+        response = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key,
+            headers={"Content-Type": "application/json"},
+            json={"contents": [{"role": "user", "parts": [
+                {"text": "Moderate this image for a public community website. Return only JSON with boolean sexual_content and short reason. sexual_content=true for pornography, explicit sexual acts, visible genitalia, or sexually explicit nudity. If uncertain, set true. Ordinary non-sexual clothing, swimwear, art and medical diagrams are not automatically sexual."},
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}}
+            ]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0}},
+            timeout=25
+        )
+        response.raise_for_status()
+        verdict = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+        if verdict.get("sexual_content") is not False:
+            raise ValueError("Das Bild wurde wegen möglicherweise sexueller Inhalte abgelehnt.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Das Bild konnte nicht sicher geprüft werden. Upload wurde abgebrochen.") from exc
+
+
 def _safe_url(value):
     parsed = urlparse(str(value or "").strip())
     return parsed.geturl() if parsed.scheme in {"https", "http"} and parsed.netloc and not parsed.username and not parsed.password else ""
@@ -120,6 +147,7 @@ def _upload_images(files, current):
                 image.load()
                 if image.width > 5000 or image.height > 5000 or image.width * image.height > 16_000_000:
                     raise ValueError("Das Bild ist zu groß aufgelöst (maximal 16 Megapixel).")
+                _moderate_image(raw)
                 # Keep the original uploaded bytes untouched: no recompression,
                 # resizing, format conversion, or metadata stripping.
                 filename = secrets.token_hex(16) + "." + _ALLOWED_FORMATS[image_format]
@@ -367,8 +395,8 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <label>7. Website language *</label><select name="brief_language" required><option value="English">English</option><option value="German">German</option><option value="English and German">English and German with language switch</option></select>
 <label>8. Discord invite link *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
 <label>Logo (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
-<label>Additional images (optional, up to 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-<button type="submit">Send brief to AI ↗</button></form></section></main></body></html>"""
+<label>Additional images (optional, up to 20)</label><input id="brief-images" type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple><ul id="brief-image-list" aria-live="polite"></ul>
+<button type="submit">Send brief to AI ↗</button></form></section><script>document.getElementById("brief-images").addEventListener("change",e=>{document.getElementById("brief-image-list").innerHTML=Array.from(e.target.files).map(f=>"<li>"+f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+"</li>").join("")})</script></main></body></html>"""
     rows = []
     for item in (history or [])[-60:]:
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
@@ -407,9 +435,9 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Erzähl mir, was du dir vorstellst – ich frage dich Schritt für Schritt nach allen Details..."></textarea>
 <label>Logo hochladen (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
 <p class="muted">Dein Logo wird groß im Website-Header angezeigt. Die KI leitet daraus passende Farben ab, sofern du keine eigenen Farben vorgibst.</p>
-<label>Weitere Website-Bilder (bis zu 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-<p class="muted">Lade bis zu 20 zusätzliche Bilder für Galerie und Inhaltsbereiche hoch. Die Originaldateien bleiben erhalten.</p>
-<button type="submit">Mit der KI sprechen ↗</button></form></section><script>(function(){const box=document.querySelector(".chat");if(box)box.scrollTop=box.scrollHeight;})();</script></main></body></html>"""
+<label>Weitere Website-Bilder (bis zu 20)</label><input id="studio-chat-images" type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+<ul id="studio-chat-image-list" aria-live="polite"></ul><p class="muted">Dateinamen der ausgewählten Bilder erscheinen hier. Jedes Bild wird vor dem Speichern auf sexuelle Inhalte geprüft.</p>
+<button type="submit">Mit der KI sprechen ↗</button></form></section><script>(function(){const box=document.querySelector(".chat");if(box)box.scrollTop=box.scrollHeight;const input=document.getElementById("studio-chat-images"),list=document.getElementById("studio-chat-image-list");if(input&&list)input.addEventListener("change",()=>{list.innerHTML=Array.from(input.files).map(f=>"<li>"+f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+"</li>").join("")});})();</script></main></body></html>"""
 
 
 
