@@ -1338,18 +1338,36 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
                 site = dict(site)
                 site["translations"] = translations
                 guild_key = str(site.get("guild_id") or "")
-                if guild_key:
-                    with _LOCK:
-                        all_sites = _read()
-                        record = dict(all_sites.get(guild_key) or {})
-                        published = dict(record.get("published") or {})
-                        published["translations"] = translations
-                        record["published"] = published
+                # Persist refreshed translations back into the existing saved website.
+                # Older records may not have guild_id on the published payload, so
+                # fall back to matching the published slug instead of silently losing
+                # the upgrade on the next request.
+                with _LOCK:
+                    all_sites = _read()
+                    record_key = guild_key if guild_key in all_sites else None
+                    if record_key is None:
+                        for candidate_key, candidate in all_sites.items():
+                            if not isinstance(candidate, dict):
+                                continue
+                            candidate_published = candidate.get("published")
+                            candidate_site = candidate_published if isinstance(candidate_published, dict) else candidate
+                            if _slug(candidate_site.get("slug") or "") == slug:
+                                record_key = str(candidate_key)
+                                break
+                    if record_key is not None:
+                        record = dict(all_sites.get(record_key) or {})
+                        published = record.get("published")
+                        if isinstance(published, dict):
+                            published = dict(published)
+                            published["translations"] = translations
+                            record["published"] = published
+                        elif "_draft" not in record:
+                            record["translations"] = translations
                         if isinstance(record.get("_draft"), dict):
                             draft = dict(record["_draft"])
                             draft["translations"] = translations
                             record["_draft"] = draft
-                        all_sites[guild_key] = record
+                        all_sites[record_key] = record
                         _write(all_sites)
         pages = site.get("pages") if isinstance(site.get("pages"), list) else []
         if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
