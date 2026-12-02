@@ -197,9 +197,10 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Zielgruppe/Zweck, Seitenanzahl und Seiteninhalte, Designentscheidung und Discord-Invite geklärt sein. "
         "Die Website darf maximal 5 Seiten haben. Erstelle für jede vereinbarte Seite echten, individuellen Inhalt. "
         "Bei einer Änderung darfst du ready=true setzen, sobald der Änderungswunsch eindeutig ist. "
-        "Wenn der Nutzer einen Sprachumschalter Deutsch/Englisch oder DE/EN verlangt, liefere IMMER vollständige Übersetzungen für BEIDE Sprachen im site-Objekt translations: {de:{title,description,pages:[{title,content}]},en:{title,description,pages:[{title,content}]}}. Übersetze jede Seite vollständig und natürlich, einschließlich Seitentitel, Navigation, Überschriften und gesamtem Inhalt. Der Umschalter muss dann auf der Website sichtbar sein. Wenn andere Sprachen gewünscht sind, liefere diese zusätzlich mit Sprachcodes. Erfinde keine Inhalte. Wenn kein Sprachumschalter gewünscht ist, lasse translations leer. "
+        "Wenn der Nutzer einen Sprachumschalter Deutsch/Englisch oder DE/EN verlangt, liefere IMMER vollständige Übersetzungen für BEIDE Sprachen im site-Objekt translations: {de:{title,description,pages:[{title,content}]},en:{title,description,pages:[{title,content}]}}. Jede Sprache MUSS dieselbe Seitenanzahl wie die andere haben. Übersetze jede Seite vollständig und natürlich, einschließlich Seitentitel, Navigation, Überschriften, Beschreibung, Button-Texte und gesamtem Inhalt. Keine deutschen Resttexte in EN und keine englischen Resttexte in DE. Der Umschalter muss dann auf der Website sichtbar sein. Wenn andere Sprachen gewünscht sind, liefere diese zusätzlich mit Sprachcodes. Erfinde keine Inhalte. Wenn kein Sprachumschalter gewünscht ist, lasse translations leer. "
+        "DESIGNFELDER: Gib background, text_color, font und layout immer als vollständige Designwerte zurück, auch bei einer Änderung. Standard ohne anderslautenden Wunsch: dunkler Premium-Hintergrund #101827, helle Schrift #f2f5fb, moderne Schrift, breite Darstellung. Nutze keine weißen Karten/Flächen. " 
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), "
-        "site (Objekt mit title, slug, description, about, accent, logo_color, discord_invite, translations, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, translations, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
         "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Schreibe Deutsch."
@@ -312,6 +313,12 @@ def _page(site, page_num=1, language=None):
         if isinstance(value, dict) and isinstance(value.get("pages"), list) and value["pages"]:
             available[code] = value
     active_language = language if language in available and available.get(language) else "de"
+    if available.get("de") and available.get("en"):
+        de_count = len(available["de"].get("pages") or [])
+        en_count = len(available["en"].get("pages") or [])
+        if de_count != en_count:
+            available = {"de": None, "en": None}
+            active_language = "de"
     localized = available.get(active_language) or {}
     title = html.escape(localized.get("title") or site.get("title") or "Community")
     description = html.escape(localized.get("description") or site.get("description") or "")
@@ -329,10 +336,14 @@ def _page(site, page_num=1, language=None):
     page_nav = "".join(
         '<a class="nav-link' + (' active' if i == page_num else '') +
         '" href="/sites/' + html.escape(site.get("slug", ""), quote=True) +
-        ('' if i == 1 else '/' + str(i)) + '">' +
-        html.escape(str(p.get("title", "Seite"))) + '</a>'
+        ('' if i == 1 else '/' + str(i)) + ('?lang=' + active_language if active_language != "de" else '') + '">' +
+        html.escape(str(p.get("title", "Page" if active_language == "en" else "Seite"))) + '</a>'
         for i, p in enumerate(render_pages, 1)
     )
+    labels = {
+        "de": {"eyebrow":"Offizielle Community-Website","gallery":"Einblicke in unsere Community","links":"Entdecke mehr","join":"Discord beitreten","footer":"Diese Website wurde mit","language":"Sprache auswählen"},
+        "en": {"eyebrow":"Official community website","gallery":"Community highlights","links":"Explore more","join":"Join our Discord","footer":"This website was created with","language":"Choose language"}
+    }[active_language]
     accent = site.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("accent", ""))) else "#6c63ff"
     background = site.get("background") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("background", ""))) else "#101827"
     text_color = site.get("text_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("text_color", ""))) else "#f2f5fb"
@@ -354,12 +365,12 @@ def _page(site, page_num=1, language=None):
     )
     invite = _discord_invite(site.get("discord_invite"))
     invite_html = (
-        f'<a class="discord-button" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">Discord beitreten <span>↗</span></a>'
+        f'<a class="discord-button" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">{labels["join"]} <span>↗</span></a>'
         if invite else ""
     )
     language_switch = ""
     if sum(1 for value in available.values() if value) > 1:
-        language_switch = '<div class="language-switch" aria-label="Select language">' + "".join(
+        language_switch = '<div class="language-switch" aria-label="' + labels["language"] + '">' + "".join(
             '<a class="' + ("active" if active_language == code else "") + '" href="?lang=' + code + '">' + label + '</a>'
             for code, label in (("de", "DE"), ("en", "EN")) if available.get(code)
         ) + '</div>'
@@ -368,7 +379,7 @@ def _page(site, page_num=1, language=None):
 <title>{title}</title><meta name="description" content="{description[:300]}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description[:300]}">
 <style>
-:root{{--accent:{accent};--logo-color:{logo_color};--ink:{text_color};--muted:#667085;--paper:{background};--soft:color-mix(in srgb,{background} 93%,#7b8498);--site-font:{font};--content-width:{layout_width}}}
+:root{{--accent:{accent};--logo-color:{logo_color};--ink:{text_color};--muted:color-mix(in srgb,var(--ink) 68%,transparent);--paper:{background};--soft:color-mix(in srgb,{background} 90%,{accent});--site-font:{font};--content-width:{layout_width}}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 var(--site-font)}}
 a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}}
 .header-inner{{max-width:1180px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
@@ -388,7 +399,7 @@ h1{{font-size:clamp(42px,6vw,72px);line-height:1.04;letter-spacing:-3px;margin:1
 .lead{{font-size:19px;color:var(--muted);max-width:620px;line-height:1.75}}
 .hero-visual{{border-radius:24px;overflow:hidden;min-height:300px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 30%,var(--paper)),color-mix(in srgb,var(--logo-color) 20%,var(--paper)));box-shadow:0 25px 65px #0004}}
 .hero-visual img{{width:100%;height:390px;object-fit:cover;display:block}}
-.content-section{{max-width:850px;margin:0 auto 54px;padding:42px 48px;background:var(--soft);border-radius:20px}}
+.content-section{{max-width:850px;margin:0 auto 54px;padding:42px 48px;background:linear-gradient(145deg,var(--soft),color-mix(in srgb,var(--paper) 82%,var(--accent)));border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);border-radius:20px;box-shadow:0 18px 48px #0003}}
 h2{{font-size:clamp(27px,4vw,38px);line-height:1.2;letter-spacing:-1px;margin:0 0 20px}}
 .page-content{{font-size:17px;color:var(--ink);line-height:1.9;opacity:.92}}
 .gallery-section,.links-section{{margin:70px 0}}
@@ -398,8 +409,8 @@ figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:tr
 .links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}}
 .link-card{{display:flex;justify-content:space-between;align-items:center;padding:19px 21px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-radius:13px;text-decoration:none;font-weight:700;background:var(--soft);transition:.2s}}
 .link-card:hover{{border-color:var(--accent);transform:translateY(-2px)}}.link-card b{{color:var(--accent)}}
-.site-footer{{background:#151b2b;color:#dce1ed;padding:42px 24px;text-align:center}}
-.site-footer p{{margin:0 0 13px;color:#aab2c3;font-size:13px}}.site-footer strong{{color:white}}
+.site-footer{{background:color-mix(in srgb,var(--paper) 78%,#050914);border-top:1px solid color-mix(in srgb,var(--accent) 25%,transparent);color:var(--ink);padding:42px 24px;text-align:center}}
+.site-footer p{{margin:0 0 13px;color:var(--muted);font-size:13px}}.site-footer strong{{color:var(--ink)}}
 .hero{{position:relative}}.content-section{{border:1px solid color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:0 18px 48px #0002}}
 h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transparent)}}
 .site-header{{box-shadow:0 8px 30px #0002}}.site-nav{{gap:5px}}
@@ -412,12 +423,12 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 <nav class="site-nav">{page_nav}</nav>{language_switch}{invite_html.replace('class="discord-button"', 'class="header-cta"')}
 </div></header>
 <main>
-<section class="hero"><div><div class="eyebrow">Offizielle Community-Website</div><h1>{title}</h1><p class="lead">{description}</p></div>{hero_html}</section>
+<section class="hero"><div><div class="eyebrow">{labels["eyebrow"]}</div><h1>{title}</h1><p class="lead">{description}</p></div>{hero_html}</section>
 <section class="content-section"><h2>{page_title}</h2><div class="page-content">{page_content}</div></section>
-{('<section class="gallery-section"><h2>Einblicke in unsere Community</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
-{('<section class="links-section"><h2>Entdecke mehr</h2><div class="links">'+links+'</div></section>') if links else ''}
+{('<section class="gallery-section"><h2>'+labels["gallery"]+'</h2><div class="gallery">'+gallery+'</div></section>') if gallery else ''}
+{('<section class="links-section"><h2>'+labels["links"]+'</h2><div class="links">'+links+'</div></section>') if links else ''}
 </main>
-<footer class="site-footer"><p>Diese Website wurde mit <strong>IronWolf Studios</strong> erstellt.</p>{invite_html}</footer>
+<footer class="site-footer"><p>{labels["footer"]} <strong>IronWolf Studios</strong>.</p>{invite_html}</footer>
 </body></html>"""
 
 def _reset_legacy_sites_once():
@@ -544,7 +555,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
-                for field in ("title","slug","description","about","accent","logo_color","discord_invite","pages","links","translations"):
+                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","pages","links","translations"):
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
@@ -560,6 +571,14 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     updated["logo_image"] = logo_path
                 if "translations" in patch:
                     updated["translations"] = patch["translations"] or {}
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated.get("background") or "")):
+                    updated["background"] = "#101827"
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(updated.get("text_color") or "")):
+                    updated["text_color"] = "#f2f5fb"
+                if updated.get("font") not in {"modern", "classic", "round", "mono"}:
+                    updated["font"] = "modern"
+                if updated.get("layout") not in {"wide", "compact"}:
+                    updated["layout"] = "wide"
                 store["_draft"] = updated
                 store["published"] = updated
                 store.pop("_chat_logo", None)
@@ -582,7 +601,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "about":str(patch.get("about") or "")[:6000],
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
                     "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
-                    "background":"#101827","text_color":"#f2f5fb","font":"modern","layout":"wide",
+                    "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":patch.get("font") if patch.get("font") in {"modern","classic","round","mono"} else "modern","layout":patch.get("layout") if patch.get("layout") in {"wide","compact"} else "wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {}
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
