@@ -116,31 +116,44 @@ def _translate_public_site(site, language):
         return None
 
     language_name = "German" if language == "de" else "English"
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+    # gemini-2.0-flash was shut down by Google in June 2026.
+    # Older Railway configurations may still pin it, so normalize retired IDs.
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+    model = "gemini-3.5-flash-lite" if not configured_model or configured_model in retired_models else configured_model
     prompt = (
         "Translate every supplied human-readable website string into " + language_name + ". "
         "Return only a JSON array with exactly the same number and order of strings. "
         "Preserve brand and proper names, product names, Discord terminology, placeholders, "
         "numbers and meaning. Do not translate URLs or invent content. Do not add explanations or markup."
     )
-    try:
-        response = requests.post(
-            "https://generativelanguage.googleapis.com/v1beta/models/" + model +
-            ":generateContent?key=" + api_key,
-            headers={"Content-Type": "application/json"},
-            json={
-                "systemInstruction": {"parts": [{"text": prompt}]},
-                "contents": [{"role": "user", "parts": [{"text": json.dumps(values, ensure_ascii=False)}]}],
-                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
-            },
-            timeout=45,
-        )
-        response.raise_for_status()
-        translated = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
-        if not isinstance(translated, list) or len(translated) != len(values) or not all(isinstance(v, str) for v in translated):
-            raise ValueError("Invalid AI translation response")
-    except Exception as exc:
-        print("[IRONWOLF STUDIOS I18N] AI translation failed (%s)." % type(exc).__name__, flush=True)
+    request_body = {
+        "systemInstruction": {"parts": [{"text": prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(values, ensure_ascii=False)}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+    }
+    translated = None
+    errors = []
+    # Try the configured/current model first, then a supported Flash-Lite fallback.
+    for candidate_model in dict.fromkeys([model, "gemini-3.5-flash-lite"]):
+        try:
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model +
+                ":generateContent?key=" + api_key,
+                headers={"Content-Type": "application/json"},
+                json=request_body,
+                timeout=60,
+            )
+            response.raise_for_status()
+            candidate = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+            if not isinstance(candidate, list) or len(candidate) != len(values) or not all(isinstance(v, str) for v in candidate):
+                raise ValueError("Invalid AI translation response")
+            translated = candidate
+            break
+        except Exception as exc:
+            errors.append(candidate_model + ":" + type(exc).__name__)
+    if translated is None:
+        print("[IRONWOLF STUDIOS I18N] All translation models failed (%s)." % ", ".join(errors), flush=True)
         return None
 
     result = copy.deepcopy(site)
