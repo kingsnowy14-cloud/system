@@ -797,6 +797,93 @@ def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
 
 
 
+def _render_website_markdown(value):
+    """Render safe Discord-style Markdown for published website text."""
+    lines = str(value or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    output, paragraph, items = [], [], []
+    list_tag = None
+    in_code, code_lines = False, []
+    fence = chr(96) * 3
+
+    def inline(value):
+        value = html.escape(value, quote=False)
+        code = []
+        def keep_code(match):
+            code.append("<code>" + match.group(1) + "</code>")
+            return "\x00CODE" + str(len(code) - 1) + "\x00"
+        value = re.sub(chr(96) + r"([^" + chr(96) + r"\n]+)" + chr(96), keep_code, value)
+        value = re.sub(r"\*\*\*(.+?)\*\*\*", r"<strong><em>\1</em></strong>", value)
+        value = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", value)
+        value = re.sub(r"__(.+?)__", r"<strong>\1</strong>", value)
+        value = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", value)
+        value = re.sub(r"(?<!_)_([^_\n]+)_(?!_)", r"<em>\1</em>", value)
+        value = re.sub(r"~~(.+?)~~", r"<del>\1</del>", value)
+        for i, saved in enumerate(code):
+            value = value.replace("\x00CODE" + str(i) + "\x00", saved)
+        return value
+
+    def flush_paragraph():
+        if paragraph:
+            output.append("<p>" + "<br>".join(inline(x) for x in paragraph) + "</p>")
+            paragraph.clear()
+
+    def flush_list():
+        nonlocal list_tag
+        if items:
+            output.append("<" + list_tag + ">" + "".join("<li>" + inline(x) + "</li>" for x in items) + "</" + list_tag + ">")
+            items.clear()
+        list_tag = None
+
+    for line in lines:
+        if line.strip().startswith(fence):
+            flush_paragraph()
+            flush_list()
+            if in_code:
+                output.append("<pre><code>" + html.escape("\n".join(code_lines), quote=False) + "</code></pre>")
+                code_lines.clear()
+                in_code = False
+            else:
+                in_code = True
+            continue
+        if in_code:
+            code_lines.append(line)
+            continue
+        if not line.strip():
+            flush_paragraph()
+            flush_list()
+            continue
+        heading = re.match(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$", line)
+        if heading:
+            flush_paragraph()
+            flush_list()
+            level = len(heading.group(1))
+            output.append("<h" + str(level) + ">" + inline(heading.group(2)) + "</h" + str(level) + ">")
+            continue
+        quote = re.match(r"^\s*>\s?(.*)$", line)
+        if quote:
+            flush_paragraph()
+            flush_list()
+            output.append("<blockquote>" + inline(quote.group(1)) + "</blockquote>")
+            continue
+        bullet = re.match(r"^\s*[-*+]\s+(.+)$", line)
+        numbered = re.match(r"^\s*\d+[.)]\s+(.+)$", line)
+        if bullet or numbered:
+            flush_paragraph()
+            tag = "ul" if bullet else "ol"
+            if list_tag and list_tag != tag:
+                flush_list()
+            list_tag = tag
+            items.append((bullet or numbered).group(1))
+            continue
+        flush_list()
+        paragraph.append(line)
+    flush_paragraph()
+    flush_list()
+    if in_code:
+        output.append("<pre><code>" + html.escape("\n".join(code_lines), quote=False) + "</code></pre>")
+    return "\n".join(output)
+
+
 def _page(site, page_num=1, language=None, member_count=None):
     """Render a polished public website with optional complete language switch."""
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
@@ -822,10 +909,10 @@ def _page(site, page_num=1, language=None, member_count=None):
         page_num = max(1, min(int(page_num or 1), len(render_pages)))
         current_page = render_pages[page_num - 1]
         page_title = html.escape(str(current_page.get("title", "Page")))
-        page_content = html.escape(str(current_page.get("content", ""))).replace("\n", "<br>")
+        page_content = _render_website_markdown(current_page.get("content", ""))
     else:
         page_title = "About"
-        page_content = html.escape(str(localized.get("about") or site.get("about") or "")).replace("\n", "<br>")
+        page_content = _render_website_markdown(localized.get("about") or site.get("about") or "")
     page_nav = "".join(
         '<a class="nav-link' + (' active' if i == page_num else '') +
         '" href="/sites/' + html.escape(site.get("slug", ""), quote=True) +
