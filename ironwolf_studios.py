@@ -355,12 +355,12 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <header>🐺 IRONWOLF STUDIOS · WEBSITE SETUP</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
 <h1>Start with the basics. Let AI design your website.</h1><p class="muted">Complete this brief so the AI understands your pages, content placement, and preferred design. You can refine everything in the chat afterwards.</p>
 <section class="card"><form method="post" enctype="multipart/form-data">""" + csrf_field() + """<input type="hidden" name="brief_form" value="1">
-<label>1. Website name *</label><input name="brief_title" required maxlength="90" placeholder="z. B. NightWolf Gaming">
-<label>2. What is your server about, and what should the website achieve? *</label><textarea name="brief_purpose" required rows="3" placeholder="Beschreibe deine Community und was Besucher tun sollen."></textarea>
-<label>3. Who is the target audience? *</label><input name="brief_audience" required placeholder="z. B. Gamer, Roleplay-Fans ...">
-<label>4. Which pages should the website include? *</label><input name="brief_pages" required placeholder="z. B. Startseite, Über uns, Regeln, Team, FAQ">
-<label>5. Optional notes / page placement (AI writes the copy)</label><textarea name="brief_placement" rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Optional: Add notes or specify where content belongs. If left blank, the AI will create suitable copy and page structure from your brief.</small>
-<label>6. Preferred style, colors, and background *</label><textarea name="brief_design" required rows="3" placeholder="z. B. dunkles, modernes Gaming-Design in Schwarz und Violett, keine weißen Flächen."></textarea>
+<label>1. Website name *</label><input name="brief_title" required maxlength="90" placeholder="e.g. NightWolf Gaming">
+<label>2. What is your server about, and what should the website achieve? *</label><textarea name="brief_purpose" required rows="3" placeholder="Describe your community and what visitors should do."></textarea>
+<label>3. Who is the target audience? *</label><input name="brief_audience" required placeholder="e.g. gamers, roleplay fans ...">
+<label>4. Which pages should the website include? *</label><input name="brief_pages" required placeholder="e.g. Home, About, Rules, Team, FAQ">
+<label>5. Optional notes / page placement (AI writes the copy)</label><textarea name="brief_placement" rows="5" placeholder="Home: welcome text and news&#10;Rules: all community rules&#10;Team: members and roles&#10;FAQ: frequently asked questions"></textarea><small>Optional: Add notes or specify where content belongs. If left blank, the AI will create suitable copy and page structure from your brief.</small>
+<label>6. Preferred style, colors, and background *</label><textarea name="brief_design" required rows="3" placeholder="e.g. a dark modern gaming design in black and violet, no white sections."></textarea>
 <label>7. Website language *</label><select name="brief_language" required><option value="English">English</option><option value="German">German</option><option value="English and German">English and German with language switch</option></select>
 <label>8. Discord invite link *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
 <label>Logo (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
