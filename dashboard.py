@@ -3678,6 +3678,45 @@ _DASHBOARD_ENGLISH_MAP.update({
     for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
     if translated and translated != source
 })
+_DASHBOARD_ENGLISH_MAP.update({
+    "Status direkt aus dem laufenden Bot-Prozess": "Status directly from the running bot process",
+    "Mitglieder über alle Server": "Members across all servers",
+    "Aktive Serververbindungen": "Active server connections",
+    "MENSCHLICHE MITGLIEDER": "HUMAN MEMBERS",
+    "LIVE-RANGLISTE": "LIVE RANKING",
+    "IN DER SERVERWERBUNG": "FEATURED IN PROMOTE",
+    "MIT IRONWOLF VERBUNDEN": "IRONWOLF CONNECTED",
+    "VERFÜGBARE BEFEHLE": "AVAILABLE COMMANDS",
+    "Serverwerbung ansehen": "View server promotion",
+    "Die Top 3 IronWolf-Server": "Top 3 IronWolf Servers",
+    "Größter Server mit Administratorrechten": "Largest Server with Admin Permissions",
+    "Aktuelle Mitgliederzahl": "Current member count",
+    "Der Verlauf wird alle 5 Minuten erfasst": "Trend history measured every 5 minutes",
+    "Wird beim Laden der Seite automatisch aktualisiert": "Automatically refreshed when the page loads",
+    "Mitgliederzahl ist unverändert": "Member count is stable",
+    "So funktioniert es": "How it works",
+    "Wichtige Hinweise": "Important notes",
+    "Gefahr": "Danger",
+    "Fragen oder Nachrichten?": "Questions or messages?",
+    "Tritt unserem Discord bei": "Join our Discord",
+    "Deine Server": "Your servers",
+    "Server auswählen": "Select server",
+    "Serverübersicht": "Server overview",
+    "Einstellungen": "Settings",
+    "Module": "Modules",
+    "Befehle": "Commands",
+    "Aktionen": "Actions",
+    "Server öffnen": "Open server",
+    "Zur Serverübersicht": "Back to server overview",
+    "Speichern": "Save",
+    "Abbrechen": "Cancel",
+    "Löschen": "Delete",
+    "Bearbeiten": "Edit",
+    "Aktiviert": "Enabled",
+    "Deaktiviert": "Disabled",
+    "Keine Daten verfügbar": "No data available",
+    "Noch keine Daten vorhanden": "No data available yet"
+})
 _DASHBOARD_ENGLISH_TRANSLATIONS = tuple(
     sorted(_DASHBOARD_ENGLISH_MAP.items(), key=lambda item: len(item[0]), reverse=True)
 )
@@ -3831,6 +3870,15 @@ class _DashboardTextTranslator(HTMLParser):
         self.feed(value)
         return self.translate()
 
+    def handle_comment(self, data):
+        self.parts.append("<!--" + data + "-->")
+
+    def handle_decl(self, decl):
+        self.parts.append("<!" + decl + ">")
+
+    def handle_pi(self, data):
+        self.parts.append("<?" + data + ">")
+
     def handle_entityref(self, name):
         self.parts.append(f"&{name};")
 
@@ -3891,6 +3939,61 @@ _DASHBOARD_GERMAN_MAP.update({
     "Ranking uses complete Discord member data. Only human accounts are counted.":
         "Das Ranking verwendet die vollständigen Discord-Mitgliederdaten. Es werden ausschließlich menschliche Konten gezählt.",
     "Danger": "Gefahr",
+})
+_DASHBOARD_GERMAN_MAP.update({
+    "Settings": "Einstellungen",
+    "General settings": "Allgemeine Einstellungen",
+    "Modules": "Module",
+    "Commands": "Befehle",
+    "Action Center": "Aktionszentrum",
+    "Server settings": "Servereinstellungen",
+    "Server overview": "Serverübersicht",
+    "Your servers": "Deine Server",
+    "Select a server": "Server auswählen",
+    "Open server": "Server öffnen",
+    "Open Server Dashboard": "Server-Dashboard öffnen",
+    "Manage settings, commands, and modules": "Einstellungen, Befehle und Module verwalten",
+    "How it works": "So funktioniert es",
+    "Important notes": "Wichtige Hinweise",
+    "Your Control Center": "Dein Kontrollzentrum",
+    "Active server connections": "Aktive Serververbindungen",
+    "Tracked members": "Erfasste Mitglieder",
+    "Members across all servers": "Mitglieder über alle Server",
+    "AVAILABLE COMMANDS": "VERFÜGBARE BEFEHLE",
+    "Prefix commands": "Prefix-Befehle",
+    "Live system telemetry": "Live-Systemüberwachung",
+    "Status directly from the running bot process": "Status direkt aus dem laufenden Bot-Prozess",
+    "Largest Server with Admin Permissions": "Größter Server mit Administratorrechten",
+    "Current member count": "Aktuelle Mitgliederzahl",
+    "Member count is stable": "Mitgliederzahl ist unverändert",
+    "Automatically refreshed when the page loads": "Wird beim Laden der Seite automatisch aktualisiert",
+    "Trend history measured every 5 minutes": "Der Verlauf wird alle 5 Minuten erfasst",
+    "Top 3 IronWolf Servers": "Die Top 3 IronWolf-Server",
+    "LIVE RANKING": "LIVE-RANGLISTE",
+    "FEATURED IN PROMOTE": "IN DER SERVERWERBUNG",
+    "HUMAN MEMBERS": "MENSCHLICHE MITGLIEDER",
+    "IRONWOLF CONNECTED": "MIT IRONWOLF VERBUNDEN",
+    "View server promotion": "Serverwerbung ansehen",
+    "Join our Discord": "Tritt unserem Discord bei",
+    "Questions or messages?": "Fragen oder Nachrichten?",
+    "Select the server you want to manage below.": "Wähle unten den Server aus, den du verwalten möchtest.",
+    "Under Settings, configure channels, roles, and server options.": "Richte unter Einstellungen Kanäle, Rollen und Serveroptionen ein.",
+    "Under Modules, enable or disable features for this server.": "Aktiviere oder deaktiviere unter Module die Funktionen für diesen Server.",
+    "Open Commands to manage prefix and slash commands by category.": "Öffne Befehle, um Prefix- und Slash-Befehle nach Kategorien zu verwalten.",
+    "Use the Action Center for supported moderation actions.": "Nutze das Aktionszentrum für unterstützte Moderationsaktionen.",
+    "You need Administrator or Manage Server permissions.": "Du benötigst Administratorrechte oder die Berechtigung „Server verwalten“.",
+    "The bot must be online on the server.": "Der Bot muss auf dem Server online sein.",
+    "Changes to modules and commands apply only to the selected server.": "Änderungen an Modulen und Befehlen gelten nur für den ausgewählten Server.",
+    "Dangerous actions require additional confirmation and appropriate permissions.": "Gefährliche Aktionen benötigen eine zusätzliche Bestätigung und die entsprechenden Berechtigungen.",
+    "No matching servers found.": "Keine passenden Server gefunden.",
+    "No matching servers found": "Keine passenden Server gefunden",
+    "Promote your Discord server": "Bewirb deinen Discord-Server",
+    "Create Website with AI": "Website mit KI erstellen",
+    "Sign in with Discord": "Mit Discord anmelden",
+    "Sign in again": "Erneut anmelden",
+    "Your server. Your rules.": "Dein Server. Deine Regeln.",
+    "Manage your connected Discord servers from one convenient interface.": "Verwalte deine verbundenen Discord-Server über eine zentrale Oberfläche.",
+    "Danger": "Gefahr"
 })
 _DASHBOARD_GERMAN_TRANSLATIONS = tuple(
     sorted(_DASHBOARD_GERMAN_MAP.items(), key=lambda item: len(item[0]), reverse=True)
@@ -3963,7 +4066,7 @@ def _render(title, body, status=200):
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
     body = ("" if team_only_page else _module_navigation()) + body
     rendered_page = _page(title, body)
-    rendered_page = _translate_dashboard(rendered_page, language)
+    rendered_page = _DashboardTextTranslator(language).feed_and_translate(rendered_page)
     rendered_page = rendered_page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
     response = make_response(rendered_page, status)
     response.headers["Content-Language"] = language
@@ -3986,7 +4089,7 @@ def _apply_dashboard_language_to_direct_pages(response):
             language = "en"
         try:
             page = response.get_data(as_text=True)
-            page = _translate_dashboard(page, language)
+            page = _DashboardTextTranslator(language).feed_and_translate(page)
             page = page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
             response.set_data(page)
             response.headers["Content-Language"] = language
