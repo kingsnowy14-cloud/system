@@ -336,7 +336,7 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <label>2. Worum geht es bei deinem Server und was ist das Ziel der Website? *</label><textarea name="brief_purpose" required rows="3" placeholder="Beschreibe deine Community und was Besucher tun sollen."></textarea>
 <label>3. Wer ist die Zielgruppe? *</label><input name="brief_audience" required placeholder="z. B. Gamer, Roleplay-Fans ...">
 <label>4. Welche Seiten soll die Website haben? *</label><input name="brief_pages" required placeholder="z. B. Startseite, Über uns, Regeln, Team, FAQ">
-<label>5. Was soll auf welche Seite? *</label><textarea name="brief_placement" required rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Inhalte werden nur auf den Seiten platziert, die du hier angibst. Das gilt später genauso für jede Chat-Anweisung.</small>
+<label>5. Optionale Stichpunkte / Seitenzuordnung (Texte schreibt die KI)</label><textarea name="brief_placement" rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Optional: Nenne Stichpunkte oder genaue Platzierungen. Wenn du das Feld leer lässt, analysiert die KI deine Angaben und schreibt passende Texte und Seitenaufteilungen selbst.</small>
 <label>6. Gewünschter Stil, Farben und Hintergrund *</label><textarea name="brief_design" required rows="3" placeholder="z. B. dunkles, modernes Gaming-Design in Schwarz und Violett, keine weißen Flächen."></textarea>
 <label>7. Sprache der Website *</label><select name="brief_language" required><option value="Deutsch">Deutsch</option><option value="Deutsch und Englisch">Deutsch und Englisch mit Sprachumschalter</option><option value="Englisch">Englisch</option></select>
 <label>8. Discord-Einladungslink *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
@@ -575,7 +575,6 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 fields = [
                     ("Website-Name", "brief_title"), ("Zweck und Serverbeschreibung", "brief_purpose"),
                     ("Zielgruppe", "brief_audience"), ("Gewünschte Seiten", "brief_pages"),
-                    ("Verbindliche Seitenzuordnung der Inhalte", "brief_placement"),
                     ("Design und Farben", "brief_design"), ("Gewünschte Sprache", "brief_language"),
                     ("Discord-Invite", "brief_invite")
                 ]
@@ -584,7 +583,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     abort(400, "Bitte fülle alle Pflichtfelder aus: " + ", ".join(missing))
                 message = "Bitte erstelle auf Basis dieses verbindlichen Website-Briefings eine Website." + chr(10) + chr(10).join(
                     label + ": " + request.form.get(name, "").strip() for label, name in fields
-                ) + chr(10) + "Die Seitenzuordnung ist verbindlich: Inhalte dürfen ausschließlich auf den jeweils genannten Seiten erscheinen. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
+                ) + chr(10) + "Wenn keine fertigen Texte angegeben sind, schreibe alle passenden Texte selbst. Eine Seitenzuordnung ist nur dann verbindlich, wenn ich sie konkret angebe; ansonsten entscheide selbst sinnvoll. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
             elif request.form.get("interactive_form") == "1":
                 answers = []
                 for field_name in sorted(name for name in request.form.keys() if name.startswith("answer_")):
