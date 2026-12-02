@@ -12843,7 +12843,7 @@ def start_dashboard(bot, config, save_json, guild_config):
     # databases, settings, generated modules, and other user data are untouched.
     try:
         import shutil
-        data_dir = data_path(".").resolve()
+        data_dir = data_path("ironwolf_studios_sites.json").parent.resolve()
         for filename in (
             "ironwolf_studios_sites.json",
             "ironwolf_studios_sites.tmp",
