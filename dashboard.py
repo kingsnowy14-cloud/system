@@ -973,7 +973,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
 <style>
 :root{{--bg:#080b12;--panel:#101725;--panel2:#151f30;--text:#f2f5fb;--muted:#98a7bd;--accent:#72c7ff;--accent2:#b7e5ff;--border:rgba(154,177,211,.17);--shadow:0 22px 70px rgba(0,0,0,.34);--glow:rgba(91,141,255,.14);}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth;scroll-padding-top:100px}}
-body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}.top-nav .nav-language-switch{{display:inline-flex;flex:0 0 auto;gap:6px;align-items:center;justify-content:center;margin:0;padding:6px 8px;border:2px solid rgba(87,196,255,.72);border-radius:13px;background:linear-gradient(135deg,rgba(18,45,75,.98),rgba(8,19,37,.98));box-shadow:0 0 0 2px rgba(58,170,255,.12),0 0 22px rgba(25,157,255,.22)}}.top-nav .nav-language-label{{font-size:10px;font-weight:950;letter-spacing:1px;color:#b9d8f3;padding:0 5px}}.top-nav .nav-language-switch button{{padding:8px 12px;min-width:76px;font-size:12px;font-weight:1000;letter-spacing:.5px;border:1px solid rgba(151,190,224,.55);border-radius:9px;background:rgba(255,255,255,.07);color:#eaf5ff;cursor:pointer}}.top-nav .nav-language-switch button.active{{background:linear-gradient(135deg,#39c5ff,#147fe8)!important;color:#fff!important;border:2px solid #a8ecff!important;box-shadow:0 0 0 2px rgba(52,190,255,.22),0 0 18px rgba(35,170,255,.55);transform:translateY(-1px)}}.top-nav .nav-language-switch button:not(.active){{opacity:.62}}@media(max-width:760px){{.top-nav .nav-language-switch{{order:5;flex:0 0 auto}}.top-nav .nav-language-label{{display:none}}.top-nav .nav-language-switch button{{min-width:65px;padding:8px 9px}}}}
+body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}.top-nav .nav-language-switch{{display:inline-flex;flex:0 0 auto;gap:4px;align-items:center;justify-content:center;margin:0;padding:3px 5px;border:1px solid rgba(87,196,255,.65);border-radius:9px;background:linear-gradient(135deg,rgba(18,45,75,.98),rgba(8,19,37,.98));box-shadow:0 0 10px rgba(25,157,255,.14)}}.top-nav .nav-language-label{{font-size:8px;font-weight:900;letter-spacing:.6px;color:#b9d8f3;padding:0 3px}}.top-nav .nav-language-switch button{{padding:5px 8px;min-width:54px;font-size:10px;font-weight:950;letter-spacing:.3px;border:1px solid rgba(151,190,224,.45);border-radius:7px;background:rgba(255,255,255,.07);color:#eaf5ff;cursor:pointer}}.top-nav .nav-language-switch button.active{{background:linear-gradient(135deg,#39c5ff,#147fe8)!important;color:#fff!important;border:1px solid #a8ecff!important;box-shadow:0 0 0 1px rgba(52,190,255,.18),0 0 9px rgba(35,170,255,.32)}}.top-nav .nav-language-switch button:not(.active){{opacity:.62}}@media(max-width:760px){{.top-nav .nav-language-switch{{order:5;flex:0 0 auto}}.top-nav .nav-language-label{{display:none}}.top-nav .nav-language-switch button{{min-width:48px;padding:5px 7px}}}}
 nav a:first-child{{font-weight:1000;font-size:19px;letter-spacing:1.4px;text-decoration:none;color:var(--text);text-shadow:0 0 22px rgba(91,141,255,.35)}}nav a:first-child::first-letter{{color:var(--accent)}}nav span{{flex:1}}nav a:not(:first-child){{padding:8px 13px;border:1px solid var(--border);border-radius:11px;text-decoration:none;font-weight:800;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));transition:transform .18s,border-color .18s,box-shadow .18s}}nav a:not(:first-child):hover{{transform:translateY(-2px);border-color:rgba(114,199,255,.7);box-shadow:0 0 20px rgba(91,141,255,.12);color:var(--accent)}}nav a.nav-server{{background:linear-gradient(120deg,rgba(91,141,255,.2),rgba(114,199,255,.12));border-color:rgba(125,161,231,.42);color:#e9f0ff}}a{{color:var(--accent);text-underline-offset:4px}}
 main{{max-width:1240px;margin:42px auto;padding:0 24px 54px}}main>p:last-child{{border-top:1px solid var(--border);padding-top:18px;margin-top:38px}}h1,h2,h3{{line-height:1.22;letter-spacing:-.4px}}h1{{font-size:clamp(30px,4vw,46px);margin:0 0 12px;font-weight:950;letter-spacing:-1px}}h2{{font-size:21px;margin:0 0 13px;font-weight:850}}h3{{font-size:14px;margin:22px 0 9px;color:var(--accent);text-transform:uppercase;letter-spacing:1px}}main>p.muted{{margin-top:0;margin-bottom:26px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px;align-items:start}}.grid>.card,.grid>div>.card{{margin:0 0 20px}}
@@ -3668,43 +3668,28 @@ def _translate_dashboard_text(value, language):
 
 
 @lru_cache(maxsize=512)
+@lru_cache(maxsize=512)
 def _translate_dashboard_batch_cached(values, language):
-    """Cache completed page batches and retry small groups to avoid provider rate limits."""
+    """Translate visible text in larger batches with a strict, fast failure path."""
     from deep_translator import GoogleTranslator
-    from deep_translator import MyMemoryTranslator
     translated = []
-    for offset in range(0, len(values), 5):
-        chunk = list(values[offset:offset + 5])
-        results = None
-        last_error = None
-        for attempt in range(3):
-            try:
-                results = GoogleTranslator(source="auto", target=language).translate_batch(chunk)
-                if not isinstance(results, list) or len(results) != len(chunk):
-                    raise ValueError("Unexpected translation batch response")
-                break
-            except Exception as exc:
-                last_error = exc
-                if attempt < 2:
-                    time.sleep((1, 3)[attempt])
-        if isinstance(results, list) and len(results) == len(chunk):
+    translator = GoogleTranslator(source="auto", target=language)
+    # Large batches reduce the number of external requests on a page load.
+    for offset in range(0, len(values), 25):
+        chunk = list(values[offset:offset + 25])
+        try:
+            results = translator.translate_batch(chunk)
+            if not isinstance(results, list) or len(results) != len(chunk):
+                raise ValueError("Unexpected translation batch response")
             translated.extend(
                 result if isinstance(result, str) and result.strip() else original
                 for original, result in zip(chunk, results)
             )
-            continue
-        print(f"[I18N] Dashboard batch failed ({type(last_error).__name__ if last_error else 'UnknownError'}); trying fallback provider.", flush=True)
-        fallback = MyMemoryTranslator(source="auto", target=language)
-        for original in chunk:
-            try:
-                result = fallback.translate(original)
-                translated.append(result if isinstance(result, str) and result.strip() else original)
-            except Exception as exc:
-                print(f"[I18N] Dashboard fallback failed ({type(exc).__name__}); preserving one text node.", flush=True)
-                translated.append(original)
-            time.sleep(0.35)
+        except Exception as exc:
+            # Never hold the whole dashboard open with retries or per-word fallbacks.
+            print(f"[I18N] Fast translation batch failed ({type(exc).__name__}); preserving this batch.", flush=True)
+            translated.extend(chunk)
     return tuple(translated)
-
 
 def _translate_dashboard_batch(values, language):
     """Translate visible text in small cached batches with retry and provider fallback."""
