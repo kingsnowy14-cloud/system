@@ -510,7 +510,12 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
     preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-4-hydrogen"
     candidate_models = list(dict.fromkeys([preferred_model, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash"]))
     request_body = {"systemInstruction": {"parts": [{"text": rules}]}, "contents": contents,
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55}}
+                    "generationConfig": {
+                        "responseMimeType": "application/json",
+                        "temperature": 0.55,
+                        "maxOutputTokens": 32768,
+                        "thinkingConfig": {"thinkingLevel": "high"},
+                    }}
     data = None
     failures = []
     for candidate_model in candidate_models:
