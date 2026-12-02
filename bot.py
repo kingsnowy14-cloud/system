@@ -8265,19 +8265,27 @@ async def _generate_ai_reply(channel, message, initial_reason=None, requester=No
             "contents": history,
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": 180, "candidateCount": 1},
         }
-        configured_model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
-        configured_model = configured_model.removeprefix("models/").strip("/")
+        configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+        retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+        preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-3.8-flash"
+        candidate_models = list(dict.fromkeys([preferred_model, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
         # Async HTTP avoids blocking the Discord event loop while Gemini generates.
         import aiohttp
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{configured_model}:generateContent"
-        timeout = aiohttp.ClientTimeout(total=22, connect=6, sock_read=18)
+        timeout = aiohttp.ClientTimeout(total=45, connect=8, sock_read=38)
+        result = None
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, params={"key": api_key}, json=payload, headers={"Content-Type": "application/json"}) as response:
-                response_text = await response.text()
-                if response.status >= 400:
-                    print(f"[CHANNEL AI] Gemini model {configured_model} failed: HTTP {response.status}: {response_text[:700]}", flush=True)
-                    return None
-                result = json.loads(response_text)
+            for candidate_model in candidate_models:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+                async with session.post(url, params={"key": api_key}, json=payload, headers={"Content-Type": "application/json"}) as response:
+                    response_text = await response.text()
+                    if response.status >= 400:
+                        print(f"[CHANNEL AI] Gemini model {candidate_model} failed: HTTP {response.status}: {response_text[:500]}", flush=True)
+                        continue
+                    result = json.loads(response_text)
+                    break
+        if result is None:
+            print("[CHANNEL AI] All configured Gemini models failed.", flush=True)
+            return None
         candidates = result.get("candidates", [])
         parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
         answer = "\n".join(str(part.get("text", "")) for part in parts).strip()
@@ -8716,6 +8724,7 @@ async def on_message(message: discord.Message):
                             f"🤖 **IronWolf AI**\n{answer}",
                             mention_author=False,
                             allowed_mentions=discord.AllowedMentions.none(),
+                            _ironwolf_skip_localization=True,
                         )
                 except discord.Forbidden:
                     print(f"[CHANNEL AI] Missing permission to reply in selected AI channel {message.channel.id}.", flush=True)
