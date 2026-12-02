@@ -25,6 +25,7 @@ from urllib.parse import urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 import discord
+import dashboard_performance  # Enable gzip compression for dashboard responses.
 from discord import app_commands
 import requests
 from flask import Flask, abort, redirect, request, session, url_for, make_response, send_file
@@ -10806,6 +10807,8 @@ def guild_shifts(guild_id):
     if response:
         return response
     gid = str(guild.id)
+    cfg = _guild_config(guild.id)
+    premium = guild_plan(cfg) == "premium"
     actor = guild.get_member(int(session.get("user_id", "0")))
     if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
         abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
