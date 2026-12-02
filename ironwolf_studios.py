@@ -836,7 +836,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                     "background_effect":patch.get("background_effect") if patch.get("background_effect") in {"none","aurora","animated-gradient","particles"} else "none",
                     "show_member_count":bool(patch.get("show_member_count"))
                 }
-                store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
+                store={"_draft":updated,"published":updated,"_conversation":history[-60:],"_chat_image_names":store.get("_chat_image_names", [])}
                 with _LOCK:
                     all_sites=_read()
                     all_sites[key]=store
@@ -899,7 +899,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                     "background_effect":patch.get("background_effect") if patch.get("background_effect") in {"none","aurora","animated-gradient","particles"} else "none",
                     "show_member_count":bool(patch.get("show_member_count"))
                 }
-                store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
+                store={"_draft":updated,"published":updated,"_conversation":history[-60:],"_chat_image_names":store.get("_chat_image_names", [])}
                 with _LOCK:
                     all_sites=_read()
                     all_sites[key]=store
