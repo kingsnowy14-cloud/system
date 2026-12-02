@@ -463,12 +463,12 @@ def _studio_language_switch(page, guild_id, language):
     page = page.replace('<html lang="de">', '<html lang="' + language + '">', 1)
     page = page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
     script = """<style>
-.studio-language-switch{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 22px;background:linear-gradient(135deg,#102d4b,#081325);border:2px solid rgba(87,196,255,.72);border-radius:13px;box-shadow:0 0 22px rgba(25,157,255,.22)}
-.studio-language-switch:before{content:'LANGUAGE / SPRACHE';color:#b9d8f3;font-size:10px;font-weight:950;letter-spacing:1px;margin-right:4px}
-.studio-language-switch a{color:#eaf5ff;text-decoration:none;padding:9px 16px;border:1px solid #7899b8;border-radius:9px;font-size:13px;font-weight:950;letter-spacing:.5px;background:rgba(255,255,255,.07)}
-.studio-language-switch a.active{background:linear-gradient(135deg,#39c5ff,#147fe8);border:2px solid #a8ecff;color:white;box-shadow:0 0 0 2px rgba(52,190,255,.22),0 0 18px rgba(35,170,255,.55)}
+.studio-language-switch{display:flex;justify-content:flex-end;align-items:center;gap:4px;padding:5px 8px;background:linear-gradient(135deg,#102d4b,#081325);border:1px solid rgba(87,196,255,.65);border-radius:9px;box-shadow:0 0 10px rgba(25,157,255,.14)}
+.studio-language-switch:before{content:'LANGUAGE / SPRACHE';color:#b9d8f3;font-size:8px;font-weight:900;letter-spacing:.5px;margin-right:3px}
+.studio-language-switch a{color:#eaf5ff;text-decoration:none;padding:5px 9px;border:1px solid #7899b8;border-radius:7px;font-size:10px;font-weight:950;letter-spacing:.3px;background:rgba(255,255,255,.07)}
+.studio-language-switch a.active{background:linear-gradient(135deg,#39c5ff,#147fe8);border:1px solid #a8ecff;color:white;box-shadow:0 0 0 1px rgba(52,190,255,.18),0 0 9px rgba(35,170,255,.32)}
 .studio-language-switch a:not(.active){opacity:.62}
-@media(max-width:600px){.studio-language-switch{padding:9px;gap:5px}.studio-language-switch:before{font-size:9px}.studio-language-switch a{padding:8px 11px}}
+@media(max-width:600px){.studio-language-switch{padding:5px;gap:3px}.studio-language-switch:before{font-size:8px}.studio-language-switch a{padding:5px 8px}}
 </style><script>
 (function(){
  const language = '""" + language + """';
