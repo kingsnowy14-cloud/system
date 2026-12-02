@@ -581,9 +581,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 missing = [label for label, name in fields if not request.form.get(name, "").strip()]
                 if missing:
                     abort(400, "Bitte fülle alle Pflichtfelder aus: " + ", ".join(missing))
-                message = "Bitte erstelle auf Basis dieses verbindlichen Website-Briefings eine Website." + chr(10) + chr(10).join(
+                message = "Bitte erstelle auf Basis dieses Website-Briefings eine Website." + chr(10) + chr(10).join(
                     label + ": " + request.form.get(name, "").strip() for label, name in fields
-                ) + chr(10) + "Wenn keine fertigen Texte angegeben sind, schreibe alle passenden Texte selbst. Eine Seitenzuordnung ist nur dann verbindlich, wenn ich sie konkret angebe; ansonsten entscheide selbst sinnvoll. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
+                ) + chr(10) + "Optionale Stichpunkte und Seitenzuordnung: " + request.form.get("brief_placement", "").strip() + chr(10) + "Wenn keine fertigen Texte angegeben sind, schreibe alle passenden Texte selbst. Eine Seitenzuordnung ist nur dann verbindlich, wenn ich sie konkret angebe; ansonsten entscheide selbst sinnvoll. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
             elif request.form.get("interactive_form") == "1":
                 answers = []
                 for field_name in sorted(name for name in request.form.keys() if name.startswith("answer_")):
