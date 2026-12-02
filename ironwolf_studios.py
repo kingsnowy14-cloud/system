@@ -67,47 +67,57 @@ def _find_public_site_cached(_mtime_ns, _file_size, slug):
 
 
 def _translate_public_site(site, language):
-    """AI-translate only visible copy; preserve media, URLs, layout and site behaviour."""
+    """Translate website copy and accessibility/image attributes without touching structure."""
     language = "de" if language == "de" else "en"
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
-    if isinstance(translations.get(language), dict) and translations[language].get("pages"):
-        return translations[language]
+    cached = translations.get(language)
+    if isinstance(cached, dict) and cached.get("_translation_version") == 2 and cached.get("pages"):
+        return cached
+
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        return None
+        return cached if isinstance(cached, dict) else None
 
+    # Only translate known human-readable fields. URLs, IDs, filenames, slugs,
+    # CSS values, settings and other structural data are deliberately excluded.
+    translatable_keys = {
+        "title", "description", "about", "content", "label", "alt", "caption",
+        "aria-label", "aria_label", "placeholder", "button_text", "cta_text",
+        "heading", "subtitle", "eyebrow", "footer_text", "intro", "question",
+        "answer", "text", "headline", "summary", "hero_alt", "logo_alt",
+        "hero_title", "logo_title",
+    }
     paths = []
     values = []
-    def add(path, value):
-        if isinstance(value, str) and value.strip():
-            paths.append(path)
-            values.append(value[:6000])
 
-    add(("title",), site.get("title", ""))
-    add(("description",), site.get("description", ""))
-    add(("about",), site.get("about", ""))
-    for i, page in enumerate((site.get("pages") or [])[:5]):
-        if not isinstance(page, dict):
-            continue
-        add(("pages", i, "title"), page.get("title", ""))
-        add(("pages", i, "content"), page.get("content", ""))
-    for i, item in enumerate((site.get("links") or [])[:30]):
-        if isinstance(item, dict):
-            add(("links", i, "label"), item.get("label", ""))
-    for i, item in enumerate((site.get("image_placements") or [])[:40]):
-        if isinstance(item, dict):
-            add(("image_placements", i, "alt"), item.get("alt", ""))
-            add(("image_placements", i, "caption"), item.get("caption", ""))
+    def walk(value, path=()):
+        if len(values) >= 500:
+            return
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == "translations" or str(key).startswith("_"):
+                    continue
+                if isinstance(child, str) and key in translatable_keys and child.strip():
+                    paths.append(path + (key,))
+                    values.append(child[:6000])
+                elif isinstance(child, (dict, list)):
+                    walk(child, path + (key,))
+        elif isinstance(value, list):
+            for index, child in enumerate(value[:100]):
+                if isinstance(child, (dict, list)):
+                    walk(child, path + (index,))
+
+    walk(site)
     if not values:
-        return None
+        return cached if isinstance(cached, dict) else None
 
     language_name = "German" if language == "de" else "English"
     model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     prompt = (
-        "Translate every string in the JSON array into " + language_name + ". "
+        "Translate every supplied human-readable website string into " + language_name + ". "
         "Return only a JSON array with exactly the same number and order of strings. "
-        "Preserve names, product names, Discord terminology, placeholders, numbers and meaning. "
-        "Do not add explanations or markup."
+        "Preserve brand and proper names, product names, Discord terminology, placeholders, "
+        "numbers and meaning. Do not translate URLs or invent content. Do not add explanations or markup."
     )
     try:
         response = requests.post(
@@ -127,28 +137,17 @@ def _translate_public_site(site, language):
             raise ValueError("Invalid AI translation response")
     except Exception as exc:
         print("[IRONWOLF STUDIOS I18N] AI translation failed (%s)." % type(exc).__name__, flush=True)
-        return None
+        return cached if isinstance(cached, dict) else None
 
     result = copy.deepcopy(site)
     for path, value in zip(paths, translated):
         target = result
         for key in path[:-1]:
-            if isinstance(key, int):
-                while len(target) <= key:
-                    target.append({})
-                target = target[key]
-            else:
-                target = target.setdefault(key, [])
-        last = path[-1]
-        if isinstance(last, int):
-            while len(target) <= last:
-                target.append({})
-            target[last] = value
-        else:
-            target[last] = value
-    # Keep all URLs, image paths, IDs, colours, styles and other structural fields untouched.
+            target = target[key]
+        target[path[-1]] = value
+    result["_translation_version"] = 2
+    # Keep URLs, image paths, IDs, colours, styles and site behaviour untouched.
     return result
-
 
 def _slug(value):
     value = str(value or "").strip().lower()
@@ -737,9 +736,15 @@ def _page(site, page_num=1, language=None, member_count=None):
     hero = site.get("hero_image") or ""
     hero_page = str(site.get("hero_image_page") or "").strip()
     hero_visible = not hero_page or hero_page == str(page_num) or (render_pages and hero_page.casefold() == str(current_page.get("title", "")).casefold())
-    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt="" fetchpriority="high" decoding="async"></div>' if hero and hero_visible else ""
+    hero_alt = html.escape(str(localized.get("hero_alt") or site.get("hero_alt") or title), quote=True)
+    hero_title = html.escape(str(localized.get("hero_title") or site.get("hero_title") or ""), quote=True)
+    hero_title_attr = f' title="{hero_title}"' if hero_title else ""
+    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt="{hero_alt}"{hero_title_attr} fetchpriority="high" decoding="async"></div>' if hero and hero_visible else ""
     logo = site.get("logo_image") or ""
-    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="Logo" class="site-logo" loading="eager" decoding="async">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
+    logo_alt = html.escape(str(localized.get("logo_alt") or site.get("logo_alt") or "Logo"), quote=True)
+    logo_title = html.escape(str(localized.get("logo_title") or site.get("logo_title") or ""), quote=True)
+    logo_title_attr = f' title="{logo_title}"' if logo_title else ""
+    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="{logo_alt}"{logo_title_attr} class="site-logo" loading="eager" decoding="async">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
     logo_color = site.get("logo_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("logo_color", ""))) else accent
     placements = site.get("image_placements") if isinstance(site.get("image_placements"), list) else []
     current_title = str(current_page.get("title", "")) if render_pages else ""
@@ -752,8 +757,10 @@ def _page(site, page_num=1, language=None, member_count=None):
         image_src = placement.get("image")
         if (page_ref == str(page_num) or page_ref.casefold() == current_title.casefold()) and isinstance(image_src, str) and image_src.startswith("/studios-media/"):
             alt_text = html.escape(str(placement.get("alt") or "Community-Bild"), quote=True)
+            image_title = html.escape(str(placement.get("title") or ""), quote=True)
+            image_title_attr = f' title="{image_title}"' if image_title else ""
             caption = html.escape(str(placement.get("caption") or ""))
-            current_images.append(f'<figure><img loading="lazy" src="{html.escape(image_src, quote=True)}" alt="{alt_text}">' + (f'<figcaption>{caption}</figcaption>' if caption else '') + '</figure>')
+            current_images.append(f'<figure><img loading="lazy" src="{html.escape(image_src, quote=True)}" alt="{alt_text}"{image_title_attr}>' + (f'<figcaption>{caption}</figcaption>' if caption else '') + '</figure>')
     gallery = "".join(current_images)
     render_links = localized.get("links") if isinstance(localized.get("links"), list) else site.get("links", [])
     links = "".join(
