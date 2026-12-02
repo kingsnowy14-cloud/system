@@ -187,6 +187,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "bei Serverfakten musst du weiterhin nachfragen oder neutrale Platzhalter deutlich kennzeichnen. "
         "Logo-Dateien sind als Bilddaten angehängt: erkenne das Logo und leite daraus eine passende Farbpalette ab, sofern der Nutzer keine Farben festlegt. Verwende das hochgeladene Logo gut sichtbar und groß im Header. "
         "DESIGN: Erzeuge niemals automatisch eine weiße oder helle Standard-Website, außer der Nutzer verlangt das ausdrücklich. Folge exakt seinem Stilwunsch. Ohne explizite Farbvorgabe wähle ein hochwertiges dunkles Design mit stimmigen Logo-Akzentfarben, kontrastreichen Texten, dunklen Karten, Header und Navigationsflächen, Verläufen und abwechslungsreichen Sektionen. Keine weißen Standardkarten oder weißen Header. "
+        "GLOBALE MARKENFELDER: title und description sind ausschließlich Website-/Markenname und allgemeine Meta-Beschreibung, niemals Ersatz für eine seitengebundene Überschrift oder einen Seitentext. Wenn ein Hero-Bild oder Discord-CTA ausdrücklich einer Seite zugeordnet wird, setze hero_image_page bzw. discord_invite_page auf Seitennummer oder Seitentitel; ohne ausdrückliche globale Anweisung darf ein seitengebundenes Element nicht global erscheinen. " +
         "INHALTSTREUE: Übernimm ausdrücklich als fertige Texte gekennzeichnete Nutzervorgaben wortgetreu. Wenn nur Stichpunkte, Themen oder eine grobe Beschreibung vorliegen, formuliere daraus selbst vollständige, professionelle und individuelle Texte. Fülle alle vereinbarten Seiten mit passenden Inhalten. Gib Seiteninhalte als normalen Text mit Absätzen und Listen aus, niemals als HTML-Code. "
         "BILDER: Analysiere jedes hochgeladene Bild visuell. Erkenne Motiv, Farben und Thema und entscheide selbst, auf welcher Seite und neben welchem Inhalt es am besten passt. Keine wahllose Sammelgalerie und keine automatische Wiederholung auf allen Seiten. Das Logo ist nur Markenlogo. Es können bis zu 20 zusätzliche Bilder hochgeladen werden. "
         "Wenn es eine bestehende Website gibt, bedeutet 'ändere', 'mach', 'füge hinzu', 'entferne', 'überarbeite' "
@@ -205,7 +206,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "DESIGNFELDER: Gib background, text_color, font und layout immer als vollständige Designwerte zurück, auch bei einer Änderung. Standard ohne anderslautenden Wunsch: dunkler Premium-Hintergrund #101827, helle Schrift #f2f5fb, moderne Schrift, breite Darstellung. Nutze keine weißen Karten/Flächen. Erzeuge für jede Website ein stimmiges, individuelles Design statt immer dieselbe Vorlage: passende Farbpalette, Typografie, Hero-Aufbau, Karten, Bildkomposition und dezente Animationen. " 
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), form (optional: null oder Objekt mit title, description und fields; jedes Feld hat name, label, type [text, textarea, select, radio, checkbox], required, options und placeholder). " +
         "FORMULARE IM GESPRÄCH: Wenn mehrere zusammengehörige Angaben effizienter per Formular geklärt werden können, liefere ein kurzes form-Objekt mit passenden Auswahlfeldern, statt viele Einzelfragen zu stellen. Verwende nur wirklich nötige Fragen, sinnvolle Optionen und erlaube optionale Antworten. Bei einer einzelnen fehlenden Information stelle nur eine normale Rückfrage. " +
-        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
         "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Schreibe Deutsch."
@@ -435,7 +436,9 @@ def _page(site, page_num=1, language=None):
     font = font_map.get(site.get("font"), font_map["modern"])
     layout_width = "900px" if site.get("layout") == "compact" else "1440px"
     hero = site.get("hero_image") or ""
-    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
+    hero_page = str(site.get("hero_image_page") or "").strip()
+    hero_visible = not hero_page or hero_page == str(page_num) or (render_pages and hero_page.casefold() == str(current_page.get("title", "")).casefold())
+    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero and hero_visible else ""
     logo = site.get("logo_image") or ""
     logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="Logo" class="site-logo">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
     logo_color = site.get("logo_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("logo_color", ""))) else accent
@@ -457,9 +460,11 @@ def _page(site, page_num=1, language=None):
         for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
     )
     invite = _discord_invite(site.get("discord_invite"))
+    invite_page = str(site.get("discord_invite_page") or "").strip()
+    invite_visible = not invite_page or invite_page == str(page_num) or (render_pages and invite_page.casefold() == current_title.casefold())
     invite_html = (
         f'<a class="discord-button" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">{labels["join"]} <span>↗</span></a>'
-        if invite else ""
+        if invite and invite_visible else ""
     )
     language_switch = ""
     if sum(1 for value in available.values() if value) > 1:
@@ -688,7 +693,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
-                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","pages","links","translations","image_placements"):
+                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","discord_invite_page","hero_image_page","pages","links","translations","image_placements"):
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
