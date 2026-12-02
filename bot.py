@@ -1756,9 +1756,9 @@ def _cached_bot_translation(text, language):
     if not text:
         return text
     if language == "en" and not re.search(
-        r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
+        r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|können|willkommen|"
         r"verlassen|einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich|"
-        r"du|dein|deine|für|mit|auf|einen|eine|einem)\\b",
+        r"du|dein|deine|für|mit|auf|einen|eine|einem)\b",
         text,
         re.IGNORECASE,
     ):
@@ -1776,7 +1776,7 @@ def _cached_bot_translation(text, language):
             chunks.append(remaining)
             break
         split_at = remaining.rfind(" ", 0, 450)
-        newline_at = remaining.rfind("\\n", 0, 450)
+        newline_at = remaining.rfind("\n", 0, 450)
         split_at = max(split_at, newline_at)
         if split_at < 80:
             split_at = 450
@@ -1804,8 +1804,8 @@ def _cached_bot_translation(text, language):
 
         if translated is None and language in _MYMEMORY_FALLBACK_LANGUAGES:
             source_candidates = ("german", "english") if re.search(
-                r"[äöüßÄÖÜ]|\\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
-                r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\\b",
+                r"[äöüßÄÖÜ]|\b(der|die|das|und|ist|bitte|nicht|wurde|kann|willkommen|"
+                r"einstellungen|kanal|rolle|gespeichert|fehlgeschlagen|erfolgreich)\b",
                 chunk,
                 re.IGNORECASE,
             ) else ("english", "german")
