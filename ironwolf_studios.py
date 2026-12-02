@@ -71,7 +71,7 @@ def _translate_public_site(site, language):
     language = "de" if language == "de" else "en"
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
     cached = translations.get(language)
-    if isinstance(cached, dict) and cached.get("_translation_version") == 3 and cached.get("pages"):
+    if isinstance(cached, dict) and cached.get("_translation_version") == 4 and cached.get("pages"):
         return cached
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -89,7 +89,8 @@ def _translate_public_site(site, language):
         "hero_title", "logo_title", "section_title", "subheading",
         "button_label", "link_text", "meta_title", "meta_description",
         "tagline", "feature_title", "feature_description", "faq_question",
-        "faq_answer", "body_text", "paragraph",
+        "faq_answer", "body_text", "paragraph", "name", "button", "cta",
+        "nav_label", "menu_label", "section_heading", "card_title", "card_text",
     }
     paths = []
     values = []
@@ -162,7 +163,7 @@ def _translate_public_site(site, language):
         for key in path[:-1]:
             target = target[key]
         target[path[-1]] = value
-    result["_translation_version"] = 3
+    result["_translation_version"] = 4
     return result
 
 def _slug(value):
