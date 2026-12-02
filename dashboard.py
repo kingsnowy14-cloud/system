@@ -883,7 +883,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
     nav = (
         '<a class="skip-link" href="#main-content">Skip to content</a><nav class="top-nav" aria-label="Main navigation"><a href="/" class="brand-mark">🐺 IRONWOLF <span class="muted">/ TEAM MANAGEMENT</span></a>'
         + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Switch Server</a>' if logged_in else ''))
-        + ('<a class="nav-server" href="#your-servers">✨ Create Website with AI</a>' if logged_in and request.path == "/" else '')
+        + ('<a class="nav-server" href="/website/create">✨ Create Website with AI</a>' if logged_in and request.path == "/" else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
@@ -4903,6 +4903,46 @@ body:has(.iw-site-corner) .iw-site-corner{display:none!important}
 </style>
 """
     return _render("Copyright & Legal Information", body)
+
+
+@app.route("/website/create")
+def website_create_server_selection():
+    login = _require_login()
+    if login:
+        return login
+    try:
+        guilds = _user_guilds()
+    except (requests.RequestException, ValueError, KeyError):
+        session.clear()
+        return redirect("/login")
+    cards = []
+    for item in guilds:
+        try:
+            gid = str(item.get("id", ""))
+            permissions = int(item.get("permissions", "0"))
+        except (TypeError, ValueError):
+            continue
+        if not gid.isdigit() or not (permissions & (MANAGE_GUILD | ADMINISTRATOR)):
+            continue
+        guild = _bot.get_guild(int(gid)) if _bot else None
+        if not guild:
+            continue
+        name = html.escape(str(item.get("name", "Discord server")))
+        cards.append(
+            '<a class="card dashboard-card" href="/guild/' + gid + '/website">'
+            '<h2>🌐 ' + name + '</h2><p>Open the AI website builder for this server.</p>'
+            '<span class="card-link">Create website with AI →</span></a>'
+        )
+    body = (
+        '<section class="card hero"><span class="pill">IRONWOLF STUDIOS</span>'
+        '<h1>Select a server</h1><p>Choose the Discord server for which you want to create a website.</p>'
+        '</section><div class="grid">' +
+        ("".join(cards) if cards else '<div class="card"><h2>No eligible servers found</h2>'
+         '<p>You need Administrator or Manage Server permissions, and IronWolf must be installed on the server.</p>'
+         '<a class="button secondary" href="/">Back to dashboard</a></div>') +
+        '</div>'
+    )
+    return _render("Create Website with AI", body)
 
 
 @app.route("/")
