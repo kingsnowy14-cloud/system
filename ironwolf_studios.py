@@ -67,20 +67,18 @@ def _find_public_site_cached(_mtime_ns, _file_size, slug):
 
 
 def _translate_public_site(site, language):
-    """Translate website copy while retaining all original media and structural data."""
+    """Translate website copy in bounded batches without changing media or layout."""
     language = "de" if language == "de" else "en"
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
     cached = translations.get(language)
-    if isinstance(cached, dict) and cached.get("_translation_version") == 4 and cached.get("pages"):
+    if isinstance(cached, dict) and cached.get("_translation_version") == 5 and cached.get("pages"):
         return cached
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
+        print("[IRONWOLF STUDIOS I18N] GEMINI_API_KEY is not configured.", flush=True)
         return None
 
-    # Translate only human-readable text. Media paths, image IDs, URLs, page
-    # placement, CSS, styles, settings and all other structural values stay
-    # copied byte-for-byte from the original site.
     translatable_keys = {
         "title", "description", "about", "content", "label", "alt", "caption",
         "aria-label", "aria_label", "placeholder", "button_text", "cta_text",
@@ -92,8 +90,7 @@ def _translate_public_site(site, language):
         "faq_answer", "body_text", "paragraph", "name", "button", "cta",
         "nav_label", "menu_label", "section_heading", "card_title", "card_text",
     }
-    paths = []
-    values = []
+    paths, values = [], []
 
     def walk(value, path=()):
         if len(values) >= 500:
@@ -117,45 +114,51 @@ def _translate_public_site(site, language):
         return None
 
     language_name = "German" if language == "de" else "English"
-    # gemini-2.0-flash was shut down by Google in June 2026.
-    # Older Railway configurations may still pin it, so normalize retired IDs.
     configured_model = (os.getenv("GEMINI_MODEL") or "").strip()
-    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
-    model = "gemini-3.5-flash-lite" if not configured_model or configured_model in retired_models else configured_model
+    retired_models = {
+        "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
+        "gemini-1.5-flash", "gemini-1.5-pro",
+    }
+    preferred = configured_model if configured_model and configured_model not in retired_models else "gemini-3.5-flash-lite"
+    models = list(dict.fromkeys([preferred, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
     prompt = (
         "Translate every supplied human-readable website string into " + language_name + ". "
         "Return only a JSON array with exactly the same number and order of strings. "
         "Preserve brand and proper names, product names, Discord terminology, placeholders, "
         "numbers and meaning. Do not translate URLs or invent content. Do not add explanations or markup."
     )
-    request_body = {
-        "systemInstruction": {"parts": [{"text": prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": json.dumps(values, ensure_ascii=False)}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
-    }
-    translated = None
+    translated = []
     errors = []
-    # Try the configured/current model first, then a supported Flash-Lite fallback.
-    for candidate_model in dict.fromkeys([model, "gemini-3.5-flash-lite"]):
-        try:
-            response = requests.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model +
-                ":generateContent?key=" + api_key,
-                headers={"Content-Type": "application/json"},
-                json=request_body,
-                timeout=60,
-            )
-            response.raise_for_status()
-            candidate = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
-            if not isinstance(candidate, list) or len(candidate) != len(values) or not all(isinstance(v, str) for v in candidate):
-                raise ValueError("Invalid AI translation response")
-            translated = candidate
-            break
-        except Exception as exc:
-            errors.append(candidate_model + ":" + type(exc).__name__)
-    if translated is None:
-        print("[IRONWOLF STUDIOS I18N] All translation models failed (%s)." % ", ".join(errors), flush=True)
-        return None
+    # Small batches avoid provider input/output limits on larger multi-page websites.
+    for offset in range(0, len(values), 25):
+        batch = values[offset:offset + 25]
+        batch_result = None
+        request_body = {
+            "systemInstruction": {"parts": [{"text": prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": json.dumps(batch, ensure_ascii=False)}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+        }
+        for candidate_model in models:
+            try:
+                response = requests.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model + ":generateContent",
+                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    json=request_body,
+                    timeout=60,
+                )
+                response.raise_for_status()
+                candidate_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+                candidate = json.loads(candidate_text)
+                if not isinstance(candidate, list) or len(candidate) != len(batch) or not all(isinstance(v, str) for v in candidate):
+                    raise ValueError("Invalid AI translation response")
+                batch_result = candidate
+                break
+            except Exception as exc:
+                errors.append(candidate_model + ":" + type(exc).__name__)
+        if batch_result is None:
+            print("[IRONWOLF STUDIOS I18N] Translation batch %s failed (%s)." % (offset // 25 + 1, ", ".join(errors[-len(models):])), flush=True)
+            return None
+        translated.extend(batch_result)
 
     result = copy.deepcopy(site)
     for path, value in zip(paths, translated):
@@ -163,7 +166,7 @@ def _translate_public_site(site, language):
         for key in path[:-1]:
             target = target[key]
         target[path[-1]] = value
-    result["_translation_version"] = 4
+    result["_translation_version"] = 5
     return result
 
 def _slug(value):
@@ -1155,7 +1158,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 '<section class="card" style="border-color:#9b4050">'
                 '<h2>' + ("Website zurücksetzen" if studio_language == "de" else "Reset website") + '</h2>'
                 '<p class="muted">' + reset_warning.replace("?", ".") + '</p>'
-                '<form method="post" onsubmit="return confirm(' + json.dumps(reset_warning, ensure_ascii=False) + ');">'
+                '<form method="post" onsubmit="return confirm(' + json.dumps(reset_warning, ensure_ascii=False).replace("'", "\\'") + ');">'
                 + csrf_field() +
                 '<input type="hidden" name="action" value="delete_website">'
                 '<button type="submit" style="background:#bd3850">' + reset_label + '</button>'
