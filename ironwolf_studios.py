@@ -192,7 +192,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "Wenn es eine bestehende Website gibt, bedeutet 'ändere', 'mach', 'füge hinzu', 'entferne', 'überarbeite' "
         "oder ein ähnlicher Wunsch immer UPDATE. Nur eine klare Aufforderung wie 'erstelle mir eine neue Website' "
         "bedeutet NEW. Bei UPDATE ändere ausschließlich die gewünschten Teile und bewahre alle anderen Inhalte. "
-        "SEITENZUORDNUNG IST VERBINDLICH: Wenn der Nutzer sagt, dass etwas 'auf Seite X', 'auf der Startseite', 'im FAQ' oder auf einer bestimmten Unterseite stehen soll, darf dieser Inhalt AUSSCHLIESSLICH auf genau dieser Seite erscheinen. Füge ihn niemals automatisch auf anderen Seiten, in globalen Sektionen, Header, Footer oder Navigation ein. Wenn der Nutzer eine Änderung einer bestimmten Seite zuordnet, ändere nur diese Seite und lasse alle anderen Seiten inhaltlich unverändert. Nur wenn der Nutzer ausdrücklich 'auf allen Seiten', 'überall', 'global' oder 'im Header/Footer' sagt, darf es seitenübergreifend erscheinen. Frage bei unklarer Platzierung nach. "
+        "ABSOLUT VERBINDLICHE PLATZIERUNGSREGEL FÜR ALLE INHALTE: Jede Orts-/Seitenangabe des Nutzers gilt für ALLES: Überschriften, Texte, Absätze, Listen, Bilder, Bildunterschriften, Galerien, Links, Linkkarten, Buttons/Call-to-Actions, Downloads, Videos, FAQ-Einträge, Karten, Formulare, Team-/Regel-/Feature-Elemente und sonstige Sektionen. Sagt der Nutzer 'das auf die Startseite', 'nur ins FAQ', 'auf Seite X' oder nennt einen bestimmten Bereich, darf das betreffende Element ausschließlich dort gerendert werden – niemals zusätzlich auf anderen Seiten, im globalen Header/Footer, in der Navigation oder in einer allgemeinen Sektion. Speichere die Platzierung ausdrücklich am jeweiligen Element (bei Links page als Seitennummer oder Seitentitel; bei Bildern image_placements.page; bei Text in der passenden pages[].content). Der Renderer muss diese Zuordnung respektieren. Bei einer Änderung an einer Seite oder einem Element ändere ausschließlich das genannte Ziel und bewahre alle anderen Seiten und Elemente exakt. Inhalte ohne explizite Platzierungsangabe dürfen nur dann global sein, wenn der Nutzer ausdrücklich 'überall', 'auf allen Seiten', 'global', 'Header' oder 'Footer' sagt; sonst ordne sie einer passenden konkreten Seite zu und frage bei echter Mehrdeutigkeit nach. Verschiebe oder kopiere niemals Inhalte eigenmächtig. Diese Regel hat Vorrang vor Layout-/Designvorschlägen. "
         "Erfrage bei einer Änderung nur Details, die für diese Änderung nötig sind. "
         "Du darfst ready=true erst setzen, wenn alle für den Auftrag nötigen Informationen klar sind und der Nutzer "
         "die Zusammenfassung bzw. den Entwurf bestätigt hat. Bei einer neuen Website müssen Name, Beschreibung, "
@@ -262,8 +262,9 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
     site = data.get("site") if isinstance(data.get("site"), dict) else {}
     site["pages"] = [{"title": str(p.get("title") or "Seite")[:70], "content": str(p.get("content") or "")[:10000]}
                      for p in (site.get("pages") or [])[:5] if isinstance(p, dict)]
-    site["links"] = [{"label": str(x.get("label") or "")[:60], "url": _safe_url(x.get("url"))}
-                     for x in (site.get("links") or [])[:20] if isinstance(x, dict) and _safe_url(x.get("url"))]
+    site["links"] = [{"label": str(x.get("label") or "")[:60], "url": _safe_url(x.get("url")),
+                       **({"page": str(x.get("page"))[:70]} if x.get("page") not in (None, "") else {})}
+                      for x in (site.get("links") or [])[:20] if isinstance(x, dict) and _safe_url(x.get("url"))]
     valid_image_ids = set(images or [])
     placements = []
     for placement in (site.get("image_placements") or [])[:20]:
@@ -453,7 +454,7 @@ def _page(site, page_num=1, language=None):
     gallery = "".join(current_images)
     links = "".join(
         f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(item["label"])}</span><b>↗</b></a>'
-        for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url"))
+        for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
     )
     invite = _discord_invite(site.get("discord_invite"))
     invite_html = (
