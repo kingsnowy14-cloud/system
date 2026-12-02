@@ -3785,21 +3785,17 @@ def _translate_dashboard_batch_cached(values, language):
         return tuple(_DASHBOARD_TRANSLATION_CACHE.get((language, value), value) for value in values)
 
 def _translate_dashboard_batch(values, language):
-    """Translate dynamic UI labels locally without network calls or request delays."""
+    """Translate visible text locally using one compiled phrase matcher per language."""
     if not values:
         return values
-    translated = []
-    catalogue = _DASHBOARD_ENGLISH_TRANSLATIONS if language == "en" else _DASHBOARD_GERMAN_TRANSLATIONS
-    for original in values:
-        value = original
-        for source, target in catalogue:
-            value = re.sub(
-                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
-                lambda _match, replacement=target: replacement,
-                value,
-            )
-        translated.append(value)
-    return translated
+    pattern, replacements = _dashboard_translation_pattern(language)
+    if pattern is None:
+        return list(values)
+    return [
+        pattern.sub(lambda match: replacements[match.group(0)], value)
+        if isinstance(value, str) and value else value
+        for value in values
+    ]
 
 
 class _DashboardTextTranslator(HTMLParser):
@@ -3998,6 +3994,16 @@ _DASHBOARD_GERMAN_MAP.update({
 _DASHBOARD_GERMAN_TRANSLATIONS = tuple(
     sorted(_DASHBOARD_GERMAN_MAP.items(), key=lambda item: len(item[0]), reverse=True)
 )
+
+@lru_cache(maxsize=2)
+def _dashboard_translation_pattern(language):
+    catalogue = _DASHBOARD_ENGLISH_TRANSLATIONS if language == "en" else _DASHBOARD_GERMAN_TRANSLATIONS
+    if not catalogue:
+        return None, {}
+    replacements = dict(catalogue)
+    alternatives = "|".join(re.escape(source) for source, _target in catalogue)
+    pattern = re.compile(r"(?<!\\w)(?:" + alternatives + r")(?!\\w)")
+    return pattern, replacements
 
 def _translate_dashboard(value, language):
     if not value:
