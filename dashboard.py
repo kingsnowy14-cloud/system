@@ -3838,14 +3838,62 @@ class _DashboardTextTranslator(HTMLParser):
         self.parts.append(f"&#{name};")
 
 
-# German dashboard labels: reverse the existing English catalogue where possible.
+# Build one shared English -> German catalogue for every dashboard route.
+# The legacy "en" map is German -> English, while the "de" map contains
+# curated English -> German entries. Merge both so older pages are covered too.
+_DASHBOARD_GERMAN_MAP = {
+    translated: source
+    for source, translated in DASHBOARD_TRANSLATIONS.get("en", {}).items()
+    if translated and translated != source
+}
+_DASHBOARD_GERMAN_MAP.update({
+    source: translated
+    for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
+    if translated and translated != source
+})
+_DASHBOARD_GERMAN_MAP.update({
+    "Servers with more than 10,000 human members (bots excluded) receive 1 year of Premium for free when IronWolf is installed. The member count is verified automatically.":
+        "Server mit mehr als 10.000 menschlichen Mitgliedern (Bots ausgenommen) erhalten bei der Installation von IronWolf ein Jahr Premium kostenlos. Die Mitgliederzahl wird automatisch überprüft.",
+    "How it works": "So funktioniert es",
+    "Select the server you want to manage below.": "Wähle unten den Server aus, den du verwalten möchtest.",
+    "Under Settings, configure channels, roles, and server options.": "Richte unter Einstellungen Kanäle, Rollen und Serveroptionen ein.",
+    "Under Modules, enable or disable features for this server.": "Aktiviere oder deaktiviere unter Module die Funktionen für diesen Server.",
+    "Open Commands to manage prefix and slash commands by category.": "Öffne Befehle, um Prefix- und Slash-Befehle nach Kategorien zu verwalten.",
+    "Use the Action Center for supported moderation actions.": "Nutze das Aktionszentrum für unterstützte Moderationsaktionen.",
+    "Important notes": "Wichtige Hinweise",
+    "You need Administrator or Manage Server permissions.": "Du benötigst Administratorrechte oder die Berechtigung „Server verwalten“.",
+    "The bot must be online on the server.": "Der Bot muss auf dem Server online sein.",
+    "Changes to modules and commands apply only to the selected server.": "Änderungen an Modulen und Befehlen gelten nur für den ausgewählten Server.",
+    "Live system telemetry": "Live-Systemüberwachung",
+    "Status directly from the running bot process": "Status direkt aus dem laufenden Bot-Prozess",
+    "Active server connections": "Aktive Serververbindungen",
+    "Members across all servers": "Mitglieder über alle Server",
+    "AVAILABLE COMMANDS": "VERFÜGBARE BEFEHLE",
+    "Prefix commands": "Prefix-Befehle",
+    "IRONWOLF // SERVER INTELLIGENCE LIVE STATISTICS": "IRONWOLF // LIVE-SERVERSTATISTIKEN",
+    "SERVER RANKING": "SERVER-RANGLISTE",
+    "Largest Server with Admin Permissions": "Größter Server mit Administratorrechten",
+    "The largest Discord server where IronWolf has Administrator permissions. Only human members are counted — bots are excluded.":
+        "Der größte Discord-Server, auf dem IronWolf Administratorrechte besitzt. Es werden nur menschliche Mitglieder gezählt – Bots sind ausgeschlossen.",
+    "Member count is stable": "Mitgliederzahl ist unverändert",
+    "Current member count": "Aktuelle Mitgliederzahl",
+    "Automatically refreshed when the page loads": "Wird beim Laden der Seite automatisch aktualisiert",
+    "Trend history measured every 5 minutes": "Der Verlauf wird alle 5 Minuten erfasst",
+    "IRONWOLF NETWORK // COMMUNITY RANKING": "IRONWOLF-NETZWERK // COMMUNITY-RANGLISTE",
+    "Top 3 IronWolf Servers": "Die Top 3 IronWolf-Server",
+    "The three largest Discord communities connected to IronWolf, ranked by human members. Bots are excluded.":
+        "Die drei größten mit IronWolf verbundenen Discord-Communitys, sortiert nach der Zahl menschlicher Mitglieder. Bots sind ausgeschlossen.",
+    "LIVE RANKING": "LIVE-RANGLISTE",
+    "FEATURED IN PROMOTE": "IN DER SERVERWERBUNG",
+    "HUMAN MEMBERS": "MENSCHLICHE MITGLIEDER",
+    "View server promotion": "Serverwerbung ansehen",
+    "IRONWOLF CONNECTED": "MIT IRONWOLF VERBUNDEN",
+    "Ranking uses complete Discord member data. Only human accounts are counted.":
+        "Das Ranking verwendet die vollständigen Discord-Mitgliederdaten. Es werden ausschließlich menschliche Konten gezählt.",
+    "Danger": "Gefahr",
+})
 _DASHBOARD_GERMAN_TRANSLATIONS = tuple(
-    sorted(
-        ((source, translated) for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
-         if translated and translated != source),
-        key=lambda item: len(item[0]),
-        reverse=True,
-    )
+    sorted(_DASHBOARD_GERMAN_MAP.items(), key=lambda item: len(item[0]), reverse=True)
 )
 
 def _translate_dashboard(value, language):
