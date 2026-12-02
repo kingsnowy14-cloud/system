@@ -948,11 +948,11 @@ def _page(site, page_num=1, language=None, member_count=None):
     if site.get("custom_cursor"):
         effect_css += " @media (pointer:fine) and (prefers-reduced-motion:no-preference){body{cursor: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%226%22 fill=%22%23" + accent.lstrip("#") + "%22 stroke=%22white%22 stroke-width=%222%22/%3E%3C/svg%3E') 12 12,auto}a,button{cursor:pointer}}"
     if background_effect == "aurora":
-        effect_css = "body:before{content:'';position:fixed;inset:-35%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 20% 30%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 42%),radial-gradient(ellipse at 80% 65%,color-mix(in srgb,var(--logo-color) 32%,transparent),transparent 40%);filter:blur(55px);animation:iwAurora 18s ease-in-out infinite alternate}@keyframes iwAurora{to{transform:translate3d(5%,3%,0) rotate(12deg) scale(1.08)}}"
+        effect_css += "body:before{content:'';position:fixed;inset:-35%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 20% 30%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 42%),radial-gradient(ellipse at 80% 65%,color-mix(in srgb,var(--logo-color) 32%,transparent),transparent 40%);filter:blur(55px);animation:iwAurora 18s ease-in-out infinite alternate}@keyframes iwAurora{to{transform:translate3d(5%,3%,0) rotate(12deg) scale(1.08)}}"
     elif background_effect == "animated-gradient":
-        effect_css = "body{background:linear-gradient(125deg,var(--paper),color-mix(in srgb,var(--accent) 22%,var(--paper)),var(--paper));background-size:220% 220%;animation:iwGradient 18s ease infinite}@keyframes iwGradient{50%{background-position:100% 50%}}"
+        effect_css += "body{background:linear-gradient(125deg,var(--paper),color-mix(in srgb,var(--accent) 22%,var(--paper)),var(--paper));background-size:220% 220%;animation:iwGradient 18s ease infinite}@keyframes iwGradient{50%{background-position:100% 50%}}"
     elif background_effect == "particles":
-        effect_css = "body:before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:radial-gradient(color-mix(in srgb,var(--accent) 60%,transparent) 1px,transparent 1.5px);background-size:42px 42px;opacity:.22;animation:iwParticles 30s linear infinite}@keyframes iwParticles{to{background-position:42px 84px}}"
+        effect_css += "body:before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:radial-gradient(color-mix(in srgb,var(--accent) 60%,transparent) 1px,transparent 1.5px);background-size:42px 42px;opacity:.22;animation:iwParticles 30s linear infinite}@keyframes iwParticles{to{background-position:42px 84px}}"
     effect_css += "@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}"
     layout_width = "900px" if site.get("layout") == "compact" else "1440px"
     hero = site.get("hero_image") or ""
@@ -961,9 +961,9 @@ def _page(site, page_num=1, language=None, member_count=None):
     source_current_title = str(source_current_page.get("title", "")) if isinstance(source_current_page, dict) else ""
     localized_current_title = str(current_page.get("title", "")) if render_pages else ""
     hero_visible = (
-        not hero_page
+        page_num <= len(render_pages) and (not hero_page
         or hero_page == str(page_num)
-        or hero_page.casefold() in {source_current_title.casefold(), localized_current_title.casefold()}
+        or hero_page.casefold() in {source_current_title.casefold(), localized_current_title.casefold()})
     )
     hero_alt = html.escape(str(localized.get("hero_alt") or site.get("hero_alt") or title), quote=True)
     hero_title = html.escape(str(localized.get("hero_title") or site.get("hero_title") or ""), quote=True)
@@ -1079,7 +1079,7 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 .site-header{{box-shadow:0 8px 30px #0002}}.site-nav{{gap:5px}}
 @media(max-width:760px){{.site-logo{{width:64px;height:64px}}.brand-mark{{width:58px;height:58px}}.header-inner{{gap:12px}}}}
 .site-footer .discord-button{{background:var(--accent);color:white;box-shadow:none;padding:7px 11px;font-size:11px}}
-.live-members{{display:inline-flex;align-items:center;gap:12px;margin:18px 0;padding:16px 22px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:16px;background:var(--soft)}}.live-members strong{{font-size:clamp(28px,4vw,42px);color:var(--accent)}}.live-members span{{font-weight:750}}
+ .member-stat-page{display:grid;place-items:center;text-align:center;min-height:320px;padding:clamp(28px,6vw,72px);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);border-radius:28px;background:radial-gradient(ellipse at top,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),var(--card);box-shadow:0 24px 80px #0003}.stat-kicker{font-size:.78rem;letter-spacing:.22em;font-weight:800;color:var(--accent)}.stat-number{font-size:clamp(3.5rem,12vw,8rem);line-height:1.05;font-weight:900;letter-spacing:-.06em}.member-stat-page p{color:var(--muted);font-size:1.1rem}.live-members{{display:inline-flex;align-items:center;gap:12px;margin:18px 0;padding:16px 22px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:16px;background:var(--soft)}}.live-members strong{{font-size:clamp(28px,4vw,42px);color:var(--accent)}}.live-members span{{font-weight:750}}
 @media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:auto;max-height:360px}}.content-section{{padding:27px 23px}}}}
 {effect_css}
 </style></head><body>
@@ -1289,7 +1289,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
-                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","discord_invite_page","hero_image_page","pages","links","translations","image_placements","background_effect","show_member_count"):
+                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","discord_invite_page","hero_image_page","pages","links","translations","image_placements","background_effect","show_member_count","custom_cursor"):
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
