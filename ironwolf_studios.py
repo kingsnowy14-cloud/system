@@ -369,7 +369,7 @@ def _generate_site(prompt, description, guild_name):
                         "Discord-Server: " + guild_name +
                         "\\nServerbeschreibung: " + description[:3000] +
                         "\\nDesignwunsch: " + prompt[:3000] +
-                        "\\nErstelle maximal fünf Seiten."}]}],
+                        "\\nErstelle maximal fünf normale Inhaltsseiten. Eine optionale Discord-Mitglieder-Statistik ist eine separate Systemseite und zählt NICHT zu diesen fünf Seiten."}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}}
     text = None
     for model in models:
@@ -507,10 +507,12 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "BILDERZUORDNUNG: Gib image_placements als Liste aus. Jedes Element enthält image (exakt eine gelieferte Bild-ID), page (Seitennummer ab 1 oder Seitentitel), alt und caption. Ordne jedes passende Bild einer konkreten Seite und dem passenden Inhalt zu. Bilder dürfen nicht automatisch global auf allen Seiten erscheinen. " +
         "LAYOUT: Nutze die verfügbare Breite der Website großzügig und ausgewogen; vermeide eine schmale Textspalte in der Mitte. Baue abwechslungsreiche Sektionen über die Seitenbreite, mit gut lesbarer maximaler Textzeilenlänge, klaren Abständen und responsivem Verhalten. Bilder sollen vollständig sichtbar sein (contain), sofern der Nutzer nicht ausdrücklich einen zugeschnittenen Hintergrund verlangt. Ordne Bilder passend zum jeweiligen Text an, nicht wahllos in einer separaten Galerie. " +
         "DESIGNFELDER: Gib background, text_color, font, layout und background_effect zurück. background_effect ist einer von none, aurora, animated-gradient oder particles; Animationen müssen dezent und performant sein und prefers-reduced-motion beachten. " +
-        "LIVE-DISCORD-DATEN: Wenn der Nutzer die echte Discord-Mitgliederzahl auf der Website anzeigen möchte, setze show_member_count=true. Die Zahl kommt aus dem verbundenen Bot und darf niemals erfunden werden. " 
+        "LIVE-DISCORD-DATEN: Wenn der Nutzer die echte Discord-Mitgliederzahl auf der Website anzeigen möchte, setze show_member_count=true. Die Zahl kommt aus dem verbundenen Bot und darf niemals erfunden werden. Die Mitgliederstatistik erscheint als eigene Systemseite außerhalb der maximal fünf normalen Inhaltsseiten. " +
+        "CUSTOM CURSOR: Wenn der Nutzer einen Custom Cursor, eigenen Mauszeiger oder speziellen Cursor wünscht, setze custom_cursor=true. Verwende einen dezenten, modernen Akzent-Cursor; respektiere Touch-Geräte, Tastaturbedienung und prefers-reduced-motion. " +
+        "PREMIUM-DESIGN: Nutze klare visuelle Hierarchie, großzügige Abstände, starke Hero-Sektionen, hochwertige Karten, dezente Hover-Animationen, responsive Navigation und konsistente Kontraste. Effekte niemals überladen." 
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), form (optional: null oder Objekt mit title, description und fields; jedes Feld hat name, label, type [text, textarea, select, radio, checkbox], required, options und placeholder). " +
         "FORMULARE IM GESPRÄCH: Wenn mehrere zusammengehörige Angaben effizienter per Formular geklärt werden können, liefere ein kurzes form-Objekt mit passenden Auswahlfeldern, statt viele Einzelfragen zu stellen. Verwende nur wirklich nötige Fragen, sinnvolle Optionen und erlaube optionale Antworten. Bei einer einzelnen fehlenden Information stelle nur eine normale Rückfrage. " +
-        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, background_effect [none|aurora|animated-gradient|particles], show_member_count (boolean), discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, background_effect [none|aurora|animated-gradient|particles], show_member_count (boolean), custom_cursor (boolean), discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
         "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. The conversation reply follows the latest user message language; website copy follows the website language requested in the brief."
@@ -598,6 +600,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
     site["image_placements"] = placements
     site["background_effect"] = site.get("background_effect") if site.get("background_effect") in {"none", "aurora", "animated-gradient", "particles"} else "none"
     site["show_member_count"] = bool(site.get("show_member_count"))
+    site["custom_cursor"] = bool(site.get("custom_cursor"))
     data["site"] = site
     raw_form = data.get("form")
     if isinstance(raw_form, dict) and isinstance(raw_form.get("fields"), list):
@@ -785,7 +788,7 @@ def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
     return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:620px;overflow:auto;scroll-behavior:smooth}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
 <header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
-<h1>Erstelle oder ändere deine Website mit der KI</h1><p class="muted">Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.</p>
+<h1>Erstelle oder ändere deine Website mit der KI</h1><p class="muted">Die KI unterhält sich mit dir, bis sie genug Informationen hat. Bis zu 5 Inhaltsseiten plus optionale separate Discord-Mitglieder-Statistik. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.</p>
 """ + links + """<section class="card"><div class="chat">""" + chat + """</div>""" + form_html + """
 <form method="post" enctype="multipart/form-data">""" + csrf_field() + """
 <label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Erzähl mir, was du dir vorstellst – ich frage dich Schritt für Schritt nach allen Details..."></textarea>
@@ -1262,7 +1265,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":"modern","layout":"wide",
                     "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":[item for item in (patch.get("image_placements") or []) if isinstance(item,dict) and item.get("image") in set(store.get("_chat_images",[]))],
                     "background_effect":patch.get("background_effect") if patch.get("background_effect") in {"none","aurora","animated-gradient","particles"} else "none",
-                    "show_member_count":bool(patch.get("show_member_count"))
+                    "show_member_count":bool(patch.get("show_member_count")),"custom_cursor":bool(patch.get("custom_cursor"))
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:],"_chat_image_names":store.get("_chat_image_names", [])}
                 with _LOCK:
