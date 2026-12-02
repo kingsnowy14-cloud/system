@@ -861,6 +861,8 @@ def _page(title, body):
     is_site_admin = str(session.get("user_id", "")) == "1493110334280564807"
     if is_site_admin and not team_only_page:
         nav = nav.replace('</nav>', '<a class="nav-server" href="/admin/website-statistics">📊 Website stats</a></nav>')
+    if not team_only_page:
+        nav = nav.replace('</nav>', '<button type="button" id="iw-language-toggle" class="nav-server" style="margin:0;white-space:nowrap" aria-label="Translate the entire dashboard">🌐 Translate</button></nav>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)} · IronWolf</title>
@@ -1240,6 +1242,15 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
 </style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
+ const languageToggle=document.getElementById('iw-language-toggle');
+ if(languageToggle){{
+   languageToggle.addEventListener('click',function(){{
+     const current=document.documentElement.lang==='de'?'de':'en';
+     const next=current==='en'?'de':'en';
+     document.cookie='iw_dashboard_language='+next+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure';
+     window.location.reload();
+   }});
+ }}
  const picker=document.getElementById('iw-cursor-choice');if(!picker)return;
  const sizePicker=document.getElementById('iw-cursor-size');const sizeOutput=document.getElementById('iw-cursor-size-value');
  const art={{
@@ -1941,7 +1952,28 @@ class _DashboardTextTranslator(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag.lower() in {"script", "style", "code", "pre", "textarea"}:
             self.skip_depth += 1
-        self.parts.append(self.get_starttag_text())
+        if self.skip_depth:
+            self.parts.append(self.get_starttag_text())
+            return
+        translatable = {"title", "placeholder", "aria-label", "alt", "value"}
+        rebuilt = []
+        for name, value in attrs:
+            if value is None:
+                rebuilt.append(name)
+            elif name.lower() in translatable and value.strip():
+                self.text_indexes.append(len(self.parts))
+                self.parts.append(value)
+                rebuilt.append((name, None))
+            else:
+                rebuilt.append((name, value))
+        # Attribute values are replaced after the shared batch translation completes.
+        start = "<" + tag
+        for name, value in rebuilt:
+            if value is None:
+                start += ' ' + name + '="__IW_TRANSLATE_' + str(self.text_indexes[-1]) + '__"'
+            else:
+                start += ' ' + name + '="' + html.escape(value, quote=True) + '"'
+        self.parts.append(start + ">")
 
     def handle_startendtag(self, tag, attrs):
         self.parts.append(self.get_starttag_text())
@@ -1965,6 +1997,14 @@ class _DashboardTextTranslator(HTMLParser):
                 translated = _translate_dashboard_batch(values, self.language)
                 for index, value in zip(self.text_indexes, translated):
                     self.parts[index] = value
+                for part_index, part in enumerate(self.parts):
+                    if isinstance(part, str) and "__IW_TRANSLATE_" in part:
+                        part = re.sub(
+                            r'__IW_TRANSLATE_(\\d+)__',
+                            lambda match: html.escape(self.parts[int(match.group(1))], quote=True),
+                            part,
+                        )
+                        self.parts[part_index] = part
             except Exception as exc:
                 print(f"[I18N] Dashboard batch translator unavailable ({type(exc).__name__}); showing source text.", flush=True)
         return "".join(self.parts)
@@ -1992,7 +2032,10 @@ def _translate_dashboard(value, language):
         return value
 
 def _dashboard_language():
-    """Use the selected language on a server dashboard; public pages default to English."""
+    """English is the default; a user's dashboard language toggle overrides server settings."""
+    override = str(request.cookies.get("iw_dashboard_language", "")).lower()
+    if override in {"de", "en"}:
+        return override
     guild_id = (request.view_args or {}).get("guild_id")
     if guild_id and _guild_config:
         try:
