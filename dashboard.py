@@ -3784,18 +3784,87 @@ def _translate_dashboard_batch_cached(values, language):
     with _DASHBOARD_TRANSLATION_CACHE_LOCK:
         return tuple(_DASHBOARD_TRANSLATION_CACHE.get((language, value), value) for value in values)
 
+def _translate_dashboard_ai_batch(values, language):
+    """Translate uncatalogued UI copy with Gemini; inputs are text nodes, never HTML or URLs."""
+    if not values:
+        return []
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        return list(values)
+    output = list(values)
+    missing_indexes = []
+    missing_values = []
+    with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+        for index, value in enumerate(values):
+            cached = _DASHBOARD_TRANSLATION_CACHE.get((language, value))
+            if cached:
+                output[index] = cached
+            else:
+                missing_indexes.append(index)
+                missing_values.append(value)
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+    language_name = "German" if language == "de" else "English"
+    for offset in range(0, len(missing_values), 35):
+        chunk = missing_values[offset:offset + 35]
+        try:
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + model +
+                ":generateContent?key=" + api_key,
+                headers={"Content-Type": "application/json"},
+                json={
+                    "systemInstruction": {"parts": [{"text":
+                        "Translate each string into " + language_name + ". Return only a JSON array with exactly "
+                        "the same number and order of strings. Preserve names, numbers, placeholders such as "
+                        "{user}, punctuation, emoji, and technical terms. Do not add explanations."}]},
+                    "contents": [{"role": "user", "parts": [{"text": json.dumps(chunk, ensure_ascii=False)}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+                },
+                timeout=25,
+            )
+            response.raise_for_status()
+            translated = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+            if not isinstance(translated, list) or len(translated) != len(chunk):
+                raise ValueError("Invalid AI translation response")
+            translated = [
+                value if isinstance(value, str) and value.strip() else original
+                for original, value in zip(chunk, translated)
+            ]
+        except Exception as exc:
+            print("[I18N] Dashboard AI translation failed (%s); keeping original text." % type(exc).__name__, flush=True)
+            translated = chunk
+        start = offset
+        for relative, value in enumerate(translated):
+            original = chunk[relative]
+            output[missing_indexes[start + relative]] = value
+            with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+                _DASHBOARD_TRANSLATION_CACHE[(language, original)] = value
+    return output
+
+
 def _translate_dashboard_batch(values, language):
-    """Translate visible text locally using one compiled phrase matcher per language."""
+    """Use the shared catalogue first, then AI for uncatalogued visible text."""
     if not values:
         return values
     pattern, replacements = _dashboard_translation_pattern(language)
     if pattern is None:
         return list(values)
-    return [
-        pattern.sub(lambda match: replacements[match.group(0)], value)
-        if isinstance(value, str) and value else value
-        for value in values
-    ]
+    result = []
+    unknown = []
+    unknown_indexes = []
+    for value in values:
+        if not isinstance(value, str) or not value:
+            result.append(value)
+            continue
+        translated = pattern.sub(lambda match: replacements[match.group(0)], value)
+        result.append(translated)
+        if translated == value and value.strip():
+            unknown_indexes.append(len(result) - 1)
+            unknown.append(value)
+    if unknown:
+        ai_values = _translate_dashboard_ai_batch(unknown, language)
+        for index, translated in zip(unknown_indexes, ai_values):
+            result[index] = translated
+    return result
 
 
 class _DashboardTextTranslator(HTMLParser):
