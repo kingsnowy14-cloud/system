@@ -246,6 +246,21 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
     site["links"] = [{"label": str(x.get("label") or "")[:60], "url": _safe_url(x.get("url"))}
                      for x in (site.get("links") or [])[:20] if isinstance(x, dict) and _safe_url(x.get("url"))]
     data["site"] = site
+    raw_form = data.get("form")
+    if isinstance(raw_form, dict) and isinstance(raw_form.get("fields"), list):
+        clean_fields = []
+        for index, field in enumerate(raw_form.get("fields", [])[:10]):
+            if not isinstance(field, dict):
+                continue
+            field_type = field.get("type") if field.get("type") in {"text", "textarea", "select", "radio", "checkbox"} else "text"
+            clean_fields.append({"name": "answer_" + str(index + 1), "label": str(field.get("label") or "Deine Antwort")[:120],
+                "type": field_type, "required": bool(field.get("required")),
+                "options": [str(option)[:120] for option in (field.get("options") or [])[:12]],
+                "placeholder": str(field.get("placeholder") or "")[:180]})
+        data["form"] = {"title": str(raw_form.get("title") or "Kurze Rückfragen")[:120],
+            "description": str(raw_form.get("description") or "")[:500], "fields": clean_fields} if clean_fields else None
+    else:
+        data["form"] = None
     if data["ready"]:
         missing = []
         if not existing:
@@ -308,6 +323,27 @@ def _studio_chat_html(guild, history, site, csrf_field):
         who = "Du" if item.get("role") == "user" else "IronWolf KI"
         rows.append('<article><b>' + who + '</b><p>' + _chat_text(item.get("text","")) + '</p></article>')
     chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
+    form_html = ""
+    if history and isinstance(history[-1], dict) and isinstance(history[-1].get("form"), dict):
+        form_data = history[-1]["form"]
+        field_html = []
+        for field in form_data.get("fields", []):
+            name = html.escape(str(field.get("name") or ""), quote=True)
+            label = html.escape(str(field.get("label") or "Antwort"))
+            required = " required" if field.get("required") else ""
+            placeholder = html.escape(str(field.get("placeholder") or ""), quote=True)
+            kind = field.get("type")
+            if kind == "textarea":
+                control = '<textarea name="' + name + '" placeholder="' + placeholder + '"' + required + ' rows="3"></textarea>'
+            elif kind in {"select", "radio"}:
+                options = ''.join('<option value="' + html.escape(option, quote=True) + '">' + html.escape(option) + '</option>' for option in field.get("options", []))
+                control = ('<select name="' + name + '"' + required + '><option value="">Bitte auswählen</option>' + options + '</select>') if kind == "select" else ''.join('<label><input type="radio" name="' + name + '" value="' + html.escape(option, quote=True) + '"' + required + '> ' + html.escape(option) + '</label>' for option in field.get("options", []))
+            elif kind == "checkbox":
+                control = ''.join('<label><input type="checkbox" name="' + name + '" value="' + html.escape(option, quote=True) + '"> ' + html.escape(option) + '</label>' for option in field.get("options", [])) or '<label><input type="checkbox" name="' + name + '" value="Ja"> Ja</label>'
+            else:
+                control = '<input name="' + name + '" placeholder="' + placeholder + '"' + required + '>'
+            field_html.append('<label>' + label + '</label>' + control)
+        form_html = ('<section class="card"><h2>' + html.escape(form_data.get("title", "Kurze Rückfragen")) + '</h2><p class="muted">' + html.escape(form_data.get("description", "")) + '</p><form method="post">' + csrf_field() + '<input type="hidden" name="interactive_form" value="1">' + ''.join(field_html) + '<button type="submit">Antworten an die KI senden ↗</button></form></section>') if field_html else ""
     links = ('<section class="card"><h2>Deine Website</h2>' +
              ('<p>🌍 Öffentlicher Website-Link: <a target="_blank" rel="noopener" href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
              '<p>Änderungen kannst du weiterhin hier im IronWolf-Dashboard mit der KI vornehmen.</p></section>') if site else ""
@@ -315,7 +351,7 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:620px;overflow:auto;scroll-behavior:smooth}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
 <header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
 <h1>Erstelle oder ändere deine Website mit der KI</h1><p class="muted">Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.</p>
-""" + links + """<section class="card"><div class="chat">""" + chat + """</div>
+""" + links + """<section class="card"><div class="chat">""" + chat + """</div>""" + form_html + """
 <form method="post" enctype="multipart/form-data">""" + csrf_field() + """
 <label>Deine Nachricht</label><textarea name="message" rows="4" required placeholder="Erzähl mir, was du dir vorstellst – ich frage dich Schritt für Schritt nach allen Details..."></textarea>
 <label>Logo hochladen (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
@@ -515,6 +551,16 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 message = "Bitte erstelle auf Basis dieses verbindlichen Website-Briefings eine Website." + chr(10) + chr(10).join(
                     label + ": " + request.form.get(name, "").strip() for label, name in fields
                 ) + chr(10) + "Die Seitenzuordnung ist verbindlich: Inhalte dürfen ausschließlich auf den jeweils genannten Seiten erscheinen. Erstelle zuerst eine Zusammenfassung und warte auf meine Bestätigung."
+            elif request.form.get("interactive_form") == "1":
+                answers = []
+                for field_name in sorted(name for name in request.form.keys() if name.startswith("answer_")):
+                    values = request.form.getlist(field_name)
+                    answer = ", ".join(value.strip() for value in values if value.strip())
+                    if answer:
+                        answers.append(field_name + ": " + answer)
+                message = "Meine Antworten auf dein Formular:\\n" + "\\n".join(answers)
+                if not answers:
+                    abort(400, "Bitte beantworte mindestens eine Formularfrage.")
             else:
                 message = request.form.get("message","").strip()[:3500]
                 if not message:
@@ -566,7 +612,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                     "Stil/Farbe: " + str(brief.get("accent") or brief.get("logo_color") or "passend zum Logo") + "\n"
                     "Ist alles richtig? Antworte mit 'Ja, so erstellen' oder sag mir, was ich ändern soll."
                 )[:2500]
-            history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"]}])
+            history.extend([{"role":"user","text":message},{"role":"model","text":result["reply"],"form":result.get("form")}])
             explicit_new = bool(re.search(r"\b(erstelle|erstell|mach)\s+(mir\s+)?(bitte\s+)?(eine?\s+)?(neue?\s+)?(discord[- ]?)?(website|webseite)\b|\b(neue website|website neu erstellen)\b",message.lower()))
             if site and explicit_new:
                 result["intent"] = "new"
