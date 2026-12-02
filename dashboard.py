@@ -3700,28 +3700,39 @@ def _translate_dashboard_text(value, language):
             return value
 
 
-@lru_cache(maxsize=512)
+_DASHBOARD_TRANSLATION_CACHE = {}
+_DASHBOARD_TRANSLATION_CACHE_LOCK = threading.Lock()
+
+
 def _translate_dashboard_batch_cached(values, language):
-    """Translate visible text in larger batches with a strict, fast failure path."""
-    from deep_translator import GoogleTranslator
-    translated = []
-    translator = GoogleTranslator(source="auto", target=language)
-    # Large batches reduce the number of external requests on a page load.
-    for offset in range(0, len(values), 25):
-        chunk = list(values[offset:offset + 25])
-        try:
-            results = translator.translate_batch(chunk)
-            if not isinstance(results, list) or len(results) != len(chunk):
-                raise ValueError("Unexpected translation batch response")
-            translated.extend(
-                result if isinstance(result, str) and result.strip() else original
-                for original, result in zip(chunk, results)
-            )
-        except Exception as exc:
-            # Never hold the whole dashboard open with retries or per-word fallbacks.
-            print(f"[I18N] Fast translation batch failed ({type(exc).__name__}); preserving this batch.", flush=True)
-            translated.extend(chunk)
-    return tuple(translated)
+    """Translate only unseen strings; reuse cached labels across every dashboard module."""
+    unique_values = list(dict.fromkeys(values))
+    with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+        missing = [value for value in unique_values if (language, value) not in _DASHBOARD_TRANSLATION_CACHE]
+    if missing:
+        from deep_translator import GoogleTranslator
+        translator = GoogleTranslator(source="auto", target=language)
+        translated_values = []
+        for offset in range(0, len(missing), 25):
+            chunk = missing[offset:offset + 25]
+            try:
+                results = translator.translate_batch(chunk)
+                if not isinstance(results, list) or len(results) != len(chunk):
+                    raise ValueError("Unexpected translation batch response")
+                translated_values.extend(
+                    result if isinstance(result, str) and result.strip() else original
+                    for original, result in zip(chunk, results)
+                )
+            except Exception as exc:
+                print(f"[I18N] Fast translation batch failed ({type(exc).__name__}); preserving this batch.", flush=True)
+                translated_values.extend(chunk)
+        with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+            for original, translated in zip(missing, translated_values):
+                _DASHBOARD_TRANSLATION_CACHE[(language, original)] = translated
+            while len(_DASHBOARD_TRANSLATION_CACHE) > 12000:
+                _DASHBOARD_TRANSLATION_CACHE.pop(next(iter(_DASHBOARD_TRANSLATION_CACHE)))
+    with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+        return tuple(_DASHBOARD_TRANSLATION_CACHE.get((language, value), value) for value in values)
 
 def _translate_dashboard_batch(values, language):
     """Translate visible text in small cached batches with retry and provider fallback."""
