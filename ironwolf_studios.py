@@ -209,25 +209,31 @@ def _moderate_image(raw):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise ValueError("Bildprüfung nicht verfügbar. Upload wurde aus Sicherheitsgründen abgebrochen.")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-    try:
-        response = requests.post(
-            "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key,
-            headers={"Content-Type": "application/json"},
-            json={"contents": [{"role": "user", "parts": [
-                {"text": "Moderate this image for a public community website. Return only JSON with boolean sexual_content and short reason. sexual_content=true for pornography, explicit sexual acts, visible genitalia, or sexually explicit nudity. If uncertain, set true. Ordinary non-sexual clothing, swimwear, art and medical diagrams are not automatically sexual."},
-                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(scan_bytes).decode("ascii")}}
-            ]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0}},
-            timeout=25
-        )
-        response.raise_for_status()
-        verdict = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
-        if verdict.get("sexual_content") is not False:
-            raise ValueError("Das Bild wurde wegen möglicherweise sexueller Inhalte abgelehnt.")
-    except ValueError:
-        raise
-    except Exception as exc:
-        raise ValueError("Das Bild konnte nicht sicher geprüft werden. Upload wurde abgebrochen.") from exc
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-3.8-flash"
+    models = list(dict.fromkeys([preferred_model, "gemini-3.8-flash", "gemini-3.5-flash"]))
+    request_body = {"contents": [{"role": "user", "parts": [
+        {"text": "Moderate this image for a public community website. Return only JSON with boolean sexual_content and short reason. sexual_content=true for pornography, explicit sexual acts, visible genitalia, or sexually explicit nudity. If uncertain, set true. Ordinary non-sexual clothing, swimwear, art and medical diagrams are not automatically sexual."},
+        {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(scan_bytes).decode("ascii")}}
+    ]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}
+    last_error = None
+    for model in models:
+        try:
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
+                headers={"Content-Type": "application/json", "x-goog-api-key": key},
+                json=request_body, timeout=35)
+            response.raise_for_status()
+            verdict = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+            if verdict.get("sexual_content") is not False:
+                raise ValueError("Das Bild wurde wegen möglicherweise sexueller Inhalte abgelehnt.")
+            return
+        except ValueError:
+            raise
+        except Exception as exc:
+            last_error = exc
+    raise ValueError("Das Bild konnte nicht sicher geprüft werden. Upload wurde abgebrochen.") from last_error
 
 
 def _safe_url(value):
@@ -306,21 +312,31 @@ def _generate_site(prompt, description, guild_name):
         "Standardtexte für alle fünf Seiten. Erfinde keine Fakten oder URLs; nutze bei unbekannten Angaben "
         "neutrale, klar erkennbare Platzhalter. Einheitliches modernes Design und hilfreiche Inhalte."
     )
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-    response = requests.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/" + model +
-        ":generateContent?key=" + api_key,
-        headers={"Content-Type": "application/json"},
-        json={"systemInstruction": {"parts": [{"text": system_prompt}]},
-              "contents": [{"role": "user", "parts": [{"text":
-                  "Discord-Server: " + guild_name +
-                  "\nServerbeschreibung: " + description[:3000] +
-                  "\nDesignwunsch: " + prompt[:3000] +
-                  "\nErstelle maximal fünf Seiten."}]}],
-              "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}},
-        timeout=45)
-    response.raise_for_status()
-    text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-4-hydrogen"
+    models = list(dict.fromkeys([preferred_model, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash"]))
+    request_body = {"systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "contents": [{"role": "user", "parts": [{"text":
+                        "Discord-Server: " + guild_name +
+                        "\\nServerbeschreibung: " + description[:3000] +
+                        "\\nDesignwunsch: " + prompt[:3000] +
+                        "\\nErstelle maximal fünf Seiten."}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}}
+    text = None
+    for model in models:
+        try:
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                json=request_body, timeout=90)
+            response.raise_for_status()
+            text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+            break
+        except Exception as exc:
+            print("[IRONWOLF STUDIOS] Site generation model %s failed (%s)." % (model, type(exc).__name__), flush=True)
+    if text is None:
+        raise requests.RequestException("All website generation models failed.")
     data = json.loads(text)
     raw_pages = data.get("pages") if isinstance(data.get("pages"), list) else []
     pages = [{"title": str(p.get("title", "Seite"))[:70],
@@ -449,7 +465,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
         "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, background_effect [none|aurora|animated-gradient|particles], show_member_count (boolean), discord_invite, discord_invite_page, hero_image_page, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
-        "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Keep the conversation reply in the mandatory selected dashboard language; website copy follows the website language requested in the brief."
+        "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. The conversation reply follows the latest user message language; website copy follows the website language requested in the brief."
     )
     contents = []
     for item in (history or [])[-60:]:
