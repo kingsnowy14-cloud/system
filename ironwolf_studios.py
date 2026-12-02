@@ -753,8 +753,8 @@ def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
 <label>Additional images (optional, up to 20)</label><input id="brief-images" type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple><ul id="brief-image-list" aria-live="polite"></ul>
 <button type="submit">Send brief to AI ↗</button></form></section><script>document.getElementById("brief-images").addEventListener("change",e=>{document.getElementById("brief-image-list").innerHTML=Array.from(e.target.files).map(f=>"<li>"+f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+"</li>").join("")})</script></main></body></html>"""
     rows = []
-    for item in (history or [])[-60:]:
-        who = "Du" if item.get("role") == "user" else "IronWolf KI"
+    for item in (history or [])[-30:]:
+        who = "You" if item.get("role") == "user" and request.args.get("studio_lang") == "en" else ("Du" if item.get("role") == "user" else "IronWolf AI" if request.args.get("studio_lang") == "en" else "IronWolf KI")
         rows.append('<article><b>' + who + '</b><p>' + _chat_text(item.get("text","")) + '</p></article>')
     chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
     form_html = ""
@@ -1211,11 +1211,11 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
             negative = bool(re.search(r"\b(nein|noch nicht|ändern|anders|anpassen)\b", message.lower()))
             if store.get("_pending_brief"):
                 if affirmative:
-                    result = {"intent":"new","ready":True,"reply":"Alles klar – ich erstelle deine Website genau nach dieser Zusammenfassung.","site":store.pop("_pending_brief")}
+                    result = {"intent":"new","ready":True,"reply":("All right — I will create your website exactly as summarized." if response_language == "en" else "Alles klar – ich erstelle deine Website genau nach dieser Zusammenfassung."),"site":store.pop("_pending_brief")}
                 elif negative:
                     store.pop("_pending_brief", None)
                     result["ready"] = False
-                    result["reply"] = "Kein Problem. Welches Detail soll ich zuerst anpassen?"
+                    result["reply"] = "No problem. Which detail should I adjust first?" if response_language == "en" else "Kein Problem. Welches Detail soll ich zuerst anpassen?"
             elif not site and result.get("ready"):
                 brief = result.get("site") or {}
                 page_names = ", ".join(str(p.get("title","Seite")) for p in brief.get("pages",[])) or "noch keine Seiten"
@@ -1238,7 +1238,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 result["intent"] = "new"
             if store.get("_pending_new") and re.search(r"\b(nein|abbrechen|behalten)\b", message.lower()):
                 store.pop("_pending_new", None)
-                history[-1]["text"] = "Alles klar – deine bisherige Website bleibt bestehen. Was möchtest du daran ändern?"
+                history[-1]["text"] = "All right — your existing website will stay. What would you like to change?" if response_language == "en" else "Alles klar – deine bisherige Website bleibt bestehen. Was möchtest du daran ändern?"
                 result["ready"] = False
             elif store.get("_pending_new") and re.search(r"\b(ja|bestätige|ersetzen|mach das)\b", message.lower()):
                 old_site = site or {}
@@ -1272,7 +1272,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 return redirect(url_for("ironwolf_studios_ai_designer",guild_id=key))
             if result["ready"] and site and result["intent"] == "new":
                 store["_pending_new"] = result["site"]
-                history[-1]["text"] = "Ich habe die neue Website vorbereitet. Soll ich deine bisherige Website wirklich ersetzen? Antworte mit 'Ja, ersetzen' oder 'Nein, bestehende behalten'."
+                history[-1]["text"] = ("I have prepared the new website. Should I really replace your existing website? Reply 'Yes, replace it' or 'No, keep the existing one'." if response_language == "en" else "Ich habe die neue Website vorbereitet. Soll ich deine bisherige Website wirklich ersetzen? Antworte mit 'Ja, ersetzen' oder 'Nein, bestehende behalten'.")
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
