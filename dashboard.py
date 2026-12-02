@@ -835,6 +835,24 @@ def _csrf_field():
     token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
     return f'<input type="hidden" name="csrf_token" value="{html.escape(token, quote=True)}">'
 
+@app.route("/dashboard-language", methods=["POST"])
+def set_dashboard_language():
+    login = _require_login()
+    if login:
+        return login
+    if not _csrf_ok():
+        abort(400, "CSRF validation failed.")
+    language = request.form.get("language", "")
+    if language not in {"en", "de"}:
+        abort(400, "Unsupported dashboard language.")
+    session["dashboard_language"] = language
+    target = request.form.get("next", "/")
+    parsed = urlparse(target)
+    if not target.startswith("/") or target.startswith("//") or parsed.netloc:
+        target = "/"
+    return redirect(target)
+
+
 
 def _page(title, body):
     logged_in = bool(session.get("access_token"))
@@ -859,7 +877,8 @@ def _page(title, body):
                 ".card::before{background:linear-gradient(90deg,#" + raw_color + ",transparent)}"
                 ".pill{background:rgba(" + ",".join(map(str, rgb)) + ",.12);"
                 "border-color:rgba(" + ",".join(map(str, rgb)) + ",.35)}"
-                "button:not(.secondary):not(.nav-logout-button),.button:not(.secondary){background:var(--iw-btn-primary)!important;color:#fff!important}"
+                "button:not(.secondary):not(.nav-language-switch{display:inline-flex;gap:3px;align-items:center;padding:3px;border:1px solid var(--border,#334155);border-radius:9px}.nav-language-switch button{padding:5px 8px;font-size:11px;min-width:34px}.nav-language-switch button.active{background:var(--accent,#6c63ff)!important;color:#fff!important}
+.nav-logout-button),.button:not(.secondary){background:var(--iw-btn-primary)!important;color:#fff!important}"
                 "button.secondary,.button.secondary{background:var(--iw-btn-secondary)!important;color:#fff!important}"
                 "button.danger,.button.danger{background:var(--iw-btn-danger)!important;color:#fff!important}"
             )
@@ -887,6 +906,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
+        + ('<form class="nav-language-switch" method="post" action="/dashboard-language">' + _csrf_field() + '<input type="hidden" name="next" value="' + html.escape(request.full_path.rstrip("?"), quote=True) + '"><button type="submit" name="language" value="de"' + (' class="active"' if session.get("dashboard_language", "en") == "de" else '') + '>DE</button><button type="submit" name="language" value="en"' + (' class="active"' if session.get("dashboard_language", "en") == "en" else '') + '>EN</button></form>' if logged_in and not team_only_page else '')
         + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" data-no-search aria-label="Cursor style"><option value="default">Standard-Cursor</option><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
         + ('<form class="nav-logout" method="post" action="/logout">' + _csrf_field() + '<button type="submit" class="nav-logout-button">Logout</button></form>' if logged_in and not team_only_page else ('<a href="/login">Login</a>' if not logged_in else ''))
         + '</nav>'
@@ -3791,13 +3811,16 @@ def _translate_german_html(value):
 
 
 def _render(title, body, status=200):
-    # The control dashboard is intentionally English-only. Language selection
-    # belongs exclusively to the AI website designer.
+    language = session.get("dashboard_language", "en")
+    if language not in {"en", "de"}:
+        language = "en"
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
     body = ("" if team_only_page else _module_navigation()) + body
     rendered_page = _page(title, body)
+    rendered_page = _translate_dashboard(rendered_page, language)
+    rendered_page = rendered_page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
     response = make_response(rendered_page, status)
-    response.headers["Content-Language"] = "en"
+    response.headers["Content-Language"] = language
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response
