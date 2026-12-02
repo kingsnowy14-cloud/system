@@ -121,6 +121,11 @@ def install_discord_localization(bot, translate, language):
 
         @wraps(original)
         async def localized(self, *args, **kwargs):
+            # AI answers already follow the language of the member's latest message.
+            # Do not translate them again into the server's configured locale.
+            skip_localization = bool(kwargs.pop("_ironwolf_skip_localization", False))
+            if skip_localization:
+                return await original(self, *args, **kwargs)
             guild_id = _guild_id(self, bot)
             # Always normalize outgoing text to the selected language.
             # English is the default (including DMs); a guild configured as
