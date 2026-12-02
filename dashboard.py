@@ -3802,35 +3802,45 @@ def _translate_dashboard_ai_batch(values, language):
             else:
                 missing_indexes.append(index)
                 missing_values.append(value)
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-2.5-flash"
+    models = list(dict.fromkeys([preferred_model, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
     language_name = "German" if language == "de" else "English"
-    for offset in range(0, len(missing_values), 35):
-        chunk = missing_values[offset:offset + 35]
-        try:
-            response = requests.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/" + model +
-                ":generateContent?key=" + api_key,
-                headers={"Content-Type": "application/json"},
-                json={
-                    "systemInstruction": {"parts": [{"text":
-                        "Translate each string into " + language_name + ". Return only a JSON array with exactly "
-                        "the same number and order of strings. Preserve names, numbers, placeholders such as "
-                        "{user}, punctuation, emoji, and technical terms. Do not add explanations."}]},
-                    "contents": [{"role": "user", "parts": [{"text": json.dumps(chunk, ensure_ascii=False)}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
-                },
-                timeout=25,
-            )
-            response.raise_for_status()
-            translated = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
-            if not isinstance(translated, list) or len(translated) != len(chunk):
-                raise ValueError("Invalid AI translation response")
-            translated = [
-                value if isinstance(value, str) and value.strip() else original
-                for original, value in zip(chunk, translated)
-            ]
-        except Exception as exc:
-            print("[I18N] Dashboard AI translation failed (%s); keeping original text." % type(exc).__name__, flush=True)
+    for offset in range(0, len(missing_values), 25):
+        chunk = missing_values[offset:offset + 25]
+        translated = None
+        errors = []
+        request_body = {
+            "systemInstruction": {"parts": [{"text":
+                "Translate each string into " + language_name + ". Return only a JSON array with exactly "
+                "the same number and order of strings. Preserve names, numbers, placeholders such as "
+                "{user}, punctuation, emoji, and technical terms. Do not add explanations."}]},
+            "contents": [{"role": "user", "parts": [{"text": json.dumps(chunk, ensure_ascii=False)}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+        }
+        for candidate_model in models:
+            try:
+                response = requests.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model + ":generateContent",
+                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    json=request_body,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                candidate_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+                candidate = json.loads(candidate_text)
+                if not isinstance(candidate, list) or len(candidate) != len(chunk) or not all(isinstance(item, str) for item in candidate):
+                    raise ValueError("Invalid AI translation response")
+                translated = [
+                    value if value.strip() else original
+                    for original, value in zip(chunk, candidate)
+                ]
+                break
+            except Exception as exc:
+                errors.append(candidate_model + ":" + type(exc).__name__)
+        if translated is None:
+            print("[I18N] Dashboard AI translation failed (%s); keeping original text." % ", ".join(errors), flush=True)
             translated = chunk
         start = offset
         for relative, value in enumerate(translated):
