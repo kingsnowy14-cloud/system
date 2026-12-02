@@ -2000,7 +2000,7 @@ class _DashboardTextTranslator(HTMLParser):
                 for part_index, part in enumerate(self.parts):
                     if isinstance(part, str) and "__IW_TRANSLATE_" in part:
                         part = re.sub(
-                            r'__IW_TRANSLATE_(\\d+)__',
+                            r'__IW_TRANSLATE_(\d+)__',
                             lambda match: html.escape(self.parts[int(match.group(1))], quote=True),
                             part,
                         )
