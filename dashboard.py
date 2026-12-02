@@ -12518,7 +12518,7 @@ def start_dashboard(bot, config, save_json, guild_config):
         print(f"[DASHBOARD] AI image generator route registration failed: {type(exc).__name__}: {exc}", flush=True)
     try:
         import ironwolf_studios
-        ironwolf_studios.register(app, _authorized_guild, _require_login, _csrf_ok, _csrf_field, _render)
+        ironwolf_studios.register(app, _authorized_guild, _require_login, _csrf_ok, _csrf_field, _render, bot=bot)
         print("[DASHBOARD] IronWolf Studios website builder routes registered.", flush=True)
     except Exception as exc:
         print(f"[DASHBOARD] IronWolf Studios route registration failed: {type(exc).__name__}: {exc}", flush=True)
