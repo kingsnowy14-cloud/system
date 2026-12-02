@@ -51,6 +51,18 @@ def _write(value):
     _read_cached.cache_clear()
 
 
+@lru_cache(maxsize=512)
+def _find_public_site_cached(_mtime_ns, _file_size, slug):
+    store = _read_cached(_mtime_ns, _file_size)
+    for value in store.values():
+        if not isinstance(value, dict):
+            continue
+        published = value.get("published")
+        if value.get("slug") == slug or (isinstance(published, dict) and published.get("slug") == slug):
+            return value
+    return None
+
+
 def _slug(value):
     value = str(value or "").strip().lower()
     value = re.sub(r"[^a-z0-9-]+", "-", value)
@@ -183,7 +195,7 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
     if not key:
         raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
     rules = (
-        "Du bist IronWolf, ein freundlicher, professioneller Website-Designer und persönlicher Gesprächspartner. "
+        "You are IronWolf, a friendly, professional website designer and conversational partner. Communicate fluently in both English and German: follow the language the user writes in, and switch immediately when they switch. Keep all questions, explanations, summaries, and generated website copy in the requested language. "
         "Sprich den Nutzer konsequent mit DU an, natürlich, freundlich und konkret. Sprich ihn direkt an und verwende seine genannten Namen, Themen und Links im Gespräch, statt allgemeine Standardfragen zu stellen. Führe ein echtes Gespräch "
         "wie ein guter menschlicher Webdesigner: höre genau zu, merke dir jedes Detail, fasse nicht ständig "
         "alles neu zusammen und stelle immer nur EINE klare, sinnvolle Rückfrage pro Nachricht. "
@@ -352,7 +364,7 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <label>4. Welche Seiten soll die Website haben? *</label><input name="brief_pages" required placeholder="z. B. Startseite, Über uns, Regeln, Team, FAQ">
 <label>5. Optionale Stichpunkte / Seitenzuordnung (Texte schreibt die KI)</label><textarea name="brief_placement" rows="5" placeholder="Startseite: Willkommenstext und Neuigkeiten&#10;Regeln: alle Serverregeln&#10;Team: Teammitglieder und Aufgaben&#10;FAQ: häufige Fragen"></textarea><small>Optional: Nenne Stichpunkte oder genaue Platzierungen. Wenn du das Feld leer lässt, analysiert die KI deine Angaben und schreibt passende Texte und Seitenaufteilungen selbst.</small>
 <label>6. Gewünschter Stil, Farben und Hintergrund *</label><textarea name="brief_design" required rows="3" placeholder="z. B. dunkles, modernes Gaming-Design in Schwarz und Violett, keine weißen Flächen."></textarea>
-<label>7. Sprache der Website *</label><select name="brief_language" required><option value="Deutsch">Deutsch</option><option value="Deutsch und Englisch">Deutsch und Englisch mit Sprachumschalter</option><option value="Englisch">Englisch</option></select>
+<label>7. Website language *</label><select name="brief_language" required><option value="English">English</option><option value="German">German</option><option value="English and German">English and German with language switch</option></select>
 <label>8. Discord-Einladungslink *</label><input name="brief_invite" type="url" required placeholder="https://discord.gg/...">
 <label>Logo (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
 <label>Weitere Bilder (optional, bis zu 20)</label><input type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
@@ -450,9 +462,9 @@ def _page(site, page_num=1, language=None):
     hero = site.get("hero_image") or ""
     hero_page = str(site.get("hero_image_page") or "").strip()
     hero_visible = not hero_page or hero_page == str(page_num) or (render_pages and hero_page.casefold() == str(current_page.get("title", "")).casefold())
-    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero and hero_visible else ""
+    hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt="" fetchpriority="high" decoding="async"></div>' if hero and hero_visible else ""
     logo = site.get("logo_image") or ""
-    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="Logo" class="site-logo">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
+    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="Logo" class="site-logo" loading="eager" decoding="async">' if logo.startswith("/studios-media/") else '<span class="brand-mark">✦</span>'
     logo_color = site.get("logo_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("logo_color", ""))) else accent
     placements = site.get("image_placements") if isinstance(site.get("image_placements"), list) else []
     current_title = str(current_page.get("title", "")) if render_pages else ""
@@ -540,6 +552,11 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 </main>
 <footer class="site-footer"><p>{labels["footer"]} <strong>IronWolf Studios</strong>.</p>{invite_html}</footer>
 </body></html>"""
+
+@lru_cache(maxsize=256)
+def _render_public_page_cached(site_json, page_num, language):
+    return _page(json.loads(site_json), page_num, language)
+
 
 def _reset_legacy_sites_once():
     """Remove websites created by the previous builder version, once after deployment."""
@@ -994,18 +1011,22 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
         slug = _slug(slug)
         if not slug:
             abort(404)
-        with _LOCK:
-            stored = next((dict(value) for value in _read().values() if isinstance(value, dict) and (value.get("slug") == slug or (isinstance(value.get("published"), dict) and value["published"].get("slug") == slug))), None)
-            site = (stored.get("published") if isinstance(stored.get("published"), dict) else
-                    ({k: v for k, v in stored.items() if not k.startswith("_")} if stored and "_draft" not in stored else None))
+        try:
+            stat = _STORE.stat()
+            stored = _find_public_site_cached(stat.st_mtime_ns, stat.st_size, slug)
+        except OSError:
+            stored = None
+        site = (stored.get("published") if isinstance(stored, dict) and isinstance(stored.get("published"), dict) else
+                ({k: v for k, v in stored.items() if not k.startswith("_")} if isinstance(stored, dict) and "_draft" not in stored else None))
         if not site:
             abort(404)
         pages = site.get("pages") if isinstance(site.get("pages"), list) else []
         if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
             abort(404)
         language = request.args.get("lang", "de").lower()
-        response = Response(_page(site, page_num, language), mimetype="text/html")
-        response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+        site_json = json.dumps(site, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        response = Response(_render_public_page_cached(site_json, page_num, language), mimetype="text/html")
+        response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
         return response
 
     @app.route("/studios-media/<path:filename>")
