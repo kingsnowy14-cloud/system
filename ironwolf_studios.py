@@ -66,6 +66,90 @@ def _find_public_site_cached(_mtime_ns, _file_size, slug):
     return None
 
 
+def _translate_public_site(site, language):
+    """AI-translate only visible copy; preserve media, URLs, layout and site behaviour."""
+    language = "de" if language == "de" else "en"
+    translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
+    if isinstance(translations.get(language), dict) and translations[language].get("pages"):
+        return translations[language]
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        return None
+
+    paths = []
+    values = []
+    def add(path, value):
+        if isinstance(value, str) and value.strip():
+            paths.append(path)
+            values.append(value[:6000])
+
+    add(("title",), site.get("title", ""))
+    add(("description",), site.get("description", ""))
+    add(("about",), site.get("about", ""))
+    for i, page in enumerate((site.get("pages") or [])[:5]):
+        if not isinstance(page, dict):
+            continue
+        add(("pages", i, "title"), page.get("title", ""))
+        add(("pages", i, "content"), page.get("content", ""))
+    for i, item in enumerate((site.get("links") or [])[:30]):
+        if isinstance(item, dict):
+            add(("links", i, "label"), item.get("label", ""))
+    for i, item in enumerate((site.get("image_placements") or [])[:40]):
+        if isinstance(item, dict):
+            add(("image_placements", i, "alt"), item.get("alt", ""))
+            add(("image_placements", i, "caption"), item.get("caption", ""))
+    if not values:
+        return None
+
+    language_name = "German" if language == "de" else "English"
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+    prompt = (
+        "Translate every string in the JSON array into " + language_name + ". "
+        "Return only a JSON array with exactly the same number and order of strings. "
+        "Preserve names, product names, Discord terminology, placeholders, numbers and meaning. "
+        "Do not add explanations or markup."
+    )
+    try:
+        response = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + model +
+            ":generateContent?key=" + api_key,
+            headers={"Content-Type": "application/json"},
+            json={
+                "systemInstruction": {"parts": [{"text": prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": json.dumps(values, ensure_ascii=False)}]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+            },
+            timeout=45,
+        )
+        response.raise_for_status()
+        translated = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+        if not isinstance(translated, list) or len(translated) != len(values) or not all(isinstance(v, str) for v in translated):
+            raise ValueError("Invalid AI translation response")
+    except Exception as exc:
+        print("[IRONWOLF STUDIOS I18N] AI translation failed (%s)." % type(exc).__name__, flush=True)
+        return None
+
+    result = copy.deepcopy(site)
+    for path, value in zip(paths, translated):
+        target = result
+        for key in path[:-1]:
+            if isinstance(key, int):
+                while len(target) <= key:
+                    target.append({})
+                target = target[key]
+            else:
+                target = target.setdefault(key, [])
+        last = path[-1]
+        if isinstance(last, int):
+            while len(target) <= last:
+                target.append({})
+            target[last] = value
+        else:
+            target[last] = value
+    # Keep all URLs, image paths, IDs, colours, styles and other structural fields untouched.
+    return result
+
+
 def _slug(value):
     value = str(value or "").strip().lower()
     value = re.sub(r"[^a-z0-9-]+", "-", value)
@@ -660,7 +744,8 @@ def _page(site, page_num=1, language=None, member_count=None):
     placements = site.get("image_placements") if isinstance(site.get("image_placements"), list) else []
     current_title = str(current_page.get("title", "")) if render_pages else ""
     current_images = []
-    for placement in placements:
+    render_placements = localized.get("image_placements") if isinstance(localized.get("image_placements"), list) else placements
+    for placement in render_placements:
         if not isinstance(placement, dict):
             continue
         page_ref = str(placement.get("page") or "1").strip()
@@ -670,9 +755,10 @@ def _page(site, page_num=1, language=None, member_count=None):
             caption = html.escape(str(placement.get("caption") or ""))
             current_images.append(f'<figure><img loading="lazy" src="{html.escape(image_src, quote=True)}" alt="{alt_text}">' + (f'<figcaption>{caption}</figcaption>' if caption else '') + '</figure>')
     gallery = "".join(current_images)
+    render_links = localized.get("links") if isinstance(localized.get("links"), list) else site.get("links", [])
     links = "".join(
-        f'<a class="link-card" href="{html.escape(item["url"], quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(item["label"])}</span><b>↗</b></a>'
-        for item in site.get("links", []) if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
+        f'<a class="link-card" href="{html.escape(str(item.get("url") or ""), quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(str(item.get("label") or ""))}</span><b>↗</b></a>'
+        for item in render_links if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
     )
     member_count_html = ""
     if site.get("show_member_count") and isinstance(member_count, int) and member_count >= 0:
@@ -685,12 +771,10 @@ def _page(site, page_num=1, language=None, member_count=None):
         f'<a class="discord-button" href="{html.escape(invite, quote=True)}" target="_blank" rel="noopener noreferrer">{labels["join"]} <span>↗</span></a>'
         if invite and invite_visible else ""
     )
-    language_switch = ""
-    if sum(1 for value in available.values() if value) > 1:
-        language_switch = '<div class="language-switch" aria-label="' + labels["language"] + '">' + "".join(
-            '<a class="' + ("active" if active_language == code else "") + '" href="?lang=' + code + '">' + label + '</a>'
-            for code, label in (("de", "DE"), ("en", "EN")) if available.get(code)
-        ) + '</div>'
+    language_switch = '<div class="language-switch" aria-label="' + labels["language"] + '">' + "".join(
+        '<a class="' + ("active" if active_language == code else "") + '" href="?lang=' + code + '">' + label + '</a>'
+        for code, label in (("de", "DE"), ("en", "EN"))
+    ) + '</div>'
     return f"""<!doctype html>
 <html lang="{active_language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title><meta name="description" content="{description[:300]}">
@@ -1238,10 +1322,32 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
                 ({k: v for k, v in stored.items() if not k.startswith("_")} if isinstance(stored, dict) and "_draft" not in stored else None))
         if not site:
             abort(404)
+        requested_language = request.args.get("lang", "de").lower()
+        if requested_language in {"de", "en"}:
+            localized = _translate_public_site(site, requested_language)
+            if localized:
+                translations = dict(site.get("translations") or {})
+                translations[requested_language] = localized
+                site = dict(site)
+                site["translations"] = translations
+                guild_key = str(site.get("guild_id") or "")
+                if guild_key:
+                    with _LOCK:
+                        all_sites = _read()
+                        record = dict(all_sites.get(guild_key) or {})
+                        published = dict(record.get("published") or {})
+                        published["translations"] = translations
+                        record["published"] = published
+                        if isinstance(record.get("_draft"), dict):
+                            draft = dict(record["_draft"])
+                            draft["translations"] = translations
+                            record["_draft"] = draft
+                        all_sites[guild_key] = record
+                        _write(all_sites)
         pages = site.get("pages") if isinstance(site.get("pages"), list) else []
         if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
             abort(404)
-        language = request.args.get("lang", "de").lower()
+        language = requested_language if requested_language in {"de", "en"} else "de"
         site_json = json.dumps(site, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         member_count = None
         if site.get("show_member_count") and _BOT is not None:
