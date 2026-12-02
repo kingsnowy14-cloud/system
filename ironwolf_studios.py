@@ -550,6 +550,15 @@ def _page(site, page_num=1, language=None, member_count=None):
     text_color = site.get("text_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("text_color", ""))) else "#f2f5fb"
     font_map = {"modern": "Inter,ui-sans-serif,system-ui,sans-serif", "classic": "Georgia,serif", "round": "Trebuchet MS,sans-serif", "mono": "ui-monospace,monospace"}
     font = font_map.get(site.get("font"), font_map["modern"])
+    background_effect = site.get("background_effect") if site.get("background_effect") in {"aurora", "animated-gradient", "particles"} else "none"
+    effect_css = ""
+    if background_effect == "aurora":
+        effect_css = "body:before{content:'';position:fixed;inset:-35%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 20% 30%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 42%),radial-gradient(ellipse at 80% 65%,color-mix(in srgb,var(--logo-color) 32%,transparent),transparent 40%);filter:blur(55px);animation:iwAurora 18s ease-in-out infinite alternate}@keyframes iwAurora{to{transform:translate3d(5%,3%,0) rotate(12deg) scale(1.08)}}"
+    elif background_effect == "animated-gradient":
+        effect_css = "body{background:linear-gradient(125deg,var(--paper),color-mix(in srgb,var(--accent) 22%,var(--paper)),var(--paper));background-size:220% 220%;animation:iwGradient 18s ease infinite}@keyframes iwGradient{50%{background-position:100% 50%}}"
+    elif background_effect == "particles":
+        effect_css = "body:before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:radial-gradient(color-mix(in srgb,var(--accent) 60%,transparent) 1px,transparent 1.5px);background-size:42px 42px;opacity:.22;animation:iwParticles 30s linear infinite}@keyframes iwParticles{to{background-position:42px 84px}}"
+    effect_css += "@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}"
     layout_width = "900px" if site.get("layout") == "compact" else "1440px"
     hero = site.get("hero_image") or ""
     hero_page = str(site.get("hero_image_page") or "").strip()
@@ -636,6 +645,7 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 .site-footer .discord-button{{background:var(--accent);color:white;box-shadow:none;padding:7px 11px;font-size:11px}}
 .live-members{{display:inline-flex;align-items:center;gap:12px;margin:18px 0;padding:16px 22px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:16px;background:var(--soft)}}.live-members strong{{font-size:clamp(28px,4vw,42px);color:var(--accent)}}.live-members span{{font-weight:750}}
 @media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:auto;max-height:360px}}.content-section{{padding:27px 23px}}}}
+{effect_css}
 </style></head><body>
 <header class="site-header"><div class="header-inner">
 <a class="brand" href="/sites/{html.escape(site.get("slug", ""), quote=True)}">{logo_html}{title}</a>
@@ -876,7 +886,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                     "accent":accent,"logo_color":patch.get("logo_color") or "",
                     "logo_image":logo_path or store.get("_chat_logo", ""),"hero_image":"","images":store.get("_chat_images",[]),"discord_invite":_discord_invite(patch.get("discord_invite")) or "",
                     "background":str(patch.get("background") or "#101827"),"text_color":str(patch.get("text_color") or "#f2f5fb"),"font":patch.get("font") if patch.get("font") in {"modern","classic","round","mono"} else "modern","layout":patch.get("layout") if patch.get("layout") in {"wide","compact"} else "wide",
-                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":patch.get("image_placements") or []
+                    "pages":(patch.get("pages") or [])[:5],"links":patch.get("links") or [],"translations":patch.get("translations") or {},"image_placements":patch.get("image_placements") or [],
+                    "background_effect":patch.get("background_effect") if patch.get("background_effect") in {"none","aurora","animated-gradient","particles"} else "none",
+                    "show_member_count":bool(patch.get("show_member_count"))
                 }
                 store={"_draft":updated,"published":updated,"_conversation":history[-60:]}
                 with _LOCK:
