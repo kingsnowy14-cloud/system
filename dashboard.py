@@ -3693,7 +3693,10 @@ def _translate_dashboard_text(value, language):
         print(f"[I18N] Dashboard translation unavailable ({type(exc).__name__}); trying fallback provider.", flush=True)
         try:
             from deep_translator import MyMemoryTranslator
-            result = MyMemoryTranslator(source="auto", target=language).translate(value)
+            # MyMemory does not accept Google's "auto" source value. The dashboard
+            # supports English and German, so provide the opposite source explicitly.
+            source_language = "de" if language == "en" else "en"
+            result = MyMemoryTranslator(source=source_language, target=language).translate(value)
             return result if isinstance(result, str) and result.strip() else value
         except Exception as fallback_exc:
             print(f"[I18N] Dashboard fallback failed ({type(fallback_exc).__name__}); showing source text.", flush=True)
