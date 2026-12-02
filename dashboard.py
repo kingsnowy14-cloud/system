@@ -906,7 +906,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
-        + ('<form class="nav-language-switch" method="post" action="/dashboard-language" aria-label="Dashboard language">' + _csrf_field() + '<input type="hidden" name="next" value="' + html.escape(request.full_path.rstrip("?"), quote=True) + '"><span class="nav-language-label">LANGUAGE</span><button type="submit" name="language" value="de" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "de" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "de" else '') + '>DEUTSCH</button><button type="submit" name="language" value="en" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "en" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "en" else '') + '>ENGLISH</button></form>' if logged_in else '')
+        + ('<form class="nav-language-switch" method="post" action="/dashboard-language" aria-label="Dashboard language">' + _csrf_field() + '<input type="hidden" name="next" value="' + html.escape(request.full_path.rstrip("?"), quote=True) + '"><span class="nav-language-label">LANGUAGE</span><button type="submit" name="language" value="en" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "en" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "en" else '') + '>ENGLISH</button><button type="submit" name="language" value="de" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "de" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "de" else '') + '>DEUTSCH</button></form>' if logged_in else '')
         + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" data-no-search aria-label="Cursor style"><option value="default">Standard-Cursor</option><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
         + ('<form class="nav-logout" method="post" action="/logout">' + _csrf_field() + '<button type="submit" class="nav-logout-button">Logout</button></form>' if logged_in and not team_only_page else ('<a href="/login">Login</a>' if not logged_in else ''))
         + '</nav>'
@@ -1849,6 +1849,7 @@ def _module_command_footer():
         "tickets": ("ticket", "support"),
         "messages": ("message", "nachricht", "panel", "button"),
         "actions": ("moderation", "moder", "security", "serverlogs", "controltools"),
+        "shifts": ("shift", "schicht"),
     }
     terms = terms_by_slug.get(slug)
     if not terms:
@@ -3699,7 +3700,6 @@ def _translate_dashboard_text(value, language):
             return value
 
 
-@lru_cache(maxsize=512)
 @lru_cache(maxsize=512)
 def _translate_dashboard_batch_cached(values, language):
     """Translate visible text in larger batches with a strict, fast failure path."""
@@ -5803,6 +5803,7 @@ def callback():
     next_path = session.pop("oauth_next", "")
     session.clear()
     session.permanent = True
+    session["dashboard_language"] = "en"
     session["access_token"] = token
     if token_data.get("refresh_token"):
         session["refresh_token"] = token_data["refresh_token"]
