@@ -754,7 +754,7 @@ def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
 <button type="submit">Send brief to AI ↗</button></form></section><script>document.getElementById("brief-images").addEventListener("change",e=>{document.getElementById("brief-image-list").innerHTML=Array.from(e.target.files).map(f=>"<li>"+f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+"</li>").join("")})</script></main></body></html>"""
     rows = []
     for item in (history or [])[-30:]:
-        who = "You" if item.get("role") == "user" and request.args.get("studio_lang") == "en" else ("Du" if item.get("role") == "user" else "IronWolf AI" if request.args.get("studio_lang") == "en" else "IronWolf KI")
+        who = "You" if item.get("role") == "user" and session.get("studio_language", session.get("dashboard_language", "en")) == "en" else ("Du" if item.get("role") == "user" else "IronWolf AI" if session.get("studio_language", session.get("dashboard_language", "en")) == "en" else "IronWolf KI")
         rows.append('<article><b>' + who + '</b><p>' + _chat_text(item.get("text","")) + '</p></article>')
     chat = "".join(rows) or '<article><b>IronWolf KI</b><p>Hallo! Erzähl mir von deinem Server und deiner Wunsch-Website. Ich stelle Rückfragen, bis alle Informationen vorhanden sind.</p></article>'
     form_html = ""
