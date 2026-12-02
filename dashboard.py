@@ -1242,35 +1242,35 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
 </style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
 <script>
 (function(){{
- if(document.documentElement.lang==='de'){
+ if(document.documentElement.lang==='de'){{
    const pending=new Set();let timer=null;
    const skip=new Set(['SCRIPT','STYLE','CODE','PRE','TEXTAREA','NOSCRIPT']);
-   function collect(root){
+   function collect(root){{
      if(!root)return;
      const nodes=[];
      if(root.nodeType===Node.TEXT_NODE)nodes.push(root);
-     else if(root.nodeType===Node.ELEMENT_NODE&&!skip.has(root.tagName)){
-       const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>skip.has(n.parentElement?.tagName)?NodeFilter.FILTER_REJECT:(n.nodeValue.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT)});
+     else if(root.nodeType===Node.ELEMENT_NODE&&!skip.has(root.tagName)){{
+       const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{{acceptNode:n=>skip.has(n.parentElement?.tagName)?NodeFilter.FILTER_REJECT:(n.nodeValue.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT)}});
        while(walker.nextNode())nodes.push(walker.currentNode);
-     }
-     nodes.forEach(n=>{if(n.isConnected&&!skip.has(n.parentElement?.tagName)&&n.nodeValue.trim())pending.add(n);});
+     }}
+     nodes.forEach(n=>{{if(n.isConnected&&!skip.has(n.parentElement?.tagName)&&n.nodeValue.trim())pending.add(n);}});
      if(!timer)timer=setTimeout(flush,200);
-   }
-   async function flush(){
+   }}
+   async function flush(){{
      timer=null;const nodes=Array.from(pending).filter(n=>n.isConnected);pending.clear();
-     for(let i=0;i<nodes.length;i+=30){
+     for(let i=0;i<nodes.length;i+=30){{
        const batch=nodes.slice(i,i+30);
-       try{
-         const response=await fetch('/dashboard/translate-dynamic',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({texts:batch.map(n=>n.nodeValue)})});
+       try{{
+         const response=await fetch('/dashboard/translate-dynamic',{{method:'POST',credentials:'same-origin',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{texts:batch.map(n=>n.nodeValue)}})}});
          if(!response.ok)continue;
          const data=await response.json();
-         batch.forEach((node,index)=>{const value=data.translations?.[index];if(node.isConnected&&typeof value==='string'&&value.trim())node.nodeValue=value;});
-       }catch(error){console.debug('Dynamic translation unavailable',error);}
-     }
-   }
+         batch.forEach((node,index)=>{{const value=data.translations?.[index];if(node.isConnected&&typeof value==='string'&&value.trim())node.nodeValue=value;}});
+       }}catch(error){{console.debug('Dynamic translation unavailable',error);}}
+     }}
+   }}
    const observer=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(collect)));
-   observer.observe(document.documentElement,{subtree:true,childList:true});
- }
+   observer.observe(document.documentElement,{{subtree:true,childList:true}});
+ }}
  const languageToggle=document.getElementById('iw-language-toggle');
  if(languageToggle){{
    languageToggle.addEventListener('click',function(){{
