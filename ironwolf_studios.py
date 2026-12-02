@@ -67,25 +67,29 @@ def _find_public_site_cached(_mtime_ns, _file_size, slug):
 
 
 def _translate_public_site(site, language):
-    """Translate website copy and accessibility/image attributes without touching structure."""
+    """Translate website copy while retaining all original media and structural data."""
     language = "de" if language == "de" else "en"
     translations = site.get("translations") if isinstance(site.get("translations"), dict) else {}
     cached = translations.get(language)
-    if isinstance(cached, dict) and cached.get("_translation_version") == 2 and cached.get("pages"):
+    if isinstance(cached, dict) and cached.get("_translation_version") == 3 and cached.get("pages"):
         return cached
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        return cached if isinstance(cached, dict) else None
+        return None
 
-    # Only translate known human-readable fields. URLs, IDs, filenames, slugs,
-    # CSS values, settings and other structural data are deliberately excluded.
+    # Translate only human-readable text. Media paths, image IDs, URLs, page
+    # placement, CSS, styles, settings and all other structural values stay
+    # copied byte-for-byte from the original site.
     translatable_keys = {
         "title", "description", "about", "content", "label", "alt", "caption",
         "aria-label", "aria_label", "placeholder", "button_text", "cta_text",
         "heading", "subtitle", "eyebrow", "footer_text", "intro", "question",
         "answer", "text", "headline", "summary", "hero_alt", "logo_alt",
-        "hero_title", "logo_title",
+        "hero_title", "logo_title", "section_title", "subheading",
+        "button_label", "link_text", "meta_title", "meta_description",
+        "tagline", "feature_title", "feature_description", "faq_question",
+        "faq_answer", "body_text", "paragraph",
     }
     paths = []
     values = []
@@ -109,7 +113,7 @@ def _translate_public_site(site, language):
 
     walk(site)
     if not values:
-        return cached if isinstance(cached, dict) else None
+        return None
 
     language_name = "German" if language == "de" else "English"
     model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
@@ -137,7 +141,7 @@ def _translate_public_site(site, language):
             raise ValueError("Invalid AI translation response")
     except Exception as exc:
         print("[IRONWOLF STUDIOS I18N] AI translation failed (%s)." % type(exc).__name__, flush=True)
-        return cached if isinstance(cached, dict) else None
+        return None
 
     result = copy.deepcopy(site)
     for path, value in zip(paths, translated):
@@ -145,8 +149,7 @@ def _translate_public_site(site, language):
         for key in path[:-1]:
             target = target[key]
         target[path[-1]] = value
-    result["_translation_version"] = 2
-    # Keep URLs, image paths, IDs, colours, styles and site behaviour untouched.
+    result["_translation_version"] = 3
     return result
 
 def _slug(value):
@@ -749,7 +752,21 @@ def _page(site, page_num=1, language=None, member_count=None):
     placements = site.get("image_placements") if isinstance(site.get("image_placements"), list) else []
     current_title = str(current_page.get("title", "")) if render_pages else ""
     current_images = []
-    render_placements = localized.get("image_placements") if isinstance(localized.get("image_placements"), list) else placements
+    # Original placements are authoritative for image identity and position.
+    # A stale/incomplete translation cache must never hide uploaded images.
+    translated_placements = localized.get("image_placements") if isinstance(localized.get("image_placements"), list) else []
+    render_placements = []
+    for index, source_placement in enumerate(placements):
+        if not isinstance(source_placement, dict):
+            continue
+        placement = dict(source_placement)
+        if index < len(translated_placements) and isinstance(translated_placements[index], dict):
+            translated_placement = translated_placements[index]
+            if translated_placement.get("image") == source_placement.get("image"):
+                for text_key in ("alt", "title", "caption"):
+                    if isinstance(translated_placement.get(text_key), str) and translated_placement[text_key].strip():
+                        placement[text_key] = translated_placement[text_key]
+        render_placements.append(placement)
     for placement in render_placements:
         if not isinstance(placement, dict):
             continue
@@ -762,7 +779,19 @@ def _page(site, page_num=1, language=None, member_count=None):
             caption = html.escape(str(placement.get("caption") or ""))
             current_images.append(f'<figure><img loading="lazy" src="{html.escape(image_src, quote=True)}" alt="{alt_text}"{image_title_attr}>' + (f'<figcaption>{caption}</figcaption>' if caption else '') + '</figure>')
     gallery = "".join(current_images)
-    render_links = localized.get("links") if isinstance(localized.get("links"), list) else site.get("links", [])
+    # Keep original link targets and page placement; only borrow translated labels.
+    source_links = site.get("links") if isinstance(site.get("links"), list) else []
+    translated_links = localized.get("links") if isinstance(localized.get("links"), list) else []
+    render_links = []
+    for index, source_link in enumerate(source_links):
+        if not isinstance(source_link, dict):
+            continue
+        link = dict(source_link)
+        if index < len(translated_links) and isinstance(translated_links[index], dict):
+            translated_label = translated_links[index].get("label")
+            if isinstance(translated_label, str) and translated_label.strip():
+                link["label"] = translated_label
+        render_links.append(link)
     links = "".join(
         f'<a class="link-card" href="{html.escape(str(item.get("url") or ""), quote=True)}" target="_blank" rel="noopener noreferrer"><span>{html.escape(str(item.get("label") or ""))}</span><b>↗</b></a>'
         for item in render_links if isinstance(item, dict) and _safe_url(item.get("url")) and (not item.get("page") or str(item.get("page")).strip() == str(page_num) or str(item.get("page")).strip().casefold() == current_title.casefold())
