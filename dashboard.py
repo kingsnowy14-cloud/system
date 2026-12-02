@@ -3760,7 +3760,7 @@ class _DashboardTextTranslator(HTMLParser):
 # German dashboard labels: reverse the existing English catalogue where possible.
 _DASHBOARD_GERMAN_TRANSLATIONS = tuple(
     sorted(
-        ((translated, source) for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
+        ((source, translated) for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
          if translated and translated != source),
         key=lambda item: len(item[0]),
         reverse=True,
@@ -3782,12 +3782,15 @@ def _translate_dashboard(value, language):
             )
         return value
     if language == "de":
-        # Prefer exact local translations, then translate remaining visible HTML text
-        # nodes through the cached batch translator. HTML tags, attributes and scripts
-        # are preserved by _DashboardTextTranslator.
+        # Apply the English -> German catalogue in the correct direction first.
+        # The cached provider then handles text not yet covered by the local catalogue.
         for source, translated in _DASHBOARD_GERMAN_TRANSLATIONS:
-            value = value.replace(source, translated)
-        return _DashboardTextTranslator("de").translate() if not _DASHBOARD_GERMAN_TRANSLATIONS else _translate_german_html(value)
+            value = re.sub(
+                r"(?<!\\w)" + re.escape(source) + r"(?!\\w)",
+                lambda _match, replacement=translated: replacement,
+                value,
+            )
+        return _translate_german_html(value)
     return value
 
 
