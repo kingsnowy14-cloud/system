@@ -880,8 +880,16 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
 @media(prefers-reduced-motion:reduce){body.iw-home-page::before,body.iw-home-page::after{animation:none!important;}}
 """ if request.path == "/" else ""
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
+    language = _dashboard_language()
+    language_switch = (
+        '<div class="dashboard-language-switch" aria-label="Dashboard language">'
+        '<a href="/dashboard-language/de?next=' + html.escape(request.full_path.rstrip("?"), quote=True) + '"' + (' class="active" aria-current="true"' if language == "de" else '') + '>DE</a>'
+        '<a href="/dashboard-language/en?next=' + html.escape(request.full_path.rstrip("?"), quote=True) + '"' + (' class="active" aria-current="true"' if language == "en" else '') + '>EN</a>'
+        '</div>'
+    )
     nav = (
         '<a class="skip-link" href="#main-content">Skip to content</a><nav class="top-nav" aria-label="Main navigation"><a href="/" class="brand-mark">🐺 IRONWOLF <span class="muted">/ TEAM MANAGEMENT</span></a>'
+        + language_switch
         + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Switch Server</a>' if logged_in else ''))
         + ('<a class="nav-server" href="/website/create">✨ Create Website with AI</a>' if logged_in and request.path == "/" else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
@@ -954,7 +962,7 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
 <style>
 :root{{--bg:#080b12;--panel:#101725;--panel2:#151f30;--text:#f2f5fb;--muted:#98a7bd;--accent:#72c7ff;--accent2:#b7e5ff;--border:rgba(154,177,211,.17);--shadow:0 22px 70px rgba(0,0,0,.34);--glow:rgba(91,141,255,.14);}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth;scroll-padding-top:100px}}
-body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}
+body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.dashboard-language-switch{{display:inline-flex;flex:0 0 auto;align-items:center;gap:3px;padding:4px;border:1px solid var(--border);border-radius:10px;background:rgba(255,255,255,.035)}}.dashboard-language-switch a{{padding:5px 8px!important;border:0!important;border-radius:7px!important;background:transparent!important;font-size:12px;font-weight:900;text-decoration:none;color:var(--muted)}}.dashboard-language-switch a.active{{background:linear-gradient(120deg,rgba(91,141,255,.3),rgba(114,199,255,.2))!important;color:var(--text)!important;box-shadow:inset 0 0 0 1px var(--accent)}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}
 nav a:first-child{{font-weight:1000;font-size:19px;letter-spacing:1.4px;text-decoration:none;color:var(--text);text-shadow:0 0 22px rgba(91,141,255,.35)}}nav a:first-child::first-letter{{color:var(--accent)}}nav span{{flex:1}}nav a:not(:first-child){{padding:8px 13px;border:1px solid var(--border);border-radius:11px;text-decoration:none;font-weight:800;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));transition:transform .18s,border-color .18s,box-shadow .18s}}nav a:not(:first-child):hover{{transform:translateY(-2px);border-color:rgba(114,199,255,.7);box-shadow:0 0 20px rgba(91,141,255,.12);color:var(--accent)}}nav a.nav-server{{background:linear-gradient(120deg,rgba(91,141,255,.2),rgba(114,199,255,.12));border-color:rgba(125,161,231,.42);color:#e9f0ff}}a{{color:var(--accent);text-underline-offset:4px}}
 main{{max-width:1240px;margin:42px auto;padding:0 24px 54px}}main>p:last-child{{border-top:1px solid var(--border);padding-top:18px;margin-top:38px}}h1,h2,h3{{line-height:1.22;letter-spacing:-.4px}}h1{{font-size:clamp(30px,4vw,46px);margin:0 0 12px;font-weight:950;letter-spacing:-1px}}h2{{font-size:21px;margin:0 0 13px;font-weight:850}}h3{{font-size:14px;margin:22px 0 9px;color:var(--accent);text-transform:uppercase;letter-spacing:1px}}main>p.muted{{margin-top:0;margin-bottom:26px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px;align-items:start}}.grid>.card,.grid>div>.card{{margin:0 0 20px}}
@@ -3788,8 +3796,20 @@ def _translate_german_html(value):
 
 
 def _dashboard_language():
-    """The web dashboard is English-only; bot message language is configured separately."""
-    return "en"
+    """Return the language selected for this dashboard session only."""
+    return session.get("dashboard_language", "en") if session.get("dashboard_language") in {"de", "en"} else "en"
+
+
+@app.route("/dashboard-language/<language>")
+def set_dashboard_language(language):
+    if language not in {"de", "en"}:
+        abort(404)
+    session["dashboard_language"] = language
+    target = request.args.get("next", "/")
+    # Only allow local dashboard paths; never redirect to an external URL.
+    if not isinstance(target, str) or not target.startswith("/") or target.startswith("//") or "\\\\" in target:
+        target = "/"
+    return redirect(target)
 
 
 def _render(title, body, status=200):
