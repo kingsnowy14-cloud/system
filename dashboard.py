@@ -3790,7 +3790,7 @@ def _translate_dashboard_ai_batch(values, language):
         return []
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        return list(values)
+        return [_translate_dashboard_text(value, language) for value in values]
     output = list(values)
     missing_indexes = []
     missing_values = []
@@ -3804,8 +3804,8 @@ def _translate_dashboard_ai_batch(values, language):
                 missing_values.append(value)
     configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
     retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
-    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-2.5-flash"
-    models = list(dict.fromkeys([preferred_model, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-3.8-flash"
+    models = list(dict.fromkeys([preferred_model, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
     language_name = "German" if language == "de" else "English"
     for offset in range(0, len(missing_values), 25):
         chunk = missing_values[offset:offset + 25]
@@ -3840,8 +3840,15 @@ def _translate_dashboard_ai_batch(values, language):
             except Exception as exc:
                 errors.append(candidate_model + ":" + type(exc).__name__)
         if translated is None:
-            print("[I18N] Dashboard AI translation failed (%s); keeping original text." % ", ".join(errors), flush=True)
-            translated = chunk
+            print("[I18N] Dashboard AI translation failed (%s); using provider fallback." % ", ".join(errors), flush=True)
+            translated = []
+            for original in chunk:
+                try:
+                    fallback = _translate_dashboard_text(original, language)
+                except Exception as fallback_exc:
+                    print("[I18N] Dashboard provider fallback failed (%s)." % type(fallback_exc).__name__, flush=True)
+                    fallback = original
+                translated.append(fallback if isinstance(fallback, str) and fallback.strip() else original)
         start = offset
         for relative, value in enumerate(translated):
             original = chunk[relative]
@@ -3858,22 +3865,17 @@ def _translate_dashboard_batch(values, language):
     pattern, replacements = _dashboard_translation_pattern(language)
     if pattern is None:
         return list(values)
+    # Translate whole visible text nodes, not just catalogue fragments. This avoids
+    # mixed-language sentences when a label contains both known and new wording.
+    translatable = [value for value in values if isinstance(value, str) and value.strip()]
+    translated_values = _translate_dashboard_ai_batch(translatable, language)
+    iterator = iter(translated_values)
     result = []
-    unknown = []
-    unknown_indexes = []
     for value in values:
-        if not isinstance(value, str) or not value:
+        if isinstance(value, str) and value.strip():
+            result.append(next(iterator))
+        else:
             result.append(value)
-            continue
-        translated = pattern.sub(lambda match: replacements[match.group(0)], value)
-        result.append(translated)
-        if translated == value and value.strip():
-            unknown_indexes.append(len(result) - 1)
-            unknown.append(value)
-    if unknown:
-        ai_values = _translate_dashboard_ai_batch(unknown, language)
-        for index, translated in zip(unknown_indexes, ai_values):
-            result[index] = translated
     return result
 
 
