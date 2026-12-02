@@ -925,6 +925,33 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
         if request.method == "POST":
             if not csrf_ok():
                 abort(400,"CSRF-Prüfung fehlgeschlagen.")
+            if request.form.get("action") == "delete_website":
+                # Reset only this guild's website content. Uploaded media files
+                # are deliberately retained and their references stay available
+                # to the next AI website creation.
+                preserved_images = []
+                for item in (store.get("_chat_images") or [], (site or {}).get("images") or []):
+                    if isinstance(item, list):
+                        preserved_images.extend(str(value) for value in item if isinstance(value, str))
+                for field in ("hero_image", "logo_image"):
+                    value = (site or {}).get(field)
+                    if isinstance(value, str) and value:
+                        preserved_images.append(value)
+                preserved_images = list(dict.fromkeys(preserved_images))[:20]
+                preserved_logo = store.get("_chat_logo") or (site or {}).get("logo_image", "")
+                preserved_names = list(store.get("_chat_image_names") or [])[-20:]
+                reset_store = {}
+                if preserved_images:
+                    reset_store["_chat_images"] = preserved_images
+                if preserved_logo:
+                    reset_store["_chat_logo"] = preserved_logo
+                if preserved_names:
+                    reset_store["_chat_image_names"] = preserved_names
+                with _LOCK:
+                    latest = _read()
+                    latest[key] = reset_store
+                    _write(latest)
+                return redirect(url_for("ironwolf_studios_ai_designer", guild_id=key, reset=1))
             if request.form.get("brief_form") == "1":
                 fields = [
                     ("Website-Name", "brief_title"), ("Zweck und Serverbeschreibung", "brief_purpose"),
@@ -1115,6 +1142,33 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
         session["studio_language"] = studio_language
         page = _studio_chat_html(guild,history,site,csrf_field,store.get("_chat_image_names", []))
         page = _studio_language_switch(page, guild_id, studio_language)
+        if site or history:
+            reset_label = "🗑️ Website löschen und neu erstellen" if studio_language == "de" else "🗑️ Delete website and start over"
+            reset_warning = (
+                "Die Website-Inhalte und der Chatverlauf dieses Servers werden zurückgesetzt. "
+                "Hochgeladene Bilder und Dateien bleiben erhalten. Fortfahren?"
+                if studio_language == "de" else
+                "This server's website content and chat history will be reset. "
+                "Uploaded images and files will be kept. Continue?"
+            )
+            reset_control = (
+                '<section class="card" style="border-color:#9b4050">'
+                '<h2>' + ("Website zurücksetzen" if studio_language == "de" else "Reset website") + '</h2>'
+                '<p class="muted">' + reset_warning.replace("?", ".") + '</p>'
+                '<form method="post" onsubmit="return confirm(' + json.dumps(reset_warning, ensure_ascii=False) + ');">'
+                + csrf_field() +
+                '<input type="hidden" name="action" value="delete_website">'
+                '<button type="submit" style="background:#bd3850">' + reset_label + '</button>'
+                '</form></section>'
+            )
+            page = page.replace("</main>", reset_control + "</main>", 1)
+        if request.args.get("reset") == "1":
+            notice = '<p class="muted" role="status">' + (
+                "Website zurückgesetzt. Deine Bilder sind erhalten geblieben – du kannst jetzt neu starten."
+                if studio_language == "de" else
+                "Website reset. Your images were kept — you can start again now."
+            ) + '</p>'
+            page = page.replace("<h1>", notice + "<h1>", 1)
         page = page.replace("</head>","<style>form{display:block}</style></head>")
         # csrf_field is injected into the chat form by the page builder.
         return Response(page,mimetype="text/html")
