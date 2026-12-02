@@ -3724,8 +3724,16 @@ def _translate_dashboard_batch_cached(values, language):
                     for original, result in zip(chunk, results)
                 )
             except Exception as exc:
-                print(f"[I18N] Fast translation batch failed ({type(exc).__name__}); preserving this batch.", flush=True)
-                translated_values.extend(chunk)
+                print(f"[I18N] Fast translation batch failed ({type(exc).__name__}); trying per-label fallback.", flush=True)
+                for original in chunk:
+                    try:
+                        fallback = _translate_dashboard_text(original, language)
+                    except Exception as fallback_exc:
+                        print(f"[I18N] Per-label fallback failed ({type(fallback_exc).__name__}).", flush=True)
+                        fallback = original
+                    translated_values.append(
+                        fallback if isinstance(fallback, str) and fallback.strip() else original
+                    )
         with _DASHBOARD_TRANSLATION_CACHE_LOCK:
             for original, translated in zip(missing, translated_values):
                 _DASHBOARD_TRANSLATION_CACHE[(language, original)] = translated
@@ -5066,7 +5074,7 @@ def website_create_server_selection():
 
 @app.route("/")
 def index():
-    session["dashboard_language"] = "en"
+    # Keep the language selected by the user when returning to the dashboard home.
     login = _require_login()
     if login:
         body = """<section class="card hero"><span class="pill">CONTROL CENTER</span><h1 style="margin-top:16px">Dein Server. Deine Regeln.</h1>
