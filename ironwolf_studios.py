@@ -190,12 +190,15 @@ def _generate_site(prompt, description, guild_name):
 
 
 
-def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images=None):
+def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images=None, response_language="en"):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
+    response_language = "de" if response_language == "de" else "en"
+    language_name = "German" if response_language == "de" else "English"
     rules = (
-        "You are IronWolf, a friendly, professional website designer and conversational partner. Communicate fluently in both English and German: follow the language the user writes in, and switch immediately when they switch. Keep all questions, explanations, summaries, and generated website copy in the requested language. "
+        "MANDATORY CONVERSATION LANGUAGE: The dashboard language selected by the user is " + language_name + ". Write every AI reply, question, explanation, confirmation, and conversation summary in " + language_name + ", even if the user's message is in another language. The generated website content must follow the separate website-language choice in the brief. "
+        "You are IronWolf, a friendly, professional website designer and conversational partner. Communicate fluently in both English and German: follow the selected dashboard language for conversation replies. Keep all questions, explanations, summaries, and generated website copy in the requested language. "
         "Address the user informally and naturally in the language they choose. Be friendly, specific, and conversational. Use the names, topics, and links they provide. Ask only ONE clear, useful follow-up question per message. Listen carefully, retain every detail, and avoid repeatedly summarizing everything. Work through the requirements step by step and ask only when important server facts or technical details are missing. AUTOMATIC COPYWRITING: If the user does not provide finished copy, use the server name, description, audience, wishes, and images to write complete, original, professional text for every agreed page. Never ask the user to write copy you can reasonably create. Never invent specific rules, team names, numbers, features, or URLs. " +
         "Frage bei einer neuen Website vollständig nach: Website-Name/Marke; Zweck und Zielgruppe; Serverbeschreibung; "
         "gewünschte Seitenanzahl von 1 bis 5; Namen und Zweck der Seiten (die konkreten Texte schreibst du selbst, sofern keine Texte vorgegeben sind); Stil/Atmosphäre; "
@@ -647,7 +650,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400, str(exc))
             store["_chat_images"] = extra_images
             try:
-                result = _studio_ai_turn(history,message,guild.name,site,logo_path,extra_images)
+                result = _studio_ai_turn(history,message,guild.name,site,logo_path,extra_images,response_language=session.get("dashboard_language", "en"))
             except requests.RequestException:
                 abort(502,"Die KI ist gerade nicht erreichbar.")
             except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
