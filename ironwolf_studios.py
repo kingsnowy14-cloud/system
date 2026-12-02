@@ -1,11 +1,13 @@
 """IronWolf Studios: user-managed public server websites."""
 import base64
+import copy
 import html
 import json
 import os
 import re
 import secrets
 import threading
+from functools import lru_cache
 import requests
 from pathlib import Path
 from urllib.parse import urlparse
@@ -25,7 +27,8 @@ _MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _ALLOWED_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
 
 
-def _read():
+@lru_cache(maxsize=1)
+def _read_cached(_mtime_ns, _file_size):
     try:
         value = json.loads(_STORE.read_text(encoding="utf-8"))
         return value if isinstance(value, dict) else {}
@@ -33,10 +36,19 @@ def _read():
         return {}
 
 
+def _read():
+    try:
+        stat = _STORE.stat()
+        return copy.deepcopy(_read_cached(stat.st_mtime_ns, stat.st_size))
+    except OSError:
+        return {}
+
+
 def _write(value):
     temporary = _STORE.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(temporary, _STORE)
+    _read_cached.cache_clear()
 
 
 def _slug(value):
@@ -992,7 +1004,9 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
         if page_num < 1 or (pages and page_num > min(5, len(pages))) or (not pages and page_num > 1):
             abort(404)
         language = request.args.get("lang", "de").lower()
-        return _page(site, page_num, language)
+        response = Response(_page(site, page_num, language), mimetype="text/html")
+        response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+        return response
 
     @app.route("/studios-media/<path:filename>")
     def ironwolf_studios_media(filename):
@@ -1004,7 +1018,7 @@ button.danger{background:#bd3850}a{overflow-wrap:anywhere}
         from flask import send_from_directory
         response = send_from_directory(_MEDIA, filename, conditional=True)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 
 
