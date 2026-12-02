@@ -368,7 +368,7 @@ def _page(site, page_num=1, language=None):
     text_color = site.get("text_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(site.get("text_color", ""))) else "#f2f5fb"
     font_map = {"modern": "Inter,ui-sans-serif,system-ui,sans-serif", "classic": "Georgia,serif", "round": "Trebuchet MS,sans-serif", "mono": "ui-monospace,monospace"}
     font = font_map.get(site.get("font"), font_map["modern"])
-    layout_width = "900px" if site.get("layout") == "compact" else "1180px"
+    layout_width = "900px" if site.get("layout") == "compact" else "1440px"
     hero = site.get("hero_image") or ""
     hero_html = f'<div class="hero-visual"><img src="{html.escape(hero, quote=True)}" alt=""></div>' if hero else ""
     logo = site.get("logo_image") or ""
@@ -401,7 +401,7 @@ def _page(site, page_num=1, language=None):
 :root{{--accent:{accent};--logo-color:{logo_color};--ink:{text_color};--muted:color-mix(in srgb,var(--ink) 68%,transparent);--paper:{background};--soft:color-mix(in srgb,{background} 90%,{accent});--site-font:{font};--content-width:{layout_width}}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 var(--site-font)}}
 a{{color:inherit}}.site-header{{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}}
-.header-inner{{max-width:1180px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
+.header-inner{{max-width:1440px;margin:auto;padding:0 28px;min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}}
 .brand{{font-size:25px;font-weight:900;letter-spacing:-.7px;text-decoration:none;max-width:48%;overflow-wrap:anywhere;display:flex;align-items:center;gap:14px}}
 .brand-mark{{display:inline-grid;place-items:center;width:72px;height:72px;border-radius:18px;background:var(--logo-color);color:white;margin-right:4px;font-size:32px;flex:none}}.site-logo{{width:88px;height:88px;object-fit:contain;flex:none;filter:drop-shadow(0 8px 18px #0003)}}
 .site-nav{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}
@@ -416,15 +416,15 @@ main{{max-width:var(--content-width);margin:auto;padding:54px 28px 90px}}
 .eyebrow{{font-size:12px;text-transform:uppercase;letter-spacing:2px;color:var(--accent);font-weight:850}}
 h1{{font-size:clamp(42px,6vw,72px);line-height:1.04;letter-spacing:-3px;margin:17px 0 20px;max-width:760px}}
 .lead{{font-size:19px;color:var(--muted);max-width:620px;line-height:1.75}}
-.hero-visual{{border-radius:24px;overflow:hidden;min-height:300px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 30%,var(--paper)),color-mix(in srgb,var(--logo-color) 20%,var(--paper)));box-shadow:0 25px 65px #0004}}
-.hero-visual img{{width:100%;height:390px;object-fit:cover;display:block}}
-.content-section{{max-width:850px;margin:0 auto 54px;padding:42px 48px;background:linear-gradient(145deg,var(--soft),color-mix(in srgb,var(--paper) 82%,var(--accent)));border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);border-radius:20px;box-shadow:0 18px 48px #0003}}
+.hero-visual{{border-radius:24px;overflow:hidden;min-height:300px;padding:12px;display:grid;place-items:center;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 30%,var(--paper)),color-mix(in srgb,var(--logo-color) 20%,var(--paper)));box-shadow:0 25px 65px #0004}}
+.hero-visual img{{width:100%;height:auto;max-height:520px;object-fit:contain;display:block}}
+.content-section{{max-width:1100px;margin:0 auto 54px;padding:42px 48px;background:linear-gradient(145deg,var(--soft),color-mix(in srgb,var(--paper) 82%,var(--accent)));border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);border-radius:20px;box-shadow:0 18px 48px #0003}}
 h2{{font-size:clamp(27px,4vw,38px);line-height:1.2;letter-spacing:-1px;margin:0 0 20px}}
 .page-content{{font-size:17px;color:var(--ink);line-height:1.9;opacity:.92}}
 .gallery-section,.links-section{{margin:70px 0}}
 .gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px}}
-figure{{margin:0;border-radius:16px;overflow:hidden;background:var(--soft);box-shadow:0 8px 25px #18213a12}}
-figure img{{width:100%;height:260px;object-fit:cover;display:block;transition:transform .35s}}figure:hover img{{transform:scale(1.035)}}
+figure{{margin:0;min-height:260px;padding:10px;display:grid;place-items:center;border-radius:16px;overflow:hidden;background:var(--soft);box-shadow:0 8px 25px #18213a12}}
+figure img{{width:100%;height:360px;max-height:42vw;object-fit:contain;display:block;transition:transform .35s}}figure:hover img{{transform:scale(1.015)}}
 .links{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}}
 .link-card{{display:flex;justify-content:space-between;align-items:center;padding:19px 21px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-radius:13px;text-decoration:none;font-weight:700;background:var(--soft);transition:.2s}}
 .link-card:hover{{border-color:var(--accent);transform:translateY(-2px)}}.link-card b{{color:var(--accent)}}
@@ -435,7 +435,7 @@ h1,h2{{text-wrap:balance}}.lead{{color:color-mix(in srgb,var(--ink) 76%,transpar
 .site-header{{box-shadow:0 8px 30px #0002}}.site-nav{{gap:5px}}
 @media(max-width:760px){{.site-logo{{width:64px;height:64px}}.brand-mark{{width:58px;height:58px}}.header-inner{{gap:12px}}}}
 .site-footer .discord-button{{background:var(--accent);color:white;box-shadow:none;padding:7px 11px;font-size:11px}}
-@media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:260px}}.content-section{{padding:27px 23px}}}}
+@media(max-width:760px){{.header-inner{{padding:15px 20px;align-items:flex-start;flex-direction:column;gap:10px}}.brand{{max-width:100%}}.site-nav{{justify-content:flex-start}}main{{padding:28px 20px 60px}}.hero{{grid-template-columns:1fr;gap:28px;padding:35px 0 48px}}h1{{letter-spacing:-2px}}.hero-visual img{{height:auto;max-height:360px}}.content-section{{padding:27px 23px}}}}
 </style></head><body>
 <header class="site-header"><div class="header-inner">
 <a class="brand" href="/sites/{html.escape(site.get("slug", ""), quote=True)}">{logo_html}{title}</a>
