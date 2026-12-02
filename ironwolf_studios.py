@@ -450,6 +450,78 @@ def _chat_text(value):
     return "".join(pieces)
 
 
+def _studio_language_switch(page, guild_id, language):
+    language = "de" if language == "de" else "en"
+    de_class = "active" if language == "de" else ""
+    en_class = "active" if language == "en" else ""
+    controls = (
+        '<div class="studio-language-switch" aria-label="Language">'
+        '<a class="' + de_class + '" href="?studio_lang=de">DE</a>'
+        '<a class="' + en_class + '" href="?studio_lang=en">EN</a></div>'
+    )
+    page = page.replace("</header>", controls + "</header>", 1)
+    page = page.replace('<html lang="de">', '<html lang="' + language + '">', 1)
+    page = page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
+    script = """<style>
+.studio-language-switch{display:flex;justify-content:flex-end;gap:6px;padding:10px 22px;background:#101f32}
+.studio-language-switch a{color:#d8eaff;text-decoration:none;padding:6px 12px;border:1px solid #45617c;border-radius:8px;font-size:12px;font-weight:850}
+.studio-language-switch a.active{background:#148fe0;border-color:#148fe0;color:white}
+</style><script>
+(function(){
+ const language = '""" + language + """';
+ const translations = {
+  'Start with the basics. Let AI design your website.':'Beginne mit den Grundlagen. Lass die KI deine Website gestalten.',
+  'Complete this brief so the AI understands your pages, content placement, and preferred design. You can refine everything in the chat afterwards.':'Fülle dieses Formular aus, damit die KI deine Seiten, Inhaltsplatzierung und dein gewünschtes Design versteht. Im Chat kannst du anschließend alles weiter anpassen.',
+  '1. Website name *':'1. Website-Name *',
+  '2. What is your server about, and what should the website achieve? *':'2. Worum geht es auf deinem Server und was soll die Website erreichen? *',
+  '3. Who is the target audience? *':'3. Wer ist die Zielgruppe? *',
+  '4. Which pages should the website include? *':'4. Welche Seiten soll die Website enthalten? *',
+  '5. Optional notes / page placement (AI writes the copy)':'5. Optionale Hinweise / Seitenzuordnung (die KI schreibt die Texte)',
+  'Optional: Add notes or specify where content belongs. If left blank, the AI will create suitable copy and page structure from your brief.':'Optional: Füge Hinweise hinzu oder lege fest, wohin Inhalte gehören. Wenn du das Feld leer lässt, erstellt die KI passende Texte und eine Seitenstruktur.',
+  '6. Preferred style, colors, and background *':'6. Gewünschter Stil, Farben und Hintergrund *',
+  '7. Website language *':'7. Sprache der Website *',
+  'Show live Discord member count on my website':'Live-Mitgliederzahl von Discord auf meiner Website anzeigen',
+  '8. Discord invite link *':'8. Discord-Einladungslink *',
+  'Logo (optional)':'Logo (optional)',
+  'Additional images (optional, up to 20)':'Weitere Bilder (optional, bis zu 20)',
+  'Send brief to AI ↗':'Briefing an die KI senden ↗',
+  'Erstelle oder ändere deine Website mit der KI':'Create or edit your website with AI',
+  'Die KI unterhält sich mit dir, bis sie genug Informationen hat. Maximal 5 Seiten. Änderungswünsche bearbeiten deine bestehende Website statt eine neue zu erstellen.':'The AI will chat with you until it has enough information. Maximum 5 pages. Change requests update your existing website instead of creating a new one.',
+  'Deine Nachricht':'Your message',
+  'Logo hochladen (optional)':'Upload logo (optional)',
+  'Dein Logo wird groß im Website-Header angezeigt. Die KI leitet daraus passende Farben ab, sofern du keine eigenen Farben vorgibst.':'Your logo will be displayed prominently in the website header. The AI will derive matching colors unless you specify your own.',
+  'Weitere Website-Bilder (bis zu 20)':'Additional website images (up to 20)',
+  'Dateinamen der ausgewählten Bilder erscheinen hier. Jedes Bild wird vor dem Speichern auf sexuelle Inhalte geprüft.':'The selected image filenames appear here. Every image is checked for sexual content before it is saved.',
+  'Mit der KI sprechen ↗':'Chat with AI ↗',
+  'Deine Website':'Your website',
+  'Öffentlicher Website-Link:':'Public website link:',
+  'Änderungen kannst du weiterhin hier im IronWolf-Dashboard mit der KI vornehmen.':'You can continue making changes here in the IronWolf dashboard with AI.',
+  'Bitte auswählen':'Please select',
+  'Antworten an die KI senden ↗':'Send answers to AI ↗',
+  'Kurze Rückfragen':'A few quick questions',
+  'Website-Verwaltung':'Website management',
+  'Server: ':'Server: '
+ };
+ if(language === 'de'){
+  const reverse = {};
+  Object.keys(translations).forEach(key => reverse[translations[key]] = key);
+  Object.assign(translations, reverse);
+ }
+ const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+ let node;
+ while((node = walker.nextNode())){
+  const value = node.nodeValue.trim();
+  if(translations[value]) node.nodeValue = node.nodeValue.replace(value, translations[value]);
+ }
+ document.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el=>{
+  if(translations[el.placeholder]) el.placeholder = translations[el.placeholder];
+ });
+ document.title = language === 'de' ? 'IronWolf Studios · KI-Website erstellen' : 'IronWolf Studios · AI website builder';
+})();
+</script>"""
+    return page.replace("</body>", script + "</body>", 1)
+
+
 def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     if not history and not site:
@@ -718,6 +790,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
         if denied:
             return denied
         key = str(guild.id)
+        if request.method == "GET" and request.args.get("studio_lang") in {"de", "en"}:
+            session["studio_language"] = request.args.get("studio_lang")
+            return redirect(url_for("ironwolf_studios_ai_designer", guild_id=guild_id))
         with _LOCK:
             store = dict(_read().get(key) or {})
         history = list(store.get("_conversation") or [])
@@ -776,7 +851,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
             store["_chat_image_names"] = image_names[-20:]
             store["_chat_images"] = extra_images
             try:
-                result = _studio_ai_turn(history,message,guild.name,site,logo_path,extra_images,response_language=session.get("dashboard_language", "en"))
+                result = _studio_ai_turn(history,message,guild.name,site,logo_path,extra_images,response_language=session.get("studio_language", session.get("dashboard_language", "en")))
             except requests.RequestException:
                 abort(502,"Die KI ist gerade nicht erreichbar.")
             except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
@@ -913,7 +988,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 all_sites[key] = store
                 _write(all_sites)
         site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published") or site or {}
+        studio_language = session.get("studio_language", session.get("dashboard_language", "en"))
         page = _studio_chat_html(guild,history,site,csrf_field,store.get("_chat_image_names", []))
+        page = _studio_language_switch(page, guild_id, studio_language)
         page = page.replace("</head>","<style>form{display:block}</style></head>")
         # csrf_field is injected into the chat form by the page builder.
         return Response(page,mimetype="text/html")
