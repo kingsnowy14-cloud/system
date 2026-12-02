@@ -3929,7 +3929,7 @@ class _DashboardTextTranslator(HTMLParser):
         values = [self.parts[index] for index in indexes] + list(self.attribute_values)
         if values:
             try:
-                translated = _translate_dashboard_batch(values, self.language)
+                translated = [_translate_dashboard(value, self.language) for value in values]
                 for index, value in zip(indexes, translated):
                     self.parts[index] = value
                 translated_attrs = translated[len(indexes):]
