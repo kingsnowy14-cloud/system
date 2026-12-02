@@ -8245,7 +8245,7 @@ async def _generate_ai_reply(channel, message, initial_reason=None, requester=No
         prompt = (
             "You are IronWolf, a helpful, reliable AI assistant for this Discord server. "
             + conversation_mode
-            + f"LANGUAGE RULE (highest priority): Always reply in {language_name}, the language configured for this Discord server. Do not switch languages to match an individual message or the conversation history. If the member asks for a translation, provide the translated content but keep your explanation in the configured server language. "
+            + "LANGUAGE RULE (highest priority): Detect the language used in the latest message written by the human user and reply in that same language. If the latest message mixes languages, use the dominant language. Do not use the server's configured language as a response-language override. Follow an explicit language request from the user when they ask you to answer in a different language. Keep code, product names, URLs, and technical identifiers unchanged where appropriate. "
             "Answer genuine questions directly and helpfully, using the recent conversation for context. "
             "Understand URLs and Discord links included in messages. Use the verified channel directory below to link relevant server channels. "
             "When mentioning a server channel in your answer, write its exact #channel-name token from the directory; the bot converts it into a clickable Discord channel link. "
