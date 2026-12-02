@@ -463,9 +463,12 @@ def _studio_language_switch(page, guild_id, language):
     page = page.replace('<html lang="de">', '<html lang="' + language + '">', 1)
     page = page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
     script = """<style>
-.studio-language-switch{display:flex;justify-content:flex-end;gap:6px;padding:10px 22px;background:#101f32}
-.studio-language-switch a{color:#d8eaff;text-decoration:none;padding:6px 12px;border:1px solid #45617c;border-radius:8px;font-size:12px;font-weight:850}
-.studio-language-switch a.active{background:#148fe0;border-color:#148fe0;color:white}
+.studio-language-switch{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 22px;background:linear-gradient(135deg,#102d4b,#081325);border:2px solid rgba(87,196,255,.72);border-radius:13px;box-shadow:0 0 22px rgba(25,157,255,.22)}
+.studio-language-switch:before{content:'LANGUAGE / SPRACHE';color:#b9d8f3;font-size:10px;font-weight:950;letter-spacing:1px;margin-right:4px}
+.studio-language-switch a{color:#eaf5ff;text-decoration:none;padding:9px 16px;border:1px solid #7899b8;border-radius:9px;font-size:13px;font-weight:950;letter-spacing:.5px;background:rgba(255,255,255,.07)}
+.studio-language-switch a.active{background:linear-gradient(135deg,#39c5ff,#147fe8);border:2px solid #a8ecff;color:white;box-shadow:0 0 0 2px rgba(52,190,255,.22),0 0 18px rgba(35,170,255,.55)}
+.studio-language-switch a:not(.active){opacity:.62}
+@media(max-width:600px){.studio-language-switch{padding:9px;gap:5px}.studio-language-switch:before{font-size:9px}.studio-language-switch a{padding:8px 11px}}
 </style><script>
 (function(){
  const language = '""" + language + """';
