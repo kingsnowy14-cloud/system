@@ -14336,19 +14336,27 @@ async def publish_server_backup_public_messages():
     )
     overview_embed.set_footer(text="IronWolf · Feature overview")
     try:
+        existing = None
         try:
             existing = await overview_channel.fetch_message(int(overview_message_id))
         except (ValueError, TypeError, discord.NotFound):
-            print(
-                f"[FEATURE OVERVIEW] Existing feature-list message {overview_message_id} was not found; "
-                "no new message will be sent.",
-                flush=True,
+            existing = None
+
+        if existing is None:
+            # The configured post may have been deleted. Recreate it once and
+            # persist its new ID so subsequent restarts edit instead of duplicate.
+            existing = await overview_channel.send(
+                embed=overview_embed,
+                allowed_mentions=discord.AllowedMentions.none(),
             )
-            return
-        await existing.edit(embed=overview_embed, allowed_mentions=discord.AllowedMentions.none())
+            action = "Recreated missing feature message"
+        else:
+            await existing.edit(embed=overview_embed, allowed_mentions=discord.AllowedMentions.none())
+            action = "Updated existing feature message"
+
         data[overview_key] = existing.id
         save_json(DATA_FILE, data)
-        print(f"[FEATURE OVERVIEW] Updated existing feature message {existing.id}.", flush=True)
+        print(f"[FEATURE OVERVIEW] {action} {existing.id}.", flush=True)
     except (discord.Forbidden, discord.HTTPException) as exc:
         print(f"[FEATURE OVERVIEW] Publishing failed: {type(exc).__name__}: {exc}", flush=True)
 
