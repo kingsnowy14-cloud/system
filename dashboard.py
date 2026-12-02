@@ -3746,14 +3746,21 @@ def _translate_dashboard_batch_cached(values, language):
         return tuple(_DASHBOARD_TRANSLATION_CACHE.get((language, value), value) for value in values)
 
 def _translate_dashboard_batch(values, language):
-    """Translate visible text in small cached batches with retry and provider fallback."""
+    """Translate dynamic UI labels locally without network calls or request delays."""
     if not values:
         return values
-    try:
-        return list(_translate_dashboard_batch_cached(tuple(values), language))
-    except Exception as exc:
-        print(f"[I18N] Dashboard translation unavailable ({type(exc).__name__}); showing source text.", flush=True)
-        return values
+    translated = []
+    catalogue = _DASHBOARD_ENGLISH_TRANSLATIONS if language == "en" else _DASHBOARD_GERMAN_TRANSLATIONS
+    for original in values:
+        value = original
+        for source, target in catalogue:
+            value = re.sub(
+                r"(?<!\\w)" + re.escape(source) + r"(?!\\w)",
+                lambda _match, replacement=target: replacement,
+                value,
+            )
+        translated.append(value)
+    return translated
 
 
 class _DashboardTextTranslator(HTMLParser):
@@ -3854,9 +3861,9 @@ def _translate_dashboard(value, language):
                 lambda _match, replacement=translated: replacement,
                 value,
             )
-        # Translate any remaining visible text as well; the local catalogue above
-        # keeps known dashboard labels deterministic when the provider is unavailable.
-        return _DashboardTextTranslator("en").feed_and_translate(value)
+        # Keep page rendering fully local: never wait for external translation
+        # providers while serving a dashboard request.
+        return value
     if language == "de":
         # Apply the English -> German catalogue in the correct direction first.
         # The cached provider then handles text not yet covered by the local catalogue.
@@ -3866,7 +3873,9 @@ def _translate_dashboard(value, language):
                 lambda _match, replacement=translated: replacement,
                 value,
             )
-        return _translate_german_html(value)
+        # Known labels are translated from the local catalogue. Unknown text is
+        # left untouched rather than blocking page delivery on external APIs.
+        return value
     return value
 
 
