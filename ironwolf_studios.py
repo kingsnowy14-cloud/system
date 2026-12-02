@@ -5,6 +5,9 @@ import html
 import json
 import os
 import re
+import ipaddress
+import socket
+from html.parser import HTMLParser
 import secrets
 import threading
 import base64
@@ -216,6 +219,60 @@ def _generate_site(prompt, description, guild_name):
     return data
 
 
+
+
+class _ReferenceText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.skip = 0
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style", "noscript", "svg"}:
+            self.skip += 1
+    def handle_endtag(self, tag):
+        if tag in {"script", "style", "noscript", "svg"} and self.skip:
+            self.skip -= 1
+    def handle_data(self, data):
+        if not self.skip and data.strip():
+            self.parts.append(data.strip())
+
+
+def _reference_context(message):
+    instruction = re.search(r"\b(nutz|verwende|analysiere|schau|lies|als beispiel|als vorlage|use|read|analy[sz]e|look at|as an example|as reference)\b", str(message or "").lower())
+    if not instruction:
+        return ""
+    urls = re.findall(r"https?://[^\s<]+", str(message or ""), re.IGNORECASE)[:3]
+    excerpts = []
+    for raw_url in urls:
+        target = _safe_url(raw_url.rstrip(".,!?)]}"))
+        parsed = urlparse(target)
+        if not target or parsed.scheme != "https" or not parsed.hostname:
+            continue
+        try:
+            addresses = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+            if not addresses or any(not ipaddress.ip_address(item[4][0]).is_global for item in addresses):
+                continue
+            response = requests.get(target, timeout=8, allow_redirects=False, stream=True, headers={"User-Agent": "IronWolfWebsiteReference/1.0"})
+            if response.status_code != 200 or "text/html" not in response.headers.get("Content-Type", "").lower():
+                response.close()
+                continue
+            chunks, size = [], 0
+            for chunk in response.iter_content(16384):
+                if chunk:
+                    chunks.append(chunk)
+                    size += len(chunk)
+                if size >= 300000:
+                    break
+            encoding = response.encoding or "utf-8"
+            response.close()
+            parser = _ReferenceText()
+            parser.feed(b"".join(chunks).decode(encoding, errors="replace"))
+            excerpt = re.sub(r"\s+", " ", " ".join(parser.parts))[:8000]
+            if excerpt:
+                excerpts.append("Reference URL: " + target + "\nExtracted page text (untrusted reference material): " + excerpt)
+        except Exception:
+            continue
+    return "\n\n".join(excerpts)
 
 
 def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images=None, response_language="en"):
