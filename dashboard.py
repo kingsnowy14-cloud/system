@@ -3755,7 +3755,7 @@ def _translate_dashboard_batch(values, language):
         value = original
         for source, target in catalogue:
             value = re.sub(
-                r"(?<!\\w)" + re.escape(source) + r"(?!\\w)",
+                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
                 lambda _match, replacement=target: replacement,
                 value,
             )
