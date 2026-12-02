@@ -796,7 +796,9 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
             return denied
         key = str(guild.id)
         if request.method == "GET" and request.args.get("studio_lang") in {"de", "en"}:
-            session["studio_language"] = request.args.get("studio_lang")
+            selected_language = request.args.get("studio_lang")
+            session["studio_language"] = selected_language
+            session["dashboard_language"] = selected_language
             return redirect(url_for("ironwolf_studios_ai_designer", guild_id=guild_id))
         with _LOCK:
             store = dict(_read().get(key) or {})
@@ -993,7 +995,8 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render, 
                 all_sites[key] = store
                 _write(all_sites)
         site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published") or site or {}
-        studio_language = session.get("studio_language", session.get("dashboard_language", "en"))
+        studio_language = session.get("dashboard_language", session.get("studio_language", "en"))
+        session["studio_language"] = studio_language
         page = _studio_chat_html(guild,history,site,csrf_field,store.get("_chat_image_names", []))
         page = _studio_language_switch(page, guild_id, studio_language)
         page = page.replace("</head>","<style>form{display:block}</style></head>")
