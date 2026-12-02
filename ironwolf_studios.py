@@ -378,7 +378,7 @@ def _chat_text(value):
     return "".join(pieces)
 
 
-def _studio_chat_html(guild, history, site, csrf_field):
+def _studio_chat_html(guild, history, site, csrf_field, image_names=None):
     public = request.host_url.rstrip("/") + "/sites/" + str(site.get("slug","")) if site.get("slug") else ""
     if not history and not site:
         return """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios · Website setup</title>
@@ -426,6 +426,7 @@ def _studio_chat_html(guild, history, site, csrf_field):
     links = ('<section class="card"><h2>Deine Website</h2>' +
              ('<p>🌍 Öffentlicher Website-Link: <a target="_blank" rel="noopener" href="' + html.escape(public,quote=True) + '">' + html.escape(public) + '</a></p>' if public else '') +
              '<p>Änderungen kannst du weiterhin hier im IronWolf-Dashboard mit der KI vornehmen.</p></section>') if site else ""
+    image_listing = "".join("<li>" + html.escape(str(name)) + "</li>" for name in (image_names or []))
     return """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IronWolf Studios KI</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#0a1422;color:#eaf2ff;font:15px/1.6 system-ui}header{background:#101f32;padding:18px max(22px,calc((100% - 900px)/2));font-weight:850}main{max-width:900px;margin:35px auto;padding:0 22px 60px}h1{font-size:clamp(30px,5vw,44px)}.muted{color:#a9bbcf}.card{background:#102238;border:1px solid #29435d;border-radius:16px;padding:24px;margin:22px 0}.chat{display:grid;gap:12px;max-height:620px;overflow:auto;scroll-behavior:smooth}article{background:#091a2b;border:1px solid #29435d;border-radius:12px;padding:14px}article p{white-space:pre-wrap;margin:5px 0}label{display:block;margin:16px 0 7px;font-weight:750}textarea,input{width:100%;padding:13px;border:1px solid #344d68;border-radius:9px;background:#071321;color:#fff;font:inherit}button{background:#148fe0;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:800;margin-top:12px;cursor:pointer}a{color:#8edfff;overflow-wrap:anywhere}</style></head><body>
 <header>🐺 IRONWOLF STUDIOS · KI WEBSITE-DESIGNER</header><main><div class="muted">Server: """ + html.escape(guild.name) + """</div>
@@ -436,7 +437,7 @@ def _studio_chat_html(guild, history, site, csrf_field):
 <label>Logo hochladen (optional)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
 <p class="muted">Dein Logo wird groß im Website-Header angezeigt. Die KI leitet daraus passende Farben ab, sofern du keine eigenen Farben vorgibst.</p>
 <label>Weitere Website-Bilder (bis zu 20)</label><input id="studio-chat-images" type="file" name="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-<ul id="studio-chat-image-list" aria-live="polite"></ul><p class="muted">Dateinamen der ausgewählten Bilder erscheinen hier. Jedes Bild wird vor dem Speichern auf sexuelle Inhalte geprüft.</p>
+<ul id="studio-chat-image-list" aria-live="polite">""" + image_listing + """</ul><p class="muted">Dateinamen der ausgewählten Bilder erscheinen hier. Jedes Bild wird vor dem Speichern auf sexuelle Inhalte geprüft.</p>
 <button type="submit">Mit der KI sprechen ↗</button></form></section><script>(function(){const box=document.querySelector(".chat");if(box)box.scrollTop=box.scrollHeight;const input=document.getElementById("studio-chat-images"),list=document.getElementById("studio-chat-image-list");if(input&&list)input.addEventListener("change",()=>{list.innerHTML=Array.from(input.files).map(f=>"<li>"+f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+"</li>").join("")});})();</script></main></body></html>"""
 
 
@@ -672,10 +673,14 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 logo_path = store.get("_chat_logo", "")
             elif logo_path:
                 store["_chat_logo"] = logo_path
+            image_uploads = [item for item in request.files.getlist("images") if item and item.filename]
             try:
-                extra_images = _upload_images(request.files.getlist("images"), (site or {}).get("images", store.get("_chat_images", [])))
+                extra_images = _upload_images(image_uploads, (site or {}).get("images", store.get("_chat_images", [])))
             except ValueError as exc:
                 abort(400, str(exc))
+            image_names = list(store.get("_chat_image_names", []))
+            image_names.extend(Path(item.filename).name[:160] for item in image_uploads)
+            store["_chat_image_names"] = image_names[-20:]
             store["_chat_images"] = extra_images
             try:
                 result = _studio_ai_turn(history,message,guild.name,site,logo_path,extra_images,response_language=session.get("dashboard_language", "en"))
@@ -811,7 +816,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 all_sites[key] = store
                 _write(all_sites)
         site = store.get("_draft") if isinstance(store.get("_draft"),dict) else store.get("published") or site or {}
-        page = _studio_chat_html(guild,history,site,csrf_field)
+        page = _studio_chat_html(guild,history,site,csrf_field,store.get("_chat_image_names", []))
         page = page.replace("</head>","<style>form{display:block}</style></head>")
         # csrf_field is injected into the chat form by the page builder.
         return Response(page,mimetype="text/html")
