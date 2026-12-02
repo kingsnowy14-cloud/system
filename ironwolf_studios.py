@@ -941,7 +941,14 @@ def _page(site, page_num=1, language=None, member_count=None):
     layout_width = "900px" if site.get("layout") == "compact" else "1440px"
     hero = site.get("hero_image") or ""
     hero_page = str(site.get("hero_image_page") or "").strip()
-    hero_visible = not hero_page or hero_page == str(page_num) or (render_pages and hero_page.casefold() == str(current_page.get("title", "")).casefold())
+    source_current_page = pages[page_num - 1] if pages and page_num <= len(pages) else {}
+    source_current_title = str(source_current_page.get("title", "")) if isinstance(source_current_page, dict) else ""
+    localized_current_title = str(current_page.get("title", "")) if render_pages else ""
+    hero_visible = (
+        not hero_page
+        or hero_page == str(page_num)
+        or hero_page.casefold() in {source_current_title.casefold(), localized_current_title.casefold()}
+    )
     hero_alt = html.escape(str(localized.get("hero_alt") or site.get("hero_alt") or title), quote=True)
     hero_title = html.escape(str(localized.get("hero_title") or site.get("hero_title") or ""), quote=True)
     hero_title_attr = f' title="{hero_title}"' if hero_title else ""
@@ -975,7 +982,10 @@ def _page(site, page_num=1, language=None, member_count=None):
             continue
         page_ref = str(placement.get("page") or "1").strip()
         image_src = placement.get("image")
-        if (page_ref == str(page_num) or page_ref.casefold() == current_title.casefold()) and isinstance(image_src, str) and image_src.startswith("/studios-media/"):
+        if (
+            page_ref == str(page_num)
+            or page_ref.casefold() in {source_current_title.casefold(), current_title.casefold()}
+        ) and isinstance(image_src, str) and image_src.startswith("/studios-media/"):
             alt_text = html.escape(str(placement.get("alt") or "Community-Bild"), quote=True)
             image_title = html.escape(str(placement.get("title") or ""), quote=True)
             image_title_attr = f' title="{image_title}"' if image_title else ""
