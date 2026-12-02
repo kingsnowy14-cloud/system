@@ -76,8 +76,7 @@ def _translate_public_site(site, language):
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        print("[IRONWOLF STUDIOS I18N] GEMINI_API_KEY is not configured.", flush=True)
-        return None
+        print("[IRONWOLF STUDIOS I18N] GEMINI_API_KEY is not configured; using translation-provider fallback.", flush=True)
 
     translatable_keys = {
         "title", "description", "about", "content", "label", "alt", "caption",
@@ -138,7 +137,7 @@ def _translate_public_site(site, language):
             "contents": [{"role": "user", "parts": [{"text": json.dumps(batch, ensure_ascii=False)}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
         }
-        for candidate_model in models:
+        for candidate_model in (models if api_key else []):
             try:
                 response = requests.post(
                     "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model + ":generateContent",
@@ -490,15 +489,27 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images
             continue
     user_parts.append({"text": "Verfügbare Inhaltsbild-IDs: " + json.dumps(image_ids, ensure_ascii=False)})
     contents.append({"role": "user", "parts": user_parts})
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-    response = requests.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key,
-        headers={"Content-Type": "application/json"},
-        json={"systemInstruction": {"parts": [{"text": rules}]}, "contents": contents,
-              "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55}},
-        timeout=75)
-    response.raise_for_status()
-    data = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-4-hydrogen"
+    candidate_models = list(dict.fromkeys([preferred_model, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash"]))
+    request_body = {"systemInstruction": {"parts": [{"text": rules}]}, "contents": contents,
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55}}
+    data = None
+    failures = []
+    for candidate_model in candidate_models:
+        try:
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model + ":generateContent",
+                headers={"Content-Type": "application/json", "x-goog-api-key": key},
+                json=request_body, timeout=120)
+            response.raise_for_status()
+            data = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+            break
+        except (requests.RequestException, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            failures.append(candidate_model + ":" + type(exc).__name__)
+    if data is None:
+        raise requests.RequestException("All website-designer Gemini models failed: " + ", ".join(failures))
     if not isinstance(data, dict):
         raise ValueError("Ungültige KI-Antwort.")
     data["intent"] = data.get("intent") if data.get("intent") in {"new", "update"} else ("update" if existing else "new")
