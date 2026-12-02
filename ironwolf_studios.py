@@ -166,7 +166,7 @@ def _generate_site(prompt, description, guild_name):
 
 
 
-def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
+def _studio_ai_turn(history, message, guild_name, existing=None, logo="", images=None):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise ValueError("GEMINI_API_KEY fehlt auf Railway.")
@@ -175,9 +175,9 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Sprich den Nutzer konsequent mit DU an, natürlich, freundlich und konkret. Sprich ihn direkt an und verwende seine genannten Namen, Themen und Links im Gespräch, statt allgemeine Standardfragen zu stellen. Führe ein echtes Gespräch "
         "wie ein guter menschlicher Webdesigner: höre genau zu, merke dir jedes Detail, fasse nicht ständig "
         "alles neu zusammen und stelle immer nur EINE klare, sinnvolle Rückfrage pro Nachricht. "
-        "Arbeite dich Schritt für Schritt durch alle Details und hake nach, wenn Antworten unklar oder widersprüchlich sind. "
+        "Arbeite dich Schritt für Schritt durch alle Details und hake nur nach, wenn wichtige Serverfakten oder technische Angaben fehlen. AUTOMATISCHE TEXTERSTELLUNG: Wenn der Nutzer keine fertigen Texte vorgibt, analysiere alle Angaben, den Servernamen, die Beschreibung, Zielgruppe, Wünsche und Bilder und schreibe selbst vollständige, individuelle, professionelle und passende Texte für alle vereinbarten Seiten. Warte nicht auf fertige Formulierungen und frage nicht nach Texten, die du selbst sinnvoll verfassen kannst. Erfinde keine konkreten Regeln, Teamnamen, Zahlen, Funktionen oder URLs. " +
         "Frage bei einer neuen Website vollständig nach: Website-Name/Marke; Zweck und Zielgruppe; Serverbeschreibung; "
-        "gewünschte Seitenanzahl von 1 bis 5; Name, Zweck und konkrete Inhalte jeder Seite; Stil/Atmosphäre; "
+        "gewünschte Seitenanzahl von 1 bis 5; Namen und Zweck der Seiten (die konkreten Texte schreibst du selbst, sofern keine Texte vorgegeben sind); Stil/Atmosphäre; "
         "Hauptfarben und Hintergrund; Logo (falls vorhanden); Banner/Bilder; Discord-Einladungslink; "
         "externe Links mit Beschriftung und Ziel; gewünschte Handlungsaufforderung/Buttons; besondere Funktionen "
         "und was ausdrücklich NICHT auf die Website soll. Frage auch nach Kontakt- oder Social-Links, wenn passend. "
@@ -187,8 +187,8 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "bei Serverfakten musst du weiterhin nachfragen oder neutrale Platzhalter deutlich kennzeichnen. "
         "Logo-Dateien sind als Bilddaten angehängt: erkenne das Logo und leite daraus eine passende Farbpalette ab, sofern der Nutzer keine Farben festlegt. Verwende das hochgeladene Logo gut sichtbar und groß im Header. "
         "DESIGN: Erzeuge niemals automatisch eine weiße oder helle Standard-Website, außer der Nutzer verlangt das ausdrücklich. Folge exakt seinem Stilwunsch. Ohne explizite Farbvorgabe wähle ein hochwertiges dunkles Design mit stimmigen Logo-Akzentfarben, kontrastreichen Texten, dunklen Karten, Header und Navigationsflächen, Verläufen und abwechslungsreichen Sektionen. Keine weißen Standardkarten oder weißen Header. "
-        "INHALTSTREUE: Übernimm vom Nutzer gelieferte Texte wortgetreu, in derselben Sprache und mit denselben Aussagen. Nicht eigenmächtig übersetzen, kürzen, umformulieren oder durch generische Werbetexte ersetzen. Inhalte nur ergänzen, wenn der Nutzer es verlangt oder eine konkrete Lücke geklärt wurde. Gib Seiteninhalte als normalen Text mit Absätzen und Listen aus, niemals als HTML-Code, div/lang-Blöcke oder Codebeispiele. "
-        "BILDER: Verwende das hochgeladene Logo als großes Markenlogo und alle weiteren hochgeladenen Bilder passend in Galerie- und Inhaltsbereichen. Es können bis zu 20 zusätzliche Bilder hochgeladen werden. "
+        "INHALTSTREUE: Übernimm ausdrücklich als fertige Texte gekennzeichnete Nutzervorgaben wortgetreu. Wenn nur Stichpunkte, Themen oder eine grobe Beschreibung vorliegen, formuliere daraus selbst vollständige, professionelle und individuelle Texte. Fülle alle vereinbarten Seiten mit passenden Inhalten. Gib Seiteninhalte als normalen Text mit Absätzen und Listen aus, niemals als HTML-Code. "
+        "BILDER: Analysiere jedes hochgeladene Bild visuell. Erkenne Motiv, Farben und Thema und entscheide selbst, auf welcher Seite und neben welchem Inhalt es am besten passt. Keine wahllose Sammelgalerie und keine automatische Wiederholung auf allen Seiten. Das Logo ist nur Markenlogo. Es können bis zu 20 zusätzliche Bilder hochgeladen werden. "
         "Wenn es eine bestehende Website gibt, bedeutet 'ändere', 'mach', 'füge hinzu', 'entferne', 'überarbeite' "
         "oder ein ähnlicher Wunsch immer UPDATE. Nur eine klare Aufforderung wie 'erstelle mir eine neue Website' "
         "bedeutet NEW. Bei UPDATE ändere ausschließlich die gewünschten Teile und bewahre alle anderen Inhalte. "
@@ -200,12 +200,12 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         "Die Website darf maximal 5 Seiten haben. Erstelle für jede vereinbarte Seite echten, individuellen Inhalt. "
         "Bei einer Änderung darfst du ready=true setzen, sobald der Änderungswunsch eindeutig ist. "
         "Wenn der Nutzer einen Sprachumschalter Deutsch/Englisch oder DE/EN verlangt, liefere IMMER vollständige Übersetzungen für BEIDE Sprachen im site-Objekt translations: {de:{title,description,pages:[{title,content}]},en:{title,description,pages:[{title,content}]}}. Jede Sprache MUSS dieselbe Seitenanzahl wie die andere haben. Übersetze jede Seite vollständig und natürlich, einschließlich Seitentitel, Navigation, Überschriften, Beschreibung, Button-Texte und gesamtem Inhalt. Keine deutschen Resttexte in EN und keine englischen Resttexte in DE. Der Umschalter muss dann auf der Website sichtbar sein. Wenn andere Sprachen gewünscht sind, liefere diese zusätzlich mit Sprachcodes. Erfinde keine Inhalte. Wenn kein Sprachumschalter gewünscht ist, lasse translations leer. "
-        "BILDERZUORDNUNG: Platziere jedes hochgeladene Bild dort, wo es inhaltlich hingehört. Verwende Bilder bevorzugt direkt bei der passenden Sektion bzw. auf der ausdrücklich genannten Seite; erfinde keine Bildinhalte. Ein Bild darf nicht automatisch global auf allen Seiten erscheinen. Wenn die Platzierung unklar ist, frage nach. " +
+        "BILDERZUORDNUNG: Gib image_placements als Liste aus. Jedes Element enthält image (exakt eine gelieferte Bild-ID), page (Seitennummer ab 1 oder Seitentitel), alt und caption. Ordne jedes passende Bild einer konkreten Seite und dem passenden Inhalt zu. Bilder dürfen nicht automatisch global auf allen Seiten erscheinen. " +
         "LAYOUT: Nutze die verfügbare Breite der Website großzügig und ausgewogen; vermeide eine schmale Textspalte in der Mitte. Baue abwechslungsreiche Sektionen über die Seitenbreite, mit gut lesbarer maximaler Textzeilenlänge, klaren Abständen und responsivem Verhalten. Bilder sollen vollständig sichtbar sein (contain), sofern der Nutzer nicht ausdrücklich einen zugeschnittenen Hintergrund verlangt. Ordne Bilder passend zum jeweiligen Text an, nicht wahllos in einer separaten Galerie. " +
         "DESIGNFELDER: Gib background, text_color, font und layout immer als vollständige Designwerte zurück, auch bei einer Änderung. Standard ohne anderslautenden Wunsch: dunkler Premium-Hintergrund #101827, helle Schrift #f2f5fb, moderne Schrift, breite Darstellung. Nutze keine weißen Karten/Flächen. Erzeuge für jede Website ein stimmiges, individuelles Design statt immer dieselbe Vorlage: passende Farbpalette, Typografie, Hero-Aufbau, Karten, Bildkomposition und dezente Animationen. " 
         "Antworte ausschließlich als JSON mit intent ('new' oder 'update'), ready (boolean), reply (string), form (optional: null oder Objekt mit title, description und fields; jedes Feld hat name, label, type [text, textarea, select, radio, checkbox], required, options und placeholder). " +
         "FORMULARE IM GESPRÄCH: Wenn mehrere zusammengehörige Angaben effizienter per Formular geklärt werden können, liefere ein kurzes form-Objekt mit passenden Auswahlfeldern, statt viele Einzelfragen zu stellen. Verwende nur wirklich nötige Fragen, sinnvolle Optionen und erlaube optionale Antworten. Bei einer einzelnen fehlenden Information stelle nur eine normale Rückfrage. " +
-        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, translations, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
+        "site (Objekt mit title, slug, description, about, accent, logo_color, background, text_color, font, layout, discord_invite, translations, image_placements als Liste aus image/page/alt/caption, clear_fields als Liste explizit zu leerender Felder, pages als Liste "
         "von title/content, links als Liste von label/url). Wenn noch etwas fehlt, ready=false und stelle genau "
         "eine konkrete Rückfrage. Wenn alles geklärt ist, reply mit einer kurzen Zusammenfassung und bitte um "
         "Bestätigung; erst nach Bestätigung ready=true und liefere die vollständige Website. Schreibe Deutsch."
@@ -224,7 +224,26 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
         if logo_file.is_file():
             extension = logo_file.suffix.lower()
             mime = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}.get(extension, "image/png")
+            user_parts.append({"text": "Das folgende Bild ist das Logo der Website."})
             user_parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(logo_file.read_bytes()).decode("ascii")}})
+    from io import BytesIO
+    image_ids = []
+    for index, image_url in enumerate((images or [])[:20], 1):
+        image_file = _MEDIA / str(image_url).rsplit("/", 1)[-1]
+        if not image_file.is_file():
+            continue
+        try:
+            with Image.open(image_file) as source:
+                preview = source.convert("RGB")
+                preview.thumbnail((900, 900))
+                buffer = BytesIO()
+                preview.save(buffer, format="JPEG", quality=72, optimize=True)
+            image_ids.append(str(image_url))
+            user_parts.append({"text": "Inhaltsbild-ID " + str(image_url) + " (Bild " + str(index) + "). Analysiere Motiv und ordne es einer passenden Seite zu."})
+            user_parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buffer.getvalue()).decode("ascii")}})
+        except (OSError, ValueError):
+            continue
+    user_parts.append({"text": "Verfügbare Inhaltsbild-IDs: " + json.dumps(image_ids, ensure_ascii=False)})
     contents.append({"role": "user", "parts": user_parts})
     model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     response = requests.post(
@@ -245,6 +264,12 @@ def _studio_ai_turn(history, message, guild_name, existing=None, logo=""):
                      for p in (site.get("pages") or [])[:5] if isinstance(p, dict)]
     site["links"] = [{"label": str(x.get("label") or "")[:60], "url": _safe_url(x.get("url"))}
                      for x in (site.get("links") or [])[:20] if isinstance(x, dict) and _safe_url(x.get("url"))]
+    valid_image_ids = set(images or [])
+    placements = []
+    for placement in (site.get("image_placements") or [])[:20]:
+        if isinstance(placement, dict) and str(placement.get("image") or "") in valid_image_ids:
+            placements.append({"image": str(placement["image"]), "page": str(placement.get("page") or "1")[:70], "alt": str(placement.get("alt") or "Community-Bild")[:180], "caption": str(placement.get("caption") or "")[:240]})
+    site["image_placements"] = placements
     data["site"] = site
     raw_form = data.get("form")
     if isinstance(raw_form, dict) and isinstance(raw_form.get("fields"), list):
@@ -582,7 +607,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
                 abort(400, str(exc))
             store["_chat_images"] = extra_images
             try:
-                result = _studio_ai_turn(history,message,guild.name,site,logo_path)
+                result = _studio_ai_turn(history,message,guild.name,site,logo_path,extra_images)
             except requests.RequestException:
                 abort(502,"Die KI ist gerade nicht erreichbar.")
             except (ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
@@ -654,7 +679,7 @@ def register(app, authorized_guild, require_login, csrf_ok, csrf_field, render):
             elif result["ready"] and site and result["intent"] == "update":
                 patch = result["site"]
                 updated = dict(site)
-                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","pages","links","translations"):
+                for field in ("title","slug","description","about","accent","logo_color","background","text_color","font","layout","discord_invite","pages","links","translations","image_placements"):
                     if field in patch and (field in (patch.get("clear_fields") or []) or patch[field] not in (None,"",[])):
                         updated[field] = patch[field]
                 updated["pages"] = (updated.get("pages") or [])[:5]
