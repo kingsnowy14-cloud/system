@@ -2032,19 +2032,9 @@ def _translate_dashboard(value, language):
         return value
 
 def _dashboard_language():
-    """English is the default; a user's dashboard language toggle overrides server settings."""
+    """The dashboard starts in English; only its own language toggle changes it."""
     override = str(request.cookies.get("iw_dashboard_language", "")).lower()
-    if override in {"de", "en"}:
-        return override
-    guild_id = (request.view_args or {}).get("guild_id")
-    if guild_id and _guild_config:
-        try:
-            selected = str(_guild_config(int(guild_id)).get("bot_language", "en")).lower()
-            if selected in {"de", "en"}:
-                return selected
-        except (TypeError, ValueError, KeyError):
-            pass
-    return "en"
+    return override if override in {"de", "en"} else "en"
 
 
 def _render(title, body, status=200):
