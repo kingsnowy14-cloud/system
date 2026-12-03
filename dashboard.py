@@ -3246,7 +3246,7 @@ def guild_premium(guild_id):
             "custom_bot": ("/guild/" + gid + "/custom-bot", "Customize server bot profile"),
             "security": ("/guild/" + gid + "/commands", "Security-Befehle verwalten"),
             "automation": ("/guild/" + gid + "/automation", "Automation einstellen"),
-            "invite_tracker": ("/guild/" + gid + "?section=general", "Invite Tracker einstellen"),
+            "invite_tracker": ("/guild/" + gid + "?section=invite_tracker", "Invite Tracker einstellen"),
         }
         link_url, link_label = feature_links.get(feature, ("/guild/" + gid, "Serververwaltung öffnen"))
         rows.append('<div class="card"><h2>' + html.escape(label) + '</h2><p>' + html.escape(status) + '</p><p><a class="button" href="' + html.escape(link_url) + '">' + html.escape(link_label) + ' →</a></p></div>')
@@ -5341,17 +5341,17 @@ def guild_page(guild_id):
                         if not minimum <= value <= maximum:
                             abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
                         cfg[key] = value
+                channel_ids = {str(item.id) for item in guild.text_channels}
+                category_ids = {str(item.id) for item in guild.categories}
+                if settings_section == "invite_tracker":
                     requested_invite_tracker = request.form.get("invite_tracker_enabled") == "on"
                     if requested_invite_tracker and not guild_has_feature(cfg, "invite_tracker"):
                         abort(403, "Der Invite-Tracker benötigt ein aktives Premium-Modul.")
                     cfg["invite_tracker_enabled"] = requested_invite_tracker
                     invite_channel_raw = request.form.get("invite_log_channel", "").strip()
-                    valid_text_channel_ids = {str(item.id) for item in guild.text_channels}
-                    if invite_channel_raw and invite_channel_raw not in valid_text_channel_ids:
+                    if invite_channel_raw and invite_channel_raw not in channel_ids:
                         abort(400, "Bitte einen gültigen Invite-Tracker-Logkanal auswählen.")
                     cfg["invite_log_channel"] = int(invite_channel_raw) if invite_channel_raw else None
-                channel_ids = {str(item.id) for item in guild.text_channels}
-                category_ids = {str(item.id) for item in guild.categories}
                 role_ids = {str(item.id) for item in guild.roles}
                 if settings_section == "timezone":
                     selected_timezone = request.form.get("bot_timezone", "UTC").strip()
@@ -5495,8 +5495,8 @@ def guild_page(guild_id):
         return "".join(out)
     section = request.args.get("section", "overview")
     settings_html = ""
-    if section in ("general", "channels", "roles", "voice", "security", "timezone"):
-        settings_html = '<section class="card" id="settings-panel"><h2>⚙️ ' + {"general":"General settings","channels":"Channels & logs","roles":"Roles","voice":"Temporary voice channels","security":"Protection & moderation","timezone":"Bot time zone"}[section] + '</h2><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="settings"><input type="hidden" name="settings_section" value="' + section + '">'
+    if section in ("general", "channels", "roles", "voice", "security", "timezone", "invite_tracker"):
+        settings_html = '<section class="card" id="settings-panel"><h2>⚙️ ' + {"general":"General settings","channels":"Channels & logs","roles":"Roles","voice":"Temporary voice channels","security":"Protection & moderation","timezone":"Bot time zone","invite_tracker":"Invite Tracker"}[section] + '</h2><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="settings"><input type="hidden" name="settings_section" value="' + section + '">'
         if section == "timezone":
             timezone_choices = ("UTC", "Europe/Vienna", "Europe/Berlin", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney")
             selected_timezone = str(cfg.get("bot_timezone", "UTC"))
@@ -5519,11 +5519,14 @@ def guild_page(guild_id):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+        elif section == "invite_tracker":
+            settings_html += '<p class="muted">Configure only the Invite Tracker here. Choose whether tracking is enabled and where invite join/leave logs are posted.</p>'
             if guild_has_feature(cfg, "invite_tracker"):
                 checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
                 settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
             else:
                 settings_html += '<div class="check"><input type="checkbox" id="invite_tracker_locked" disabled><label for="invite_tracker_locked">🔒 Invite-Tracker aktivieren (Premium erforderlich)</label></div><p class="muted">The Invite Tracker remains locked until this server has an active premium subscription. <a href="/guild/' + gid + '/premium">Manage Premium →</a></p>'
+            settings_html += '<label for="invite_log_channel">Invite tracker log channel</label><select id="invite_log_channel" name="invite_log_channel">' + options(channels, cfg.get("invite_log_channel")) + '</select>'
         if section == "channels":
             for key, label in CHANNEL_SETTINGS.items():
                 if key in {"ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
