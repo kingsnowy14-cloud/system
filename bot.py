@@ -1231,8 +1231,11 @@ class GamingAccountVerifyView(discord.ui.View):
                 # Acknowledge the component interaction before any link/store work.
                 await interaction.response.defer(ephemeral=True, thinking=True)
                 try:
-                    from dashboard import _create_steam_link_url, _create_roblox_link_url
-                    if provider == "steam":
+                    from dashboard import _create_steam_link_url, _create_roblox_link_url, _create_twitch_link_url
+                    if provider == "twitch":
+                        link_url = _create_twitch_link_url(interaction.guild_id, interaction.user.id)
+                        message = ("🔐 **Twitch sicher verknüpfen**\\nÖffne den Link und melde dich direkt bei Twitch an. IronWolf erhält keinen Zugriff auf dein Passwort. Der Link ist 10 Minuten gültig und nur einmal verwendbar.\\n" + link_url)
+                    elif provider == "steam":
                         link_url = _create_steam_link_url(interaction.guild_id, interaction.user.id)
                         message = (
                             "🔐 **Steam sicher verknüpfen**\nÖffne diesen Link und melde dich direkt bei Steam an. "
@@ -11030,7 +11033,7 @@ async def on_ready():
     # have no callback after the bot process restarts.
     try:
         from dashboard import _GamingAccountVerifyView
-        bot.add_view(_GamingAccountVerifyView(["fortnite", "steam", "roblox"]))
+        bot.add_view(_GamingAccountVerifyView(["fortnite", "steam", "roblox", "twitch"]))
         print("[GAMING VERIFY] Persistent Steam/Roblox buttons registered.", flush=True)
     except Exception as exc:
         print(f"[GAMING VERIFY] Could not restore provider buttons: {type(exc).__name__}: {exc}", flush=True)
