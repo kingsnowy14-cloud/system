@@ -731,6 +731,211 @@ def roblox_link_callback():
 
 
 
+# Twitch OAuth account verification
+_TWITCH_LINK_STORE = data_path("twitch_account_links.json")
+_TWITCH_LINK_LOCK = threading.Lock()
+_TWITCH_AUTHORIZE = "https://id.twitch.tv/oauth2/authorize"
+_TWITCH_TOKEN = "https://id.twitch.tv/oauth2/token"
+_TWITCH_USERS = "https://api.twitch.tv/helix/users"
+_TWITCH_LINK_TTL_SECONDS = 600
+
+
+def _twitch_callback_config():
+    client_id = _env("TWITCH_CLIENT_ID")
+    client_secret = _env("TWITCH_CLIENT_SECRET")
+    callback_uri = _env("TWITCH_REDIRECT_URI")
+    parsed = urlparse(callback_uri)
+    if not client_id or not client_secret or (
+        parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+        or parsed.query or parsed.fragment or parsed.path != "/gaming/twitch/callback"
+    ):
+        raise ValueError(
+            "Twitch ist noch nicht konfiguriert. Setze TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET "
+            "und TWITCH_REDIRECT_URI in Railway. Die Redirect-URI muss auf "
+            "https://DEINE-DOMAIN/gaming/twitch/callback zeigen."
+        )
+    return client_id, client_secret, callback_uri
+
+
+def _twitch_read_store_locked():
+    try:
+        value = json.loads(_TWITCH_LINK_STORE.read_text(encoding="utf-8"))
+        if isinstance(value, dict):
+            value.setdefault("pending", {})
+            value.setdefault("accounts", {})
+            if isinstance(value["pending"], dict) and isinstance(value["accounts"], dict):
+                return value
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {"pending": {}, "accounts": {}}
+
+
+def _twitch_write_store_locked(value):
+    temp = _TWITCH_LINK_STORE.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, _TWITCH_LINK_STORE)
+
+
+def _create_twitch_link_url(guild_id, discord_user_id):
+    if not guild_id:
+        raise ValueError("Twitch kann nur über einen Verifizierungsbutton innerhalb eines Discord-Servers verknüpft werden.")
+    _twitch_callback_config()
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with _TWITCH_LINK_LOCK:
+        store = _twitch_read_store_locked()
+        store["pending"] = {
+            key: row for key, row in store["pending"].items()
+            if isinstance(row, dict) and float(row.get("expires_at", 0) or 0) > now - 86400
+        }
+        store["pending"][token] = {
+            "discord_id": str(discord_user_id), "guild_id": str(guild_id),
+            "created_at": now, "expires_at": now + _TWITCH_LINK_TTL_SECONDS, "status": "pending",
+        }
+        _twitch_write_store_locked(store)
+    return "https://" + urlparse(_env("TWITCH_REDIRECT_URI")).netloc + "/gaming/twitch/start?" + urlencode({"token": token})
+
+
+def _twitch_claim_pending(token):
+    with _TWITCH_LINK_LOCK:
+        store = _twitch_read_store_locked()
+        row = store["pending"].get(token)
+        if not isinstance(row, dict) or row.get("status") != "pending" or float(row.get("expires_at", 0) or 0) <= time.time():
+            return None
+        row["status"] = "processing"
+        store["pending"][token] = row
+        _twitch_write_store_locked(store)
+        return dict(row)
+
+
+def _twitch_save_verified_account(token, twitch_id, username):
+    with _TWITCH_LINK_LOCK:
+        store = _twitch_read_store_locked()
+        pending = store["pending"].get(token)
+        if not isinstance(pending, dict) or pending.get("status") != "processing":
+            return False, "Der Twitch-Verknüpfungslink wurde bereits verwendet oder ist abgelaufen."
+        discord_id, guild_id = str(pending.get("discord_id", "")), str(pending.get("guild_id", ""))
+        for owner_id, account in store["accounts"].items():
+            if isinstance(account, dict) and str(account.get("twitch_id")) == twitch_id and str(owner_id) != discord_id:
+                pending["status"] = "rejected"
+                store["pending"][token] = pending
+                _twitch_write_store_locked(store)
+                return False, "Dieses Twitch-Konto ist bereits mit einem anderen Discord-Konto verknüpft."
+        existing = store["accounts"].get(discord_id)
+        if isinstance(existing, dict) and str(existing.get("twitch_id")) != twitch_id:
+            pending["status"] = "rejected"
+            store["pending"][token] = pending
+            _twitch_write_store_locked(store)
+            return False, "Dein Discord-Konto ist bereits mit einem anderen Twitch-Konto verknüpft."
+        account = existing if isinstance(existing, dict) else {
+            "discord_id": discord_id, "twitch_id": twitch_id,
+            "linked_at": datetime.now(timezone.utc).isoformat(), "guild_ids": [],
+        }
+        account.update({"twitch_id": twitch_id, "username": str(username)[:100]})
+        guild_ids = account.get("guild_ids", [])
+        if not isinstance(guild_ids, list):
+            guild_ids = []
+        if guild_id not in [str(value) for value in guild_ids]:
+            guild_ids.append(guild_id)
+        account["guild_ids"] = guild_ids
+        account["last_verified_at"] = datetime.now(timezone.utc).isoformat()
+        store["accounts"][discord_id] = account
+        pending.update({"status": "linked", "twitch_id": twitch_id})
+        store["pending"][token] = pending
+        _twitch_write_store_locked(store)
+        return True, guild_id
+
+
+@app.route("/gaming/twitch/start")
+def twitch_link_start():
+    token = request.args.get("token", "")
+    if not token or len(token) > 128:
+        abort(400, "Ungültiger Twitch-Verknüpfungstoken.")
+    with _TWITCH_LINK_LOCK:
+        row = _twitch_read_store_locked()["pending"].get(token)
+        pending = dict(row) if isinstance(row, dict) else None
+    if not pending or pending.get("status") != "pending" or float(pending.get("expires_at", 0) or 0) <= time.time():
+        return _render("Twitch-Verknüpfung", '<section class="card"><h1>Link abgelaufen</h1><p>Starte die Verknüpfung erneut über Discord.</p></section>', 400)
+    try:
+        client_id, client_secret, callback_uri = _twitch_callback_config()
+    except ValueError as exc:
+        return _render("Twitch nicht eingerichtet", '<section class="card"><h1>Twitch nicht eingerichtet</h1><p>' + html.escape(str(exc)) + '</p></section>', 503)
+    return redirect(_TWITCH_AUTHORIZE + "?" + urlencode({
+        "client_id": client_id, "redirect_uri": callback_uri,
+        "response_type": "code", "scope": "user:read:email", "state": token,
+    }), code=302)
+
+
+@app.route("/gaming/twitch/callback")
+def twitch_link_callback():
+    token = request.args.get("state", "")
+    if not token or len(token) > 128:
+        abort(400, "Ungültiger Twitch-Verknüpfungstoken.")
+    if request.args.get("error"):
+        return _render("Twitch-Anmeldung abgebrochen", '<section class="card"><h1>Anmeldung abgebrochen</h1><p>Starte die Verknüpfung erneut über Discord.</p></section>', 400)
+    code = request.args.get("code", "")
+    if not code or len(code) > 4096:
+        abort(400, "Twitch hat keinen gültigen Autorisierungscode zurückgegeben.")
+    try:
+        client_id, client_secret, callback_uri = _twitch_callback_config()
+    except ValueError as exc:
+        return _render("Twitch nicht eingerichtet", '<section class="card"><h1>Twitch nicht eingerichtet</h1><p>' + html.escape(str(exc)) + '</p></section>', 503)
+    pending = _twitch_claim_pending(token)
+    if not pending:
+        return _render("Twitch-Verknüpfung", '<section class="card"><h1>Link ungültig oder abgelaufen</h1><p>Starte die Verknüpfung erneut über Discord.</p></section>', 400)
+    try:
+        token_response = requests.post(_TWITCH_TOKEN, data={
+            "client_id": client_id, "client_secret": client_secret,
+            "code": code, "grant_type": "authorization_code", "redirect_uri": callback_uri,
+        }, timeout=15)
+        token_response.raise_for_status()
+        access_token = token_response.json().get("access_token")
+        if not isinstance(access_token, str) or not access_token:
+            raise ValueError("Twitch token response had no access token")
+        profile_response = requests.get(_TWITCH_USERS, headers={
+            "Authorization": "Bearer " + access_token, "Client-Id": client_id,
+        }, timeout=15)
+        profile_response.raise_for_status()
+        users = profile_response.json().get("data", [])
+        if not users or not isinstance(users[0], dict):
+            raise ValueError("Twitch userinfo returned no user")
+        profile = users[0]
+        twitch_id, username = str(profile.get("id", "")), str(profile.get("login") or profile.get("display_name") or "")
+        if not re.fullmatch(r"\d{1,30}", twitch_id) or not username:
+            raise ValueError("Twitch userinfo returned an invalid identity")
+    except (requests.RequestException, ValueError, json.JSONDecodeError) as exc:
+        print(f"[TWITCH LINK] OAuth verification failed: {type(exc).__name__}", flush=True)
+        return _render("Twitch-Verknüpfung fehlgeschlagen", '<section class="card"><h1>Twitch-Anmeldung konnte nicht bestätigt werden</h1><p>Prüfe die Twitch-OAuth-App und starte den Vorgang erneut.</p></section>', 502)
+    saved, result = _twitch_save_verified_account(token, twitch_id, username)
+    if not saved:
+        return _render("Twitch-Verknüpfung fehlgeschlagen", '<section class="card"><h1>Verknüpfung nicht möglich</h1><p>' + html.escape(result) + '</p></section>', 409)
+    role_status = "unavailable"
+    if _bot and getattr(_bot, "loop", None) and _bot.loop.is_running():
+        try:
+            future = asyncio.run_coroutine_threadsafe(
+                _steam_grant_guild_role(result, pending["discord_id"], nickname=username, provider="Twitch"), _bot.loop
+            )
+            role_status = future.result(timeout=18)
+        except Exception as exc:
+            print(f"[TWITCH LINK] Discord role assignment failed: {type(exc).__name__}", flush=True)
+            role_status = "role_failed"
+    if role_status == "nickname_failed":
+        status = "Twitch wurde verknüpft, aber Discord konnte den Nickname nicht ändern. Prüfe Bot-Rechte und Rollen-Hierarchie."
+    elif role_status == "nickname_set":
+        status = "Dein Discord-Nickname wurde auf deinen Twitch-Namen gesetzt."
+    elif role_status in {"granted", "already_has_role"}:
+        status = "Deine Verifizierungsrolle ist korrekt gesetzt."
+    elif role_status == "not_configured":
+        status = "Das Twitch-Konto wurde gespeichert. Im Dashboard ist noch keine Verifizierungsrolle ausgewählt."
+    else:
+        status = "Das Twitch-Konto wurde gespeichert; die Discord-Rollenaktion konnte nicht abgeschlossen werden. Prüfe Bot-Rechte und Railway-Logs."
+    return _render("Twitch erfolgreich verknüpft",
+        '<section class="card"><h1>✅ Twitch erfolgreich verknüpft</h1><p>Dein Twitch-Konto <strong>' +
+        html.escape(username) + '</strong> (ID <code>' + html.escape(twitch_id) +
+        '</code>) wurde deinem Discord-Konto zugeordnet.</p><p>' + html.escape(status) +
+        '</p><p>Du kannst dieses Fenster jetzt schließen.</p></section>')
+
+
 class _GamingAccountVerifyView(discord.ui.View):
     """Persistent gaming provider buttons with defensive interaction handling."""
     def __init__(self, enabled_platforms):
@@ -738,6 +943,7 @@ class _GamingAccountVerifyView(discord.ui.View):
         details = {
             "steam": ("🚂 Steam", discord.ButtonStyle.secondary),
             "roblox": ("🟥 Roblox", discord.ButtonStyle.danger),
+            "twitch": ("🟣 Twitch", discord.ButtonStyle.primary),
         }
         enabled = set(enabled_platforms or ())
         for key, (label, style) in details.items():
@@ -1814,7 +2020,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Text der Discord-Nachricht": "Discord message text",
     "Maximal 1800 Zeichen; leer lassen für den Standardtext.": "Maximum 1,800 characters; leave blank to use the default text.",
     "Niemals Passwörter oder Login-Codes im Discord-Chat abfragen. Die echten Konto-Anmelde- und Verifizierungsabläufe müssen separat eingerichtet sein.": "Never request passwords or login codes in Discord chat. Actual account sign-in and verification flows must be configured separately.",
-    "Steam nutzt Steam OpenID und Roblox benötigt eine konfigurierte OAuth-Anwendung mit exakt passender Redirect-URI in Railway und im Entwicklerportal.": "Steam uses Steam OpenID. Roblox requires an OAuth application with an exactly matching redirect URI in Railway and the developer portal.",
+    "Steam nutzt Steam OpenID. Roblox und Twitch benötigen jeweils eine konfigurierte OAuth-Anwendung mit exakt passender Redirect-URI in Railway und im jeweiligen Entwicklerportal. Für Twitch: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET und TWITCH_REDIRECT_URI=https://DEINE-DOMAIN/gaming/twitch/callback.": "Steam uses Steam OpenID. Roblox requires an OAuth application with an exactly matching redirect URI in Railway and the developer portal.",
     "Nachricht jetzt senden": "Send message now",
     "Welcome-Kanal": "Welcome channel",
     "Goodbye-Kanal": "Goodbye channel",
@@ -4594,6 +4800,7 @@ def guild_verified_accounts(guild_id):
     platforms = {
         "steam": ("🚂", "Steam"),
         "roblox": ("🟥", "Roblox"),
+        "twitch": ("🟣", "Twitch"),
     }
     if request.method == "POST":
         if not _csrf_ok():
