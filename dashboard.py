@@ -9039,7 +9039,7 @@ def guild_page(guild_id):
         cards = []
         for icon, title, description, suffix in items:
             premium_feature_by_suffix = {
-                "/ai": "ticket", "/tickets": "ticket", "/branding": "branding",
+                "/tickets": "ticket", "/branding": "branding",
                 "/custom-bot": "custom_bot",
                 "/automation": "automation", "/applications": "applications",
                 "/wolfanalytics": "wolfanalytics", "/shifts": "shift_tracker",
