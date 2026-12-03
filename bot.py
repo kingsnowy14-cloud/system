@@ -1217,10 +1217,11 @@ class GamingAccountVerifyView(discord.ui.View):
     """
     def __init__(self, enabled_platforms=None):
         super().__init__(timeout=None)
-        enabled = set(enabled_platforms or ("steam", "roblox"))
+        enabled = set(enabled_platforms or ("steam", "roblox", "twitch"))
         buttons = {
             "steam": ("🚂 Steam", discord.ButtonStyle.secondary),
             "roblox": ("🟥 Roblox", discord.ButtonStyle.danger),
+            "twitch": ("🟣 Twitch", discord.ButtonStyle.primary),
         }
         for key, (label, style) in buttons.items():
             if key not in enabled:
