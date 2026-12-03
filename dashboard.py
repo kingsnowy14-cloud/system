@@ -1916,7 +1916,9 @@ def _module_navigation():
         ("roles", "🎖️ Roles & Rewards", "?section=roles#settings-panel"),
         ("verification", "🔐 Member Verification", "/verification"),
         ("verified-accounts", "🎮 Gaming Account Verification", "/verified-accounts"),
-        ("invite-tracker", "📨 Invite Tracker (Free)", "?section=general#settings-panel"),
+
+        ("__ai_category__", "🆓 FREE MODULES", ""),
+        ("invite-tracker", "📨 Invite Tracker", "?section=invite_tracker#settings-panel"),
 
         ("__ai_category__", "⚙️ SERVER & ROLEPLAY", ""),
         ("channels", "📡 Channels & Logs", "?section=channels#settings-panel"),
@@ -8424,16 +8426,17 @@ def guild_page(guild_id):
                         if not minimum <= value <= maximum:
                             abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
                         cfg[key] = value
-                    requested_invite_tracker = request.form.get("invite_tracker_enabled") == "on"
-                    cfg["invite_tracker_enabled"] = requested_invite_tracker
+
+                channel_ids = {str(item.id) for item in guild.text_channels}
+                category_ids = {str(item.id) for item in guild.categories}
+                role_ids = {str(item.id) for item in guild.roles}
+                if settings_section == "invite_tracker":
+                    cfg["invite_tracker_enabled"] = request.form.get("invite_tracker_enabled") == "on"
                     invite_channel_raw = request.form.get("invite_log_channel", "").strip()
                     valid_text_channel_ids = {str(item.id) for item in guild.text_channels}
                     if invite_channel_raw and invite_channel_raw not in valid_text_channel_ids:
                         abort(400, "Bitte einen gültigen Invite-Tracker-Logkanal auswählen.")
                     cfg["invite_log_channel"] = int(invite_channel_raw) if invite_channel_raw else None
-                channel_ids = {str(item.id) for item in guild.text_channels}
-                category_ids = {str(item.id) for item in guild.categories}
-                role_ids = {str(item.id) for item in guild.roles}
                 if settings_section == "timezone":
                     selected_timezone = request.form.get("bot_timezone", "UTC").strip()
                     allowed_timezones = {"UTC", "Europe/Vienna", "Europe/Berlin", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney"}
@@ -8650,9 +8653,14 @@ def guild_page(guild_id):
         return "".join(out)
     section = request.args.get("section", "overview")
     settings_html = ""
-    if section in ("general", "channels", "roles", "voice", "security", "timezone"):
-        settings_html = '<section class="card" id="settings-panel"><h2>⚙️ ' + {"general":"General settings","channels":"Channels & logs","roles":"Roles","voice":"Temporary voice channels","security":"Protection & moderation","timezone":"Bot time zone"}[section] + '</h2><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="settings"><input type="hidden" name="settings_section" value="' + section + '">'
-        if section == "timezone":
+    if section in ("general", "channels", "roles", "voice", "security", "timezone", "invite_tracker"):
+        settings_html = '<section class="card" id="settings-panel"><h2>⚙️ ' + {"general":"General settings","channels":"Channels & logs","roles":"Roles","voice":"Temporary voice channels","security":"Protection & moderation","timezone":"Bot time zone","invite_tracker":"Invite Tracker · Free module"}[section] + '</h2><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="settings"><input type="hidden" name="settings_section" value="' + section + '">'
+        if section == "invite_tracker":
+            checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
+            settings_html += '<p class="muted">Dieses kostenlose Modul wird unabhängig von den übrigen Servereinstellungen verwaltet. Änderungen hier betreffen ausschließlich den Invite Tracker.</p>'
+            settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">Invite Tracker aktivieren</label></div>'
+            settings_html += '<label for="invite_log_channel">Invite-Log-Kanal</label><select id="invite_log_channel" name="invite_log_channel">' + options(channels, cfg.get("invite_log_channel")) + '</select>'
+        elif section == "timezone":
             timezone_choices = ("UTC", "Europe/Vienna", "Europe/Berlin", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney")
             selected_timezone = str(cfg.get("bot_timezone", "UTC"))
             settings_html += '<p class="muted">Lege fest, in welcher Zeitzone der Bot Zeiten für diesen Server anzeigen und verwenden soll. Diese Einstellung betrifft nur die Bot-Konfiguration.</p><label for="bot_timezone">Zeitzone</label><select id="bot_timezone" name="bot_timezone">'
@@ -8687,8 +8695,7 @@ def guild_page(guild_id):
                 checked = " checked" if cfg.get(key, False) else ""
                 settings_html += f'<div class="check" id="protection-{key}"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
 
-            checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
-            settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
+
         if section == "channels":
             for key, label in CHANNEL_SETTINGS.items():
                 if key in {"birthday_channel", "verify_channel", "registration_channel", "suggestion_channel", "ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
@@ -8952,7 +8959,7 @@ def guild_page(guild_id):
         ("voice", "🔊 Temporary Voice Channels", "Trigger und Zielkategorie für temporäre Räume"),
     ]
     settings_cards = ''.join('<a class="card dashboard-card" href="/guild/' + gid + '?section=' + key + '"><h2>' + title + '</h2><p>' + desc + '</p><span class="card-link">Open settings →</span></a>' for key, title, desc in section_links)
-    if section != "overview" and section not in {"general", "channels", "roles", "voice", "security", "timezone", "modules", "template"}:
+    if section != "overview" and section not in {"general", "channels", "roles", "voice", "security", "timezone", "invite_tracker", "modules", "template"}:
         section = "overview"
     popular = [
         ("👋", "Welcome & Goodbye", "Welcome messages and private DMs", "/welcome"),
@@ -9083,8 +9090,26 @@ def guild_page(guild_id):
     if section == "overview":
         body += '<section class="iw-section"><div class="iw-heading"><div><span class="iw-kicker">SUPPORT CENTER</span><h2>🆘 Quick Support & AI</h2><p>Open either support module directly from the server dashboard.</p></div></div>' + module_cards([("🆘", "Quick Support", "Configure automatic support pings in tickets", "/quick-support"), ("🤖", "AI Assistant", "Configure the public AI assistant and server knowledge", "/ai")], True) + '</section>'
         body += '<section class="iw-section" id="all-modules"><div class="iw-heading"><div><span class="iw-kicker">COMPLETE MODULE DIRECTORY</span><h2>🧩 All Server Modules</h2><p>Discover IronWolf features by category. Open any module to configure it for your server.</p></div></div>'
+        premium_category_items = []
+        premium_feature_by_suffix = {
+            "/tickets": "ticket", "/branding": "branding", "/custom-bot": "custom_bot",
+            "/automation": "automation", "/applications": "applications",
+            "/wolfanalytics": "wolfanalytics", "/shifts": "shift_tracker",
+            "/auto-role": "auto_role", "/auto-nickname": "auto_nickname",
+            "/server-boost": "server_boost", "/security-center": "security",
+        }
         for category_title, category_items in categories:
-            body += '<section class="iw-category"><h2>' + category_title + '</h2>' + module_cards(category_items) + '</section>'
+            free_items = []
+            for item in category_items:
+                feature = premium_feature_by_suffix.get(item[3])
+                if feature:
+                    premium_category_items.append(item)
+                else:
+                    free_items.append(item)
+            if free_items:
+                body += '<section class="iw-category"><h2>' + category_title + '</h2>' + module_cards(free_items) + '</section>'
+        if premium_category_items:
+            body += '<section class="iw-category"><h2>👑 Premium Modules</h2><p class="muted">Premium-Funktionen werden getrennt von kostenlosen Modulen angezeigt.</p>' + module_cards(premium_category_items) + '</section>'
     # Render the selected section immediately after the server summary. Previously
     # settings_html was built above but never appended to the response body, so
     # settings links loaded the page without displaying their target panel.
