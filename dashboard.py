@@ -1692,6 +1692,7 @@ def _module_navigation():
         ("welcome", "👋 Welcome & goodbye", "/welcome"),
         ("birthdays", "🎂 Birthday calendar", "/birthdays"),
         ("feedback", "💬 Anonymes Feedback", "/feedback"),
+        ("invite-tracker", "📨 Invite Tracker", "?section=invite_tracker#settings-panel"),
         ("applications", "📝 Bewerbungen", "/applications"),
         ("tickets", "🎟️ Support-Tickets", "/tickets"),
         ("quick-support", "🆘 Schnell-Support", "/quick-support"),
