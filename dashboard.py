@@ -68,8 +68,8 @@ _guild_config = None
 _oauth_state = None
 _guild_cache = {}
 _guild_cache_lock = threading.Lock()
-_GUILD_CACHE_TTL = 45
-_GUILD_CACHE_STALE_TTL = 300
+_GUILD_CACHE_TTL = 180
+_GUILD_CACHE_STALE_TTL = 900
 
 
 
@@ -5617,6 +5617,9 @@ def guild_page(guild_id):
                 settings_html += '<div class="notice">✅ Log-Einstellungen gespeichert.</div>'
         if section == "roles":
             settings_html += '<section class="card"><h3>＋ Create Discord role</h3><p class="muted">Creates a Discord role on your server. You can then select it as a role button in the Message Builder.</p><form method="post" action="/guild/' + gid + '/roles/create">' + _csrf_field() + '<label for="role_name">Role name</label><input id="role_name" name="role_name" maxlength="100" required placeholder="z. B. Gaming, Ankündigungen oder Verifiziert"><label for="role_color">Role color</label><input id="role_color" name="role_color" type="color" value="#5865F2" style="height:48px;padding:5px"><button type="submit">🎭 Create Discord role</button></form></section>'
+    if section == "invite_tracker":
+        # Keep this page focused: skip overview cards, audit widgets, command scans and module discovery.
+        return _render(guild.name + " · Invite Tracker", settings_html)
     module_records = _module_records(guild.id)
     modules_html = '<section class="card" id="modules"><h2>🧩 Enable/disable modules</h2><p class="muted">Applies only to this server. A disabled module blocks its commands; other servers remain unchanged.</p><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="modules">'
     for item in module_records:
@@ -5709,7 +5712,7 @@ def guild_page(guild_id):
             ("✨", "Premium Overview", "View premium features and availability", "/premium"),
             ("🎟️", "Ticket System Pro", "Advanced ticket-system features", "/tickets"),
             ("🛡️", "Security Pro", "Premium security command controls", "/commands"),
-            ("📨", "Invite Tracker", "Track member invitations", "?section=general#settings-panel"),
+            ("📨", "Invite Tracker", "Track member invitations", "?section=invite_tracker#settings-panel"),
             ("📊", "WolfAnalytics", "Advanced server analytics", "/wolfanalytics"),
         ]),
     ]
@@ -5723,6 +5726,7 @@ def guild_page(guild_id):
                 "/automation": "automation", "?section=general#settings-panel": "invite_tracker",
                 "/server-boost": "server_boost", "/applications": "applications",
                 "/shifts": "shift_tracker", "/auto-nickname": "auto_nickname",
+                "?section=invite_tracker#settings-panel": "invite_tracker",
                 "/auto-role": "auto_role", "/wolfanalytics": "wolfanalytics",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
