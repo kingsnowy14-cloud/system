@@ -25,11 +25,12 @@ from urllib.parse import urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 import discord
+import dashboard_performance  # Enable gzip compression for dashboard responses.
 from discord import app_commands
 import requests
 from flask import Flask, abort, redirect, request, session, url_for, make_response, send_file
 from storage import data_path
-from premium import PREMIUM_FEATURES, PLAN_FEATURES, account_plan, guild_has_feature, guild_trial_active, grant_manual_premium, revoke_manual_premium, sync_manual_grants, PREMIUM_ADMIN_ID
+from premium import PREMIUM_FEATURES, PLAN_FEATURES, account_plan, guild_has_feature, guild_plan, guild_trial_active, grant_manual_premium, revoke_manual_premium, sync_manual_grants, PREMIUM_ADMIN_ID
 from wolfmirror import simulate_scenario, SCENARIOS
 from wolfchronicle import INCIDENT_TYPES, SEVERITIES, STATUSES, create_incident, list_incidents, update_incident
 from wolfanalytics import get_stats as wolfanalytics_get_stats, get_timeline as wolfanalytics_get_timeline
@@ -38,6 +39,24 @@ MANAGE_GUILD = 0x20
 ADMINISTRATOR = 0x8
 MODULE_OUTPUT_DIR = data_path("created_modules")
 MODULE_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+SYSTEM_MODULES_FILE = data_path("system_modules.json")
+
+
+def _system_modules_read():
+    try:
+        value = json.loads(SYSTEM_MODULES_FILE.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _system_modules_write(value):
+    temporary = SYSTEM_MODULES_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, SYSTEM_MODULES_FILE)
+
+
+WEBSITE_VERSION = "1.0.0"
 
 app = Flask("ironwolf_dashboard")
 app.secret_key = os.getenv("DASHBOARD_SECRET_KEY") or secrets.token_hex(32)
@@ -68,8 +87,8 @@ _guild_config = None
 _oauth_state = None
 _guild_cache = {}
 _guild_cache_lock = threading.Lock()
-_GUILD_CACHE_TTL = 180
-_GUILD_CACHE_STALE_TTL = 900
+_GUILD_CACHE_TTL = 45
+_GUILD_CACHE_STALE_TTL = 300
 
 
 
@@ -89,16 +108,16 @@ TEXT_SETTINGS = {
 BOOL_SETTINGS = {
     "welcome_bots_enabled": "Send welcome messages to bot accounts",
     "welcome_dm_enabled": "Send a private welcome DM to new members",
-    "invite_tracker_enabled": "Enable the invite tracker",
+    "invite_tracker_enabled": "Enable Invite Tracker",
     "automod_enabled": "AutoMod",
-    "anti_nuke_enabled": "Anti-Nuke-Schutz",
-    "anti_raid_enabled": "Anti-Raid-Schutz",
+    "anti_nuke_enabled": "Enable Anti-Nuke protection",
+    "anti_raid_enabled": "Enable Anti-Raid protection",
 }
 CHANNEL_SETTINGS = {
     "welcome_channel": "Public welcome channel",
     "goodbye_channel": "Goodbye channel",
     "birthday_channel": "Birthday channel",
-    "invite_log_channel": "Invite tracker log channel",
+    "invite_log_channel": "Invite Tracker log channel",
     "security_log_channel": "Security log channel",
     "analytics_log_channel": "WolfAnalytics report channel",
     "verify_channel": "Verification channel",
@@ -117,8 +136,8 @@ ROLE_SETTINGS = {
 }
 
 NUMBER_SETTINGS = {
-    "anti_nuke_threshold": {"label": "Anti-nuke threshold", "help": "Suspicious actions per 60 seconds (2–10).", "min": 2, "max": 10, "default": 4},
-    "raid_threshold": {"label": "Anti-raid threshold", "help": "Joins within the protection window (3–30).", "min": 3, "max": 30, "default": 8},
+    "anti_nuke_threshold": {"label": "Anti-Nuke threshold", "help": "Suspicious actions within 60 seconds (2–10).", "min": 2, "max": 10, "default": 4},
+    "raid_threshold": {"label": "Anti-Raid threshold", "help": "Member joins within the detection window (3–30).", "min": 3, "max": 30, "default": 8},
 }
 
 VOICE_CHANNEL_SETTINGS = {
@@ -181,7 +200,7 @@ def _steam_write_store_locked(value):
 
 def _create_steam_link_url(guild_id, discord_user_id):
     if not guild_id:
-        raise ValueError("Steam kann nur über einen Verifizierungsbutton innerhalb eines Discord Serverss verknüpft werden.")
+        raise ValueError("Steam kann nur über einen Verifizierungsbutton inside a Discord server verknüpft werden.")
     callback_uri, origin = _steam_callback_config()
     token = secrets.token_urlsafe(32)
     now = time.time()
@@ -546,7 +565,7 @@ def _roblox_write_store_locked(value):
 
 def _create_roblox_link_url(guild_id, discord_user_id):
     if not guild_id:
-        raise ValueError("Roblox kann nur über einen Verifizierungsbutton innerhalb eines Discord Serverss verknüpft werden.")
+        raise ValueError("Roblox kann nur über einen Verifizierungsbutton inside a Discord server verknüpft werden.")
     client_id, client_secret, callback_uri = _roblox_callback_config()
     token = secrets.token_urlsafe(32)
     now = time.time()
@@ -731,211 +750,6 @@ def roblox_link_callback():
 
 
 
-# Twitch OAuth account verification
-_TWITCH_LINK_STORE = data_path("twitch_account_links.json")
-_TWITCH_LINK_LOCK = threading.Lock()
-_TWITCH_AUTHORIZE = "https://id.twitch.tv/oauth2/authorize"
-_TWITCH_TOKEN = "https://id.twitch.tv/oauth2/token"
-_TWITCH_USERS = "https://api.twitch.tv/helix/users"
-_TWITCH_LINK_TTL_SECONDS = 600
-
-
-def _twitch_callback_config():
-    client_id = _env("TWITCH_CLIENT_ID")
-    client_secret = _env("TWITCH_CLIENT_SECRET")
-    callback_uri = _env("TWITCH_REDIRECT_URI")
-    parsed = urlparse(callback_uri)
-    if not client_id or not client_secret or (
-        parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-        or parsed.query or parsed.fragment or parsed.path != "/gaming/twitch/callback"
-    ):
-        raise ValueError(
-            "Twitch ist noch nicht konfiguriert. Setze TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET "
-            "und TWITCH_REDIRECT_URI in Railway. Die Redirect-URI muss auf "
-            "https://DEINE-DOMAIN/gaming/twitch/callback zeigen."
-        )
-    return client_id, client_secret, callback_uri
-
-
-def _twitch_read_store_locked():
-    try:
-        value = json.loads(_TWITCH_LINK_STORE.read_text(encoding="utf-8"))
-        if isinstance(value, dict):
-            value.setdefault("pending", {})
-            value.setdefault("accounts", {})
-            if isinstance(value["pending"], dict) and isinstance(value["accounts"], dict):
-                return value
-    except (OSError, json.JSONDecodeError):
-        pass
-    return {"pending": {}, "accounts": {}}
-
-
-def _twitch_write_store_locked(value):
-    temp = _TWITCH_LINK_STORE.with_suffix(".tmp")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temp, _TWITCH_LINK_STORE)
-
-
-def _create_twitch_link_url(guild_id, discord_user_id):
-    if not guild_id:
-        raise ValueError("Twitch kann nur über einen Verifizierungsbutton innerhalb eines Discord-Servers verknüpft werden.")
-    _twitch_callback_config()
-    token = secrets.token_urlsafe(32)
-    now = time.time()
-    with _TWITCH_LINK_LOCK:
-        store = _twitch_read_store_locked()
-        store["pending"] = {
-            key: row for key, row in store["pending"].items()
-            if isinstance(row, dict) and float(row.get("expires_at", 0) or 0) > now - 86400
-        }
-        store["pending"][token] = {
-            "discord_id": str(discord_user_id), "guild_id": str(guild_id),
-            "created_at": now, "expires_at": now + _TWITCH_LINK_TTL_SECONDS, "status": "pending",
-        }
-        _twitch_write_store_locked(store)
-    return "https://" + urlparse(_env("TWITCH_REDIRECT_URI")).netloc + "/gaming/twitch/start?" + urlencode({"token": token})
-
-
-def _twitch_claim_pending(token):
-    with _TWITCH_LINK_LOCK:
-        store = _twitch_read_store_locked()
-        row = store["pending"].get(token)
-        if not isinstance(row, dict) or row.get("status") != "pending" or float(row.get("expires_at", 0) or 0) <= time.time():
-            return None
-        row["status"] = "processing"
-        store["pending"][token] = row
-        _twitch_write_store_locked(store)
-        return dict(row)
-
-
-def _twitch_save_verified_account(token, twitch_id, username):
-    with _TWITCH_LINK_LOCK:
-        store = _twitch_read_store_locked()
-        pending = store["pending"].get(token)
-        if not isinstance(pending, dict) or pending.get("status") != "processing":
-            return False, "Der Twitch-Verknüpfungslink wurde bereits verwendet oder ist abgelaufen."
-        discord_id, guild_id = str(pending.get("discord_id", "")), str(pending.get("guild_id", ""))
-        for owner_id, account in store["accounts"].items():
-            if isinstance(account, dict) and str(account.get("twitch_id")) == twitch_id and str(owner_id) != discord_id:
-                pending["status"] = "rejected"
-                store["pending"][token] = pending
-                _twitch_write_store_locked(store)
-                return False, "Dieses Twitch-Konto ist bereits mit einem anderen Discord-Konto verknüpft."
-        existing = store["accounts"].get(discord_id)
-        if isinstance(existing, dict) and str(existing.get("twitch_id")) != twitch_id:
-            pending["status"] = "rejected"
-            store["pending"][token] = pending
-            _twitch_write_store_locked(store)
-            return False, "Dein Discord-Konto ist bereits mit einem anderen Twitch-Konto verknüpft."
-        account = existing if isinstance(existing, dict) else {
-            "discord_id": discord_id, "twitch_id": twitch_id,
-            "linked_at": datetime.now(timezone.utc).isoformat(), "guild_ids": [],
-        }
-        account.update({"twitch_id": twitch_id, "username": str(username)[:100]})
-        guild_ids = account.get("guild_ids", [])
-        if not isinstance(guild_ids, list):
-            guild_ids = []
-        if guild_id not in [str(value) for value in guild_ids]:
-            guild_ids.append(guild_id)
-        account["guild_ids"] = guild_ids
-        account["last_verified_at"] = datetime.now(timezone.utc).isoformat()
-        store["accounts"][discord_id] = account
-        pending.update({"status": "linked", "twitch_id": twitch_id})
-        store["pending"][token] = pending
-        _twitch_write_store_locked(store)
-        return True, guild_id
-
-
-@app.route("/gaming/twitch/start")
-def twitch_link_start():
-    token = request.args.get("token", "")
-    if not token or len(token) > 128:
-        abort(400, "Ungültiger Twitch-Verknüpfungstoken.")
-    with _TWITCH_LINK_LOCK:
-        row = _twitch_read_store_locked()["pending"].get(token)
-        pending = dict(row) if isinstance(row, dict) else None
-    if not pending or pending.get("status") != "pending" or float(pending.get("expires_at", 0) or 0) <= time.time():
-        return _render("Twitch-Verknüpfung", '<section class="card"><h1>Link abgelaufen</h1><p>Starte die Verknüpfung erneut über Discord.</p></section>', 400)
-    try:
-        client_id, client_secret, callback_uri = _twitch_callback_config()
-    except ValueError as exc:
-        return _render("Twitch nicht eingerichtet", '<section class="card"><h1>Twitch nicht eingerichtet</h1><p>' + html.escape(str(exc)) + '</p></section>', 503)
-    return redirect(_TWITCH_AUTHORIZE + "?" + urlencode({
-        "client_id": client_id, "redirect_uri": callback_uri,
-        "response_type": "code", "scope": "user:read:email", "state": token,
-    }), code=302)
-
-
-@app.route("/gaming/twitch/callback")
-def twitch_link_callback():
-    token = request.args.get("state", "")
-    if not token or len(token) > 128:
-        abort(400, "Ungültiger Twitch-Verknüpfungstoken.")
-    if request.args.get("error"):
-        return _render("Twitch-Anmeldung abgebrochen", '<section class="card"><h1>Anmeldung abgebrochen</h1><p>Starte die Verknüpfung erneut über Discord.</p></section>', 400)
-    code = request.args.get("code", "")
-    if not code or len(code) > 4096:
-        abort(400, "Twitch hat keinen gültigen Autorisierungscode zurückgegeben.")
-    try:
-        client_id, client_secret, callback_uri = _twitch_callback_config()
-    except ValueError as exc:
-        return _render("Twitch nicht eingerichtet", '<section class="card"><h1>Twitch nicht eingerichtet</h1><p>' + html.escape(str(exc)) + '</p></section>', 503)
-    pending = _twitch_claim_pending(token)
-    if not pending:
-        return _render("Twitch-Verknüpfung", '<section class="card"><h1>Link ungültig oder abgelaufen</h1><p>Starte die Verknüpfung erneut über Discord.</p></section>', 400)
-    try:
-        token_response = requests.post(_TWITCH_TOKEN, data={
-            "client_id": client_id, "client_secret": client_secret,
-            "code": code, "grant_type": "authorization_code", "redirect_uri": callback_uri,
-        }, timeout=15)
-        token_response.raise_for_status()
-        access_token = token_response.json().get("access_token")
-        if not isinstance(access_token, str) or not access_token:
-            raise ValueError("Twitch token response had no access token")
-        profile_response = requests.get(_TWITCH_USERS, headers={
-            "Authorization": "Bearer " + access_token, "Client-Id": client_id,
-        }, timeout=15)
-        profile_response.raise_for_status()
-        users = profile_response.json().get("data", [])
-        if not users or not isinstance(users[0], dict):
-            raise ValueError("Twitch userinfo returned no user")
-        profile = users[0]
-        twitch_id, username = str(profile.get("id", "")), str(profile.get("login") or profile.get("display_name") or "")
-        if not re.fullmatch(r"\d{1,30}", twitch_id) or not username:
-            raise ValueError("Twitch userinfo returned an invalid identity")
-    except (requests.RequestException, ValueError, json.JSONDecodeError) as exc:
-        print(f"[TWITCH LINK] OAuth verification failed: {type(exc).__name__}", flush=True)
-        return _render("Twitch-Verknüpfung fehlgeschlagen", '<section class="card"><h1>Twitch-Anmeldung konnte nicht bestätigt werden</h1><p>Prüfe die Twitch-OAuth-App und starte den Vorgang erneut.</p></section>', 502)
-    saved, result = _twitch_save_verified_account(token, twitch_id, username)
-    if not saved:
-        return _render("Twitch-Verknüpfung fehlgeschlagen", '<section class="card"><h1>Verknüpfung nicht möglich</h1><p>' + html.escape(result) + '</p></section>', 409)
-    role_status = "unavailable"
-    if _bot and getattr(_bot, "loop", None) and _bot.loop.is_running():
-        try:
-            future = asyncio.run_coroutine_threadsafe(
-                _steam_grant_guild_role(result, pending["discord_id"], nickname=username, provider="Twitch"), _bot.loop
-            )
-            role_status = future.result(timeout=18)
-        except Exception as exc:
-            print(f"[TWITCH LINK] Discord role assignment failed: {type(exc).__name__}", flush=True)
-            role_status = "role_failed"
-    if role_status == "nickname_failed":
-        status = "Twitch wurde verknüpft, aber Discord konnte den Nickname nicht ändern. Prüfe Bot-Rechte und Rollen-Hierarchie."
-    elif role_status == "nickname_set":
-        status = "Dein Discord-Nickname wurde auf deinen Twitch-Namen gesetzt."
-    elif role_status in {"granted", "already_has_role"}:
-        status = "Deine Verifizierungsrolle ist korrekt gesetzt."
-    elif role_status == "not_configured":
-        status = "Das Twitch-Konto wurde gespeichert. Im Dashboard ist noch keine Verifizierungsrolle ausgewählt."
-    else:
-        status = "Das Twitch-Konto wurde gespeichert; die Discord-Rollenaktion konnte nicht abgeschlossen werden. Prüfe Bot-Rechte und Railway-Logs."
-    return _render("Twitch erfolgreich verknüpft",
-        '<section class="card"><h1>✅ Twitch erfolgreich verknüpft</h1><p>Dein Twitch-Konto <strong>' +
-        html.escape(username) + '</strong> (ID <code>' + html.escape(twitch_id) +
-        '</code>) wurde deinem Discord-Konto zugeordnet.</p><p>' + html.escape(status) +
-        '</p><p>Du kannst dieses Fenster jetzt schließen.</p></section>')
-
-
 class _GamingAccountVerifyView(discord.ui.View):
     """Persistent gaming provider buttons with defensive interaction handling."""
     def __init__(self, enabled_platforms):
@@ -943,7 +757,6 @@ class _GamingAccountVerifyView(discord.ui.View):
         details = {
             "steam": ("🚂 Steam", discord.ButtonStyle.secondary),
             "roblox": ("🟥 Roblox", discord.ButtonStyle.danger),
-            "twitch": ("🟣 Twitch", discord.ButtonStyle.primary),
         }
         enabled = set(enabled_platforms or ())
         for key, (label, style) in details.items():
@@ -1023,6 +836,24 @@ def _csrf_field():
     token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
     return f'<input type="hidden" name="csrf_token" value="{html.escape(token, quote=True)}">'
 
+@app.route("/dashboard-language", methods=["POST"])
+def set_dashboard_language():
+    login = _require_login()
+    if login:
+        return login
+    if not _csrf_ok():
+        abort(400, "CSRF validation failed.")
+    language = request.form.get("language", "")
+    if language not in {"en", "de"}:
+        abort(400, "Unsupported dashboard language.")
+    session["dashboard_language"] = language
+    target = request.form.get("next", "/")
+    parsed = urlparse(target)
+    if not target.startswith("/") or target.startswith("//") or parsed.netloc:
+        target = "/"
+    return redirect(target)
+
+
 
 def _page(title, body):
     logged_in = bool(session.get("access_token"))
@@ -1053,29 +884,96 @@ def _page(title, body):
             )
         except Exception:
             custom_theme_css = ""
+    home_motion_class = "iw-home-page" if request.path == "/" else ""
+    home_motion_css = """
+/* IRONWOLF // START PAGE LIVING BACKGROUND */
+body.iw-home-page{isolation:isolate!important;background-color:#050b18!important;}
+body.iw-home-page::after{content:"";position:fixed;inset:-22%;z-index:0;pointer-events:none;opacity:.82;background:radial-gradient(ellipse at 18% 28%,rgba(0,194,255,.2),transparent 25%),radial-gradient(ellipse at 78% 24%,rgba(72,91,255,.19),transparent 27%),radial-gradient(ellipse at 62% 78%,rgba(0,238,190,.11),transparent 24%),radial-gradient(ellipse at 28% 82%,rgba(25,112,255,.13),transparent 26%);background-size:140% 140%;animation:iwHomeAurora 24s ease-in-out infinite alternate;filter:blur(16px);}
+body.iw-home-page::before{opacity:.55!important;animation:iwHomePulse 12s ease-in-out infinite alternate!important;}
+body.iw-home-page nav.top-nav{z-index:1002!important;}
+body.iw-home-page main{position:relative;z-index:1;}
+body.iw-home-page main>*{position:relative;}
+body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0 24px 80px rgba(0,0,0,.32),0 0 42px rgba(0,170,255,.09)!important;}
+@keyframes iwHomeAurora{0%{transform:translate3d(-3%, -2%, 0) rotate(-4deg) scale(1);background-position:0% 40%;}50%{transform:translate3d(2%, 2%, 0) rotate(3deg) scale(1.06);background-position:65% 55%;}100%{transform:translate3d(4%, -1%, 0) rotate(7deg) scale(1.1);background-position:100% 35%;}}
+@keyframes iwHomePulse{0%{opacity:.25;transform:scale(.98);}100%{opacity:.75;transform:scale(1.08);}}
+@media(prefers-reduced-motion:reduce){body.iw-home-page::before,body.iw-home-page::after{animation:none!important;}}
+""" if request.path == "/" else ""
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
     nav = (
         '<a class="skip-link" href="#main-content">Skip to content</a><nav class="top-nav" aria-label="Main navigation"><a href="/" class="brand-mark">🐺 IRONWOLF <span class="muted">/ TEAM MANAGEMENT</span></a>'
-        + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Server wechseln</a>' if logged_in else ''))
-        + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Einstellungen</a>' if logged_in and match and not team_only_page else '')
+        + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Switch Server</a>' if logged_in else ''))
+        + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
-        + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" aria-label="Cursor-Stil"><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Größe <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
+        + ('<form class="nav-language-switch" method="post" action="/dashboard-language" aria-label="Dashboard language">' + _csrf_field() + '<input type="hidden" name="next" value="' + html.escape(request.full_path.rstrip("?"), quote=True) + '"><span class="nav-language-label">LANGUAGE</span><button type="submit" name="language" value="en" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "en" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "en" else '') + '>ENGLISH</button><button type="submit" name="language" value="de" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "de" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "de" else '') + '>DEUTSCH</button></form>' if logged_in else '')
+        + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" data-no-search aria-label="Cursor style"><option value="default">Standard-Cursor</option><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
         + ('<form class="nav-logout" method="post" action="/logout">' + _csrf_field() + '<button type="submit" class="nav-logout-button">Logout</button></form>' if logged_in and not team_only_page else ('<a href="/login">Login</a>' if not logged_in else ''))
         + '</nav>'
     )
     is_site_admin = str(session.get("user_id", "")) == "1493110334280564807"
     if is_site_admin and not team_only_page:
-        nav = nav.replace('</nav>', '<a class="nav-server" href="/admin/website-statistics">📊 Website stats</a></nav>')
-    if not team_only_page:
-        nav = nav.replace('</nav>', '<button type="button" id="iw-language-toggle" class="nav-server" style="margin:0;white-space:nowrap" aria-label="Translate the entire dashboard">🌐 Translate</button></nav>')
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        nav = nav.replace('</nav>', '<a class="nav-server" href="/admin/website-statistics">📊 Website stats</a><a class="nav-server" href="/admin/system-modules">🧩 System modules</a></nav>')
+
+    # Collect page-specific CSS in one place and convert inline styles into
+    # reusable generated classes. Script contents are intentionally untouched.
+    page_style_blocks = re.findall(r"<style\b[^>]*>(.*?)</style\s*>", body, flags=re.IGNORECASE | re.DOTALL)
+    body = re.sub(r"<style\b[^>]*>.*?</style\s*>", "", body, flags=re.IGNORECASE | re.DOTALL)
+    inline_style_classes = {}
+
+    def _promote_inline_styles(fragment):
+        def _replace_tag(match):
+            tag = match.group(0)
+            style_match = re.search(r"\sstyle\s*=\s*(\"|')(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+            if not style_match:
+                return tag
+            style_value = html.unescape(style_match.group(2)).strip()
+            if not style_value:
+                return tag[:style_match.start()] + tag[style_match.end():]
+            class_name = inline_style_classes.get(style_value)
+            if class_name is None:
+                class_name = "iw-inline-" + str(len(inline_style_classes) + 1)
+                inline_style_classes[style_value] = class_name
+            tag = tag[:style_match.start()] + tag[style_match.end():]
+            class_match = re.search(r"\sclass\s*=\s*(\"|')(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+            if class_match:
+                existing = class_match.group(2).strip()
+                combined = (existing + " " + class_name).strip()
+                tag = tag[:class_match.start(2)] + html.escape(combined, quote=True) + tag[class_match.end(2):]
+            else:
+                insert_at = tag.rfind(">")
+                if tag[:insert_at].rstrip().endswith("/"):
+                    insert_at = tag[:insert_at].rfind("/")
+                tag = tag[:insert_at] + ' class="' + class_name + '"' + tag[insert_at:]
+            return tag
+
+        return re.sub(r"<[a-z][^<>]*>", _replace_tag, fragment, flags=re.IGNORECASE | re.DOTALL)
+
+    body_parts = re.split(r"(<script\b[\s\S]*?</script\s*>)", body, flags=re.IGNORECASE)
+    for part_index in range(0, len(body_parts), 2):
+        body_parts[part_index] = _promote_inline_styles(body_parts[part_index])
+    body = "".join(body_parts)
+
+    page_styles_css = "\n".join(page_style_blocks)
+    if inline_style_classes:
+        page_styles_css += "\n" + "\n".join(
+            "." + class_name + "{" + style_value + "}"
+            for style_value, class_name in inline_style_classes.items()
+        )
+    page_styles_css += """
+.iw-site-corner{position:fixed;right:16px;bottom:16px;z-index:1100;display:flex;flex-direction:column;align-items:stretch;gap:5px;width:min(175px,calc(100vw - 28px))}
+.iw-site-corner a{display:flex;justify-content:center;align-items:center;gap:5px;width:100%;min-height:28px;margin:0;padding:5px 8px;border:1px solid rgba(139,157,255,.3);border-radius:7px;font-size:10px;font-weight:800;text-decoration:none;cursor:pointer}
+.iw-copyright-toggle{background:#1b263d;color:#e5e7eb}
+.iw-site-corner .iw-corner-invite{background:linear-gradient(110deg,#5865f2,#7c83ff);border-color:transparent;color:#fff}
+.iw-site-corner a:hover{transform:translateY(-1px);filter:brightness(1.12)}
+@media(max-width:600px){.iw-site-corner{right:10px;bottom:10px;width:160px}}
+"""
+
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)} · IronWolf</title>
 <style>
 :root{{--bg:#080b12;--panel:#101725;--panel2:#151f30;--text:#f2f5fb;--muted:#98a7bd;--accent:#72c7ff;--accent2:#b7e5ff;--border:rgba(154,177,211,.17);--shadow:0 22px 70px rgba(0,0,0,.34);--glow:rgba(91,141,255,.14);}}
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth;scroll-padding-top:100px}}
-body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}
+body{{margin:0;background:radial-gradient(ellipse at 5% 0%,rgba(91,141,255,.16),transparent 34%),radial-gradient(ellipse at 94% 4%,rgba(114,199,255,.13),transparent 28%),linear-gradient(180deg,#0b1020 0%,var(--bg) 58%,#070910 100%);color:var(--text);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;min-height:100vh}}nav{{position:sticky;top:0;z-index:10;display:flex;gap:18px;align-items:center;padding:14px max(20px,calc((100vw - 1240px)/2));border-bottom:1px solid rgba(154,177,211,.15);background:rgba(8,11,18,.82);backdrop-filter:blur(22px);box-shadow:0 8px 35px rgba(0,0,0,.16)}}.top-nav{{flex-wrap:nowrap;gap:10px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}}.top-nav .brand-mark{{flex:0 0 auto;margin-right:auto}}.top-nav a.nav-server{{flex:0 0 auto;padding:7px 10px;font-size:13px}}.top-nav .nav-logout{{flex:0 0 auto;margin:0}}.top-nav .nav-logout-button{{padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));color:var(--text);font-weight:800;cursor:pointer}}.top-nav .nav-language-switch{{display:inline-flex;flex:0 0 auto;gap:6px;align-items:center;justify-content:center;margin:0;padding:5px;border:1px solid rgba(87,196,255,.45);border-radius:12px;background:linear-gradient(135deg,rgba(18,45,75,.98),rgba(8,19,37,.98));box-shadow:0 5px 18px rgba(0,0,0,.2)}}.top-nav .nav-language-label{{font-size:9px;font-weight:900;letter-spacing:.5px;color:#b9d8f3;padding:0 5px}}.top-nav .nav-language-switch button{{padding:9px 13px;min-width:92px;font-size:11px;line-height:1.2;font-weight:900;letter-spacing:.25px;border:1px solid rgba(151,190,224,.3);border-radius:9px;background:rgba(255,255,255,.06);color:#c7d7e9;cursor:pointer;transition:background .2s,border-color .2s,transform .2s}}.top-nav .nav-language-switch button:hover{{transform:translateY(-1px);border-color:rgba(168,236,255,.7)}}.top-nav .nav-language-switch button.active{{background:linear-gradient(135deg,#39c5ff,#147fe8)!important;color:#fff!important;border:1px solid #a8ecff!important;box-shadow:0 3px 12px rgba(35,170,255,.3)}}.top-nav .nav-language-switch button:not(.active){{opacity:.85}}@media(max-width:760px){{.top-nav .nav-language-switch{{order:5;flex:0 1 auto;max-width:100%;gap:4px;padding:4px}}.top-nav .nav-language-label{{display:none}} .top-nav .nav-language-switch button{{min-width:0;padding:8px 10px;font-size:10px}}}}
 nav a:first-child{{font-weight:1000;font-size:19px;letter-spacing:1.4px;text-decoration:none;color:var(--text);text-shadow:0 0 22px rgba(91,141,255,.35)}}nav a:first-child::first-letter{{color:var(--accent)}}nav span{{flex:1}}nav a:not(:first-child){{padding:8px 13px;border:1px solid var(--border);border-radius:11px;text-decoration:none;font-weight:800;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.015));transition:transform .18s,border-color .18s,box-shadow .18s}}nav a:not(:first-child):hover{{transform:translateY(-2px);border-color:rgba(114,199,255,.7);box-shadow:0 0 20px rgba(91,141,255,.12);color:var(--accent)}}nav a.nav-server{{background:linear-gradient(120deg,rgba(91,141,255,.2),rgba(114,199,255,.12));border-color:rgba(125,161,231,.42);color:#e9f0ff}}a{{color:var(--accent);text-underline-offset:4px}}
 main{{max-width:1240px;margin:42px auto;padding:0 24px 54px}}main>p:last-child{{border-top:1px solid var(--border);padding-top:18px;margin-top:38px}}h1,h2,h3{{line-height:1.22;letter-spacing:-.4px}}h1{{font-size:clamp(30px,4vw,46px);margin:0 0 12px;font-weight:950;letter-spacing:-1px}}h2{{font-size:21px;margin:0 0 13px;font-weight:850}}h3{{font-size:14px;margin:22px 0 9px;color:var(--accent);text-transform:uppercase;letter-spacing:1px}}main>p.muted{{margin-top:0;margin-bottom:26px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px;align-items:start}}.grid>.card,.grid>div>.card{{margin:0 0 20px}}
@@ -1190,7 +1088,7 @@ td{{vertical-align:top;overflow-wrap:anywhere}}
 .iw-hero h1{{font-size:clamp(28px,4vw,42px);margin:10px 0 6px;letter-spacing:-.04em}}.iw-hero p{{color:#c4cbe0;margin:0 0 12px}}.iw-hero small,.iw-kicker{{font-size:10px;letter-spacing:.16em;color:#aeb9ff;font-weight:900}}
 .iw-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:0 0 32px}}.iw-metrics>div{{padding:15px 17px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.025)}}.iw-metrics small,.iw-metrics strong{{display:block}}.iw-metrics small{{color:var(--muted);font-size:11px}}.iw-metrics strong{{font-size:25px;margin-top:5px}}
 .iw-section{{margin:0 0 34px}}.iw-heading{{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:0 0 14px}}.iw-heading h2{{font-size:21px;margin:5px 0}}.iw-heading p,.iw-category-subtitle{{color:var(--muted);font-size:12px;margin:0}}.iw-heading>a{{font-size:12px;color:#b9c2ff;font-weight:800;white-space:nowrap}}
-.iw-card-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}.iw-module-card,.iw-popular-card{{display:flex;align-items:center;gap:11px;min-width:0;min-height:88px;padding:13px;border:1px solid var(--border);border-radius:13px;background:rgba(9,14,27,.34);color:var(--text);text-decoration:none;transition:transform .16s,border-color .16s,background .16s}}.iw-popular-card{{border-color:rgba(139,157,255,.22);background:linear-gradient(135deg,rgba(99,102,241,.11),rgba(255,255,255,.025))}}.iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-2px);border-color:rgba(139,157,255,.5);background:rgba(99,102,241,.09)}}.iw-icon{{display:grid;place-items:center;flex:0 0 38px;height:38px;border-radius:11px;background:rgba(139,157,255,.12);font-size:19px}}.iw-module-card>span:nth-child(2),.iw-popular-card>span:nth-child(2){{flex:1;min-width:0}}.iw-module-card strong,.iw-module-card small,.iw-popular-card strong,.iw-popular-card small{{display:block}}.iw-module-card strong,.iw-popular-card strong{{font-size:12px}}.iw-module-card small,.iw-popular-card small{{margin-top:4px;color:var(--muted);font-size:10px;line-height:1.45}}.iw-arrow{{color:#aeb9ff}}
+.iw-card-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}}.iw-module-card,.iw-popular-card{{display:flex;align-items:center;gap:14px;min-width:0;min-height:116px;padding:18px;border:1px solid var(--border);border-radius:13px;background:rgba(9,14,27,.34);color:var(--text);text-decoration:none;transition:transform .16s,border-color .16s,background .16s}}.iw-popular-card{{border-color:rgba(139,157,255,.22);background:linear-gradient(135deg,rgba(99,102,241,.11),rgba(255,255,255,.025))}}.iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-2px);border-color:rgba(139,157,255,.5);background:rgba(99,102,241,.09)}}.iw-icon{{display:grid;place-items:center;flex:0 0 48px;height:48px;border-radius:13px;background:rgba(139,157,255,.12);font-size:24px}}.iw-module-card>span:nth-child(2),.iw-popular-card>span:nth-child(2){{flex:1;min-width:0}}.iw-module-card strong,.iw-module-card small,.iw-popular-card strong,.iw-popular-card small{{display:block}}.iw-module-card strong,.iw-popular-card strong{{font-size:15px}}.iw-module-card small,.iw-popular-card small{{margin-top:6px;color:var(--muted);font-size:12px;line-height:1.5}}.iw-arrow{{color:#aeb9ff}}
 .iw-category{{margin:0 0 22px;padding:20px;border:1px solid var(--border);border-radius:17px;background:linear-gradient(145deg,rgba(255,255,255,.025),rgba(255,255,255,.008))}}.iw-category>h2{{font-size:18px;margin:0 0 4px}}.iw-category-subtitle{{margin-bottom:15px}}
 .module-nav{{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;overflow-x:auto;margin:0 0 18px;padding:10px;border:1px solid var(--border);border-radius:13px;background:rgba(9,14,27,.72);scrollbar-width:thin}}
 .module-nav-title{{flex:0 0 auto;padding:0 7px;color:var(--muted);font-size:10px;font-weight:900;letter-spacing:.12em}}
@@ -1201,7 +1099,7 @@ td{{vertical-align:top;overflow-wrap:anywhere}}
 .module-nav-link{{flex:0 0 auto;display:inline-flex;align-items:center;min-height:34px;padding:7px 10px;border:1px solid transparent;border-radius:8px;color:var(--muted);font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}}
 .module-nav-link:hover{{color:var(--text);background:rgba(139,157,255,.08);border-color:var(--border)}}
 .module-nav-link.is-active{{color:#fff;background:rgba(129,140,248,.18);border-color:rgba(139,157,255,.4)}}
-@media(max-width:1000px){{.iw-card-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:650px){{.iw-hero{{padding:24px 19px}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.iw-card-grid{{grid-template-columns:1fr}}.iw-category{{padding:15px}}.iw-heading{{align-items:flex-start}}}}
+@media(max-width:1000px){{.iw-card-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.iw-module-card,.iw-popular-card{{min-height:104px}}}}@media(max-width:650px){{.iw-hero{{padding:24px 19px}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.iw-card-grid{{grid-template-columns:1fr}}.iw-category{{padding:15px}}.iw-heading{{align-items:flex-start}}}}
 
 
 /* Admin shortcut and refreshed neon cursor */
@@ -1320,16 +1218,7 @@ input:focus,select:focus,textarea:focus{{border-color:#36aaff!important;box-shad
 .iw-spark{{color:#7bd4ff!important;text-shadow:0 0 14px #168cff!important;}}
 @media(prefers-reduced-motion:no-preference){{.card,.iw-module-card,.iw-popular-card,button,.button{{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease,background .2s ease!important;}}button:hover,.button:hover{{transform:translateY(-2px)!important;}}}}
 @media(max-width:760px){{main{{margin-top:24px!important;}}.card{{padding:19px!important;border-radius:16px!important;}}}}
-/* Keep every top-level dashboard control in one horizontal row */
-nav:not(.module-nav){{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;gap:7px!important;overflow-x:auto!important;overflow-y:hidden!important;white-space:nowrap!important;}}
-nav:not(.module-nav) .brand-mark{{flex:0 0 auto!important;width:auto!important;grid-column:auto!important;margin:0 10px 0 0!important;padding:7px 10px!important;border:0!important;white-space:nowrap!important;}}
-nav:not(.module-nav) a:not(.brand-mark){{flex:0 0 auto!important;width:auto!important;min-width:max-content!important;white-space:nowrap!important;}}
-nav:not(.module-nav) .cursor-picker-label{{flex:0 0 auto!important;grid-column:auto!important;white-space:nowrap!important;}}
-nav:not(.module-nav) .nav-logout{{flex:0 0 auto!important;width:auto!important;}}
-nav:not(.module-nav) .nav-logout-button{{width:auto!important;white-space:nowrap!important;}}
-.cursor-picker-label{{display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px;font-weight:850;color:var(--muted);margin:0}}
-.cursor-picker-label select{{width:auto;min-width:145px;padding:7px 30px 7px 10px;font-size:12px;border-radius:9px}}
-@media(max-width:900px){{.cursor-controls{{order:5;flex-wrap:wrap}}.cursor-size-label input{{width:84px}}}}
+/* Restore the original grouped navigation layout. */
 
 /* IronWolf dashboard: consistent left rail, calmer content hierarchy */
 :root{{--accent:#39a9ff!important;--accent2:#8bd5ff!important;--border:rgba(65,164,255,.22)!important;}}
@@ -1348,7 +1237,7 @@ nav:not(.module-nav) .nav-logout-button{{width:auto!important;white-space:nowrap
 /* Simplify module cards and forms: consistent spacing, readable labels, no visual clutter */
 .iw-category{{padding:17px!important;margin:0 0 16px!important;border-radius:14px!important;}}
 .iw-card-grid{{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))!important;gap:9px!important;}}
-.iw-module-card,.iw-popular-card{{min-height:76px!important;padding:11px 12px!important;border-radius:11px!important;}}
+.iw-module-card,.iw-popular-card{{min-height:108px!important;padding:17px 16px!important;border-radius:11px!important;}}
 .card{{margin:14px 0!important;border-radius:15px!important;}}
 form label{{display:block!important;margin:14px 0 6px!important;font-size:12px!important;font-weight:800!important;color:#c6dcf4!important;}}
 form input:not([type=checkbox]):not([type=radio]):not([type=hidden]),form select,form textarea{{width:100%!important;max-width:100%!important;min-height:42px!important;padding:10px 12px!important;border-radius:10px!important;}}
@@ -1410,11 +1299,11 @@ a{{color:#70e5ff!important;}}
 .iw-heading p{{color:#7797ad!important;font-size:11px!important;}}
 .iw-heading .iw-kicker{{color:#5fcfe9!important;font-size:9px!important;letter-spacing:1.8px!important;}}
 .iw-card-grid{{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))!important;gap:12px!important;}}
-.iw-module-card,.iw-popular-card{{min-height:92px!important;padding:15px!important;border:1px solid rgba(104,190,222,.15)!important;border-radius:13px!important;background:linear-gradient(140deg,rgba(15,34,52,.8),rgba(8,19,32,.86))!important;}}
+.iw-module-card,.iw-popular-card{{min-height:120px!important;padding:19px!important;border:1px solid rgba(104,190,222,.15)!important;border-radius:13px!important;background:linear-gradient(140deg,rgba(15,34,52,.8),rgba(8,19,32,.86))!important;}}
 .iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-3px)!important;border-color:rgba(82,222,255,.4)!important;background:linear-gradient(140deg,rgba(17,55,72,.8),rgba(10,25,42,.9))!important;box-shadow:0 15px 35px rgba(0,0,0,.22),0 0 24px rgba(55,201,234,.06)!important;}}
 .iw-icon{{border:1px solid rgba(82,218,245,.14)!important;background:rgba(38,177,211,.1)!important;color:#79eaff!important;}}
-.iw-module-card strong,.iw-popular-card strong{{color:#e5f7ff!important;font-size:12px!important;}}
-.iw-module-card small,.iw-popular-card small{{color:#7796ac!important;font-size:10px!important;}}
+.iw-module-card strong,.iw-popular-card strong{{color:#e5f7ff!important;font-size:15px!important;}}
+.iw-module-card small,.iw-popular-card small{{color:#7796ac!important;font-size:12px!important;}}
 .iw-arrow{{color:#65eaff!important;}}
 .iw-category{{padding:22px!important;margin:0 0 18px!important;border:1px solid rgba(104,190,222,.15)!important;border-radius:16px!important;background:linear-gradient(145deg,rgba(12,28,44,.78),rgba(8,18,30,.72))!important;}}
 .iw-category>h2{{color:#dff8ff!important;}}
@@ -1445,11 +1334,305 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
 @media(max-width:560px){{.top-nav{{height:64px!important;padding:0 9px!important;}}body{{padding-top:64px!important;}}.top-nav .brand-mark{{font-size:12px!important;letter-spacing:1px!important;}}.top-nav a.nav-server,.top-nav a:not(.brand-mark){{padding:6px 7px!important;font-size:9px!important;}}.top-nav .nav-logout-button{{padding:6px 8px!important;font-size:9px!important;}}.module-nav{{max-height:220px!important;margin:0 8px 10px!important;padding:9px!important;}}main{{padding:14px 9px 38px!important;}}.iw-hero{{min-height:0!important;padding:23px 18px!important;border-radius:16px!important;}}.iw-hero::after{{right:0!important;font-size:100px!important;}}.iw-metrics{{gap:8px!important;}}.iw-metrics>div{{padding:12px!important;}}.iw-metrics strong{{font-size:23px!important;}}.card{{padding:16px!important;}}.iw-card-grid{{grid-template-columns:1fr!important;}}.iw-heading{{align-items:flex-start!important;flex-direction:column!important;}}}}
 @media(prefers-reduced-motion:reduce){{*,*::before,*::after{{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;}}}}
 
-</style></head><body>{nav}<main id="main-content" tabindex="-1">{body}<p class="muted"><small>IronWolf · Created by KingSnowy</small></p></main>{_selection_menu_script()}
+/* Refined original IronWolf visual identity */
+:root{{--bg:#080d18!important;--panel:#111b2b!important;--panel2:#17243a!important;--text:#edf4ff!important;--muted:#9aabc2!important;--accent:#70c8f2!important;--accent2:#b8e7ff!important;--border:rgba(125,170,215,.2)!important;--shadow:0 18px 48px rgba(0,0,0,.28)!important;--glow:rgba(73,154,220,.09)!important;}}
+body{{background-color:#080d18!important;background-image:radial-gradient(ellipse at 8% 0%,rgba(55,126,207,.17),transparent 34%),radial-gradient(ellipse at 94% 7%,rgba(63,190,204,.08),transparent 27%),linear-gradient(180deg,#0b1424 0%,#080d18 65%,#070a12 100%)!important;color:var(--text)!important;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif!important}}
+.top-nav{{background:rgba(8,14,25,.9)!important;border-bottom:1px solid rgba(125,170,215,.2)!important;box-shadow:0 8px 28px rgba(0,0,0,.22)!important;backdrop-filter:blur(18px)!important}}
+.top-nav .brand-mark{{font-size:18px!important;letter-spacing:1px!important;text-shadow:0 0 18px rgba(91,177,236,.2)!important}}
+.top-nav a.nav-server{{background:linear-gradient(135deg,rgba(56,112,175,.22),rgba(46,156,176,.12))!important;border-color:rgba(111,177,222,.26)!important;color:#e5f3ff!important}}
+.top-nav a.nav-server:hover{{border-color:rgba(112,200,242,.6)!important;box-shadow:0 5px 18px rgba(42,130,190,.13)!important}}
+main{{max-width:1280px!important;margin:36px auto!important;padding:0 24px 54px!important}}
+h1{{font-size:clamp(30px,4vw,43px)!important;font-weight:850!important;letter-spacing:-.9px!important}}
+h2{{font-weight:800!important;letter-spacing:-.3px!important}}
+h3{{color:#8edcf5!important;letter-spacing:.7px!important}}
+.card{{background:linear-gradient(145deg,rgba(19,31,50,.96),rgba(12,20,34,.98))!important;border:1px solid rgba(117,160,207,.2)!important;border-radius:17px!important;box-shadow:0 15px 42px rgba(0,0,0,.24)!important;backdrop-filter:blur(10px)!important}}
+.card::before{{height:2px!important;opacity:.65!important;background:linear-gradient(90deg,var(--accent),rgba(104,150,230,.65),transparent)!important}}
+.card::after{{background:rgba(73,154,220,.07)!important;filter:blur(24px)!important}}
+.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(112,200,242,.48)!important;box-shadow:0 22px 54px rgba(0,0,0,.34)!important}}
+.dashboard-metric{{background:linear-gradient(145deg,rgba(20,34,54,.96),rgba(12,21,36,.96))!important;border:1px solid rgba(117,160,207,.2)!important;border-radius:14px!important}}
+.dashboard-metric strong{{color:#b8e7ff!important}}
+.dashboard-metric span{{letter-spacing:.2px!important}}
+.pill{{background:rgba(74,164,211,.12)!important;border-color:rgba(112,200,242,.3)!important;color:#a9e5ff!important;letter-spacing:.8px!important}}
+button,.button{{background:linear-gradient(125deg,#75c9f1,#478fd0)!important;color:#071321!important;border:1px solid rgba(169,225,255,.3)!important;border-radius:11px!important;box-shadow:0 7px 20px rgba(45,133,190,.16)!important;font-weight:800!important}}
+button:hover,.button:hover{{filter:brightness(1.08)!important;box-shadow:0 10px 26px rgba(45,133,190,.22)!important}}
+button.secondary,.button.secondary{{background:rgba(31,49,73,.86)!important;border-color:rgba(125,170,215,.24)!important;color:#e4f0ff!important;box-shadow:none!important}}
+input[type=text],input[type=password],input[type=search],select,textarea{{background:rgba(6,12,22,.82)!important;border-color:rgba(125,170,215,.24)!important;border-radius:11px!important}}
+input:focus,select:focus,textarea:focus{{border-color:rgba(112,200,242,.72)!important;box-shadow:0 0 0 4px rgba(112,200,242,.1)!important}}
+.notice{{background:linear-gradient(110deg,rgba(49,113,166,.14),rgba(43,142,155,.08))!important;border-color:rgba(112,200,242,.24)!important;border-radius:12px!important}}
+.section-nav{{background:rgba(11,19,32,.78)!important;border-color:rgba(125,170,215,.2)!important}}
+.section-nav a:hover{{background:rgba(74,164,211,.1)!important;border-color:rgba(112,200,242,.32)!important}}
+.command-group{{background:rgba(8,15,27,.56)!important;border-color:rgba(125,170,215,.18)!important}}
+table{{background:rgba(7,14,25,.55)!important;border-color:rgba(125,170,215,.18)!important}}
+th{{background:rgba(41,88,125,.3)!important;color:#a9e5ff!important}}
+td,th{{border-bottom-color:rgba(125,170,215,.13)!important}}
+tr:hover td{{background:rgba(69,151,195,.06)!important}}
+code{{background:#081321!important;border-color:rgba(125,170,215,.22)!important;color:#a9e5ff!important}}
+.cursor-controls{{opacity:.85!important}}
+@media(max-width:899px){{main{{margin:20px auto!important;padding:16px 14px 44px!important}}}}
+@media(max-width:560px){{main{{padding:13px 9px 36px!important}}.card{{padding:17px!important}}}}
+/* IronWolf UI polish: clearer hierarchy, calmer glow, and consistent interactions */
+:root{{--radius:16px!important;--panel-hover:#1a2b43!important;}}
+html{{scroll-behavior:smooth!important;}}
+.top-nav{{min-height:68px!important;padding:0 clamp(14px,3vw,34px)!important;}}
+.top-nav .brand-mark{{display:inline-flex!important;align-items:center!important;gap:10px!important;font-weight:900!important;letter-spacing:1.35px!important;}}
+.top-nav a{{transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease!important;}}
+.top-nav a:not(.brand-mark):hover{{transform:translateY(-1px)!important;background:rgba(95,174,220,.1)!important;}}
+.module-nav{{background:linear-gradient(180deg,rgba(13,25,42,.96),rgba(9,17,30,.96))!important;border:1px solid rgba(125,170,215,.2)!important;border-radius:16px!important;box-shadow:0 18px 42px rgba(0,0,0,.2)!important;}}
+.module-nav-link{{border:1px solid transparent!important;border-radius:9px!important;transition:background .18s ease,border-color .18s ease,color .18s ease,padding .18s ease!important;}}
+.module-nav-link:hover,.module-nav-link.active,.module-nav-link[aria-current="page"]{{background:linear-gradient(100deg,rgba(74,164,211,.16),rgba(74,164,211,.045))!important;border-color:rgba(112,200,242,.2)!important;color:#d9f3ff!important;}}
+main{{padding-top:4px!important;}}
+main>h1{{line-height:1.12!important;text-wrap:balance!important;}}
+main>p.muted{{max-width:820px!important;line-height:1.7!important;}}
+.card{{position:relative!important;overflow:hidden!important;transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease!important;}}
+.card:hover{{border-color:rgba(112,200,242,.31)!important;box-shadow:0 18px 46px rgba(0,0,0,.3)!important;}}
+.card h2{{line-height:1.25!important;}}
+.card p,.card li{{line-height:1.65!important;}}
+.iw-hero{{position:relative!important;isolation:isolate!important;overflow:hidden!important;background:radial-gradient(ellipse at 85% 0%,rgba(89,185,232,.16),transparent 38%),linear-gradient(135deg,#142941,#0c1728 72%)!important;border:1px solid rgba(112,200,242,.28)!important;box-shadow:0 22px 58px rgba(0,0,0,.3)!important;}}
+.iw-hero::before{{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(115deg,transparent 35%,rgba(143,216,255,.045) 58%,transparent 78%);}}
+.iw-hero h1{{max-width:780px!important;line-height:1.08!important;letter-spacing:-1.1px!important;}}
+.iw-heading{{gap:18px!important;margin-bottom:20px!important;}}
+.iw-metrics{{gap:14px!important;}}
+.iw-metrics>div,.dashboard-metric{{min-width:0!important;transition:transform .18s ease,border-color .18s ease,background .18s ease!important;}}
+.iw-metrics>div:hover,.dashboard-metric:hover{{transform:translateY(-2px)!important;border-color:rgba(112,200,242,.38)!important;background:linear-gradient(145deg,rgba(24,43,66,.98),rgba(12,22,37,.98))!important;}}
+.iw-metrics strong,.dashboard-metric strong{{font-variant-numeric:tabular-nums!important;letter-spacing:-.7px!important;}}
+.iw-card-grid{{gap:15px!important;}}
+button,.button{{min-height:40px!important;padding:10px 16px!important;letter-spacing:.1px!important;transition:transform .18s ease,filter .18s ease,box-shadow .18s ease!important;}}
+button:active,.button:active{{transform:translateY(0) scale(.985)!important;}}
+button:focus-visible,.button:focus-visible,a:focus-visible{{outline:2px solid #8bdcff!important;outline-offset:3px!important;}}
+label{{display:block!important;line-height:1.5!important;}}
+label small,.muted{{line-height:1.6!important;}}
+input,select,textarea{{min-height:40px!important;}}
+textarea{{line-height:1.55!important;}}
+hr{{border:0!important;border-top:1px solid rgba(125,170,215,.16)!important;margin:24px 0!important;}}
+.notice{{box-shadow:inset 3px 0 0 rgba(112,200,242,.48)!important;}}
+.pill{{display:inline-flex!important;align-items:center!important;gap:6px!important;padding:5px 10px!important;border-radius:999px!important;font-size:10px!important;font-weight:850!important;}}
+table{{border-radius:13px!important;}}
+tbody tr{{transition:background .15s ease!important;}}
+@media(min-width:1200px){{main{{max-width:1320px!important;}}.iw-card-grid{{grid-template-columns:repeat(3,minmax(0,1fr))!important;}}}}
+@media(max-width:899px){{.module-nav{{box-shadow:none!important;}}.module-nav-link{{padding:8px 11px!important;}}.iw-hero{{margin-top:4px!important;}}}}
+@media(max-width:560px){{.top-nav{{gap:6px!important;}}.top-nav a{{max-width:48vw!important;}}.iw-heading{{gap:10px!important;}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}.iw-metrics strong{{font-size:21px!important;}}.card{{border-radius:14px!important;}}button,.button{{min-height:42px!important;}}}}
+@media(prefers-reduced-motion:reduce){{html{{scroll-behavior:auto!important;}}.card,.button,.module-nav-link,.dashboard-metric{{transition:none!important;}}}}
+
+/* IRONWOLF // AURORA UI — unified futuristic design system */
+:root{{--bg:#050b14!important;--panel:#0b1725!important;--panel2:#102238!important;--text:#eaf6ff!important;--muted:#91a9bc!important;--accent:#56dcff!important;--accent2:#a9efff!important;--border:rgba(105,207,239,.17)!important;--shadow:0 20px 55px rgba(0,0,0,.32)!important;}}
+html{{background:#050b14!important;scroll-behavior:smooth!important;scroll-padding-top:100px!important;}}
+body{{position:relative!important;min-height:100vh!important;padding:76px 0 0 274px!important;background:radial-gradient(ellipse at 70% -8%,rgba(0,194,255,.14),transparent 38%),radial-gradient(ellipse at 100% 50%,rgba(58,99,255,.08),transparent 32%),linear-gradient(145deg,#050b14,#081321 52%,#050a12)!important;color:#eaf6ff!important;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif!important;font-size:14px!important;line-height:1.65!important;}}
+body::before{{content:""!important;position:fixed!important;inset:0!important;z-index:0!important;pointer-events:none!important;background-image:linear-gradient(rgba(102,203,235,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(102,203,235,.025) 1px,transparent 1px)!important;background-size:48px 48px!important;mask-image:linear-gradient(to bottom,rgba(0,0,0,.7),transparent 88%)!important;}}
+.top-nav{{position:fixed!important;z-index:50!important;inset:0 0 auto!important;height:76px!important;width:100%!important;display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;gap:9px!important;overflow-x:auto!important;overflow-y:hidden!important;padding:0 25px!important;border:0!important;border-bottom:1px solid rgba(89,207,239,.18)!important;border-radius:0!important;background:rgba(4,11,20,.91)!important;backdrop-filter:blur(22px) saturate(145%)!important;box-shadow:0 10px 38px rgba(0,0,0,.26)!important;}}
+.top-nav::before{{content:""!important;position:absolute!important;left:0!important;bottom:-1px!important;width:34%!important;height:1px!important;background:linear-gradient(90deg,transparent,#54e3ff,rgba(104,132,255,.65),transparent)!important;}}
+.top-nav::after{{content:"● SYSTEM ONLINE"!important;display:inline-flex!important;align-items:center!important;flex:0 0 auto!important;margin-left:6px!important;padding:6px 10px!important;border:1px solid rgba(78,232,181,.2)!important;border-radius:99px!important;background:rgba(38,194,143,.07)!important;color:#78edc0!important;font-size:9px!important;font-weight:900!important;letter-spacing:1.1px!important;white-space:nowrap!important;}}
+.top-nav .brand-mark{{display:inline-flex!important;align-items:center!important;flex:0 0 auto!important;margin:0 auto 0 0!important;padding:8px 10px!important;border:0!important;color:#f0fbff!important;font-size:17px!important;font-weight:1000!important;letter-spacing:2px!important;text-shadow:0 0 22px rgba(68,217,255,.28)!important;white-space:nowrap!important;}}
+.top-nav .brand-mark::first-letter{{color:#56dcff!important;}}.top-nav .brand-mark .muted{{color:#7298ae!important;font-size:9px!important;letter-spacing:1.4px!important;}}
+.top-nav a.nav-server,.top-nav a:not(.brand-mark){{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;min-height:36px!important;width:auto!important;min-width:max-content!important;padding:8px 11px!important;border:1px solid rgba(104,194,224,.14)!important;border-radius:10px!important;background:rgba(14,34,51,.72)!important;color:#b6d2e1!important;font-size:11px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important;box-shadow:none!important;transition:all .18s ease!important;}}
+.top-nav a.nav-server:hover,.top-nav a:not(.brand-mark):hover{{transform:translateY(-1px)!important;border-color:rgba(81,222,255,.42)!important;background:rgba(24,83,104,.34)!important;color:#effcff!important;}}
+.top-nav .nav-logout{{flex:0 0 auto!important;margin:0!important;}}.top-nav .nav-logout-button{{min-height:36px!important;padding:8px 12px!important;border:1px solid rgba(255,117,139,.2)!important;border-radius:10px!important;background:rgba(111,35,54,.18)!important;color:#ffadba!important;font-size:11px!important;}}
+.module-nav{{position:fixed!important;z-index:40!important;top:76px!important;left:0!important;bottom:0!important;width:254px!important;height:auto!important;max-height:none!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;flex-wrap:nowrap!important;gap:4px!important;overflow-x:hidden!important;overflow-y:auto!important;margin:0!important;padding:20px 13px 30px!important;border:0!important;border-right:1px solid rgba(91,192,226,.16)!important;border-radius:0!important;background:linear-gradient(180deg,rgba(8,21,34,.98),rgba(5,13,23,.99))!important;box-shadow:12px 0 38px rgba(0,0,0,.2)!important;scrollbar-width:thin!important;}}
+.module-nav-title{{padding:8px 10px 13px!important;color:#73e5ff!important;font-size:10px!important;font-weight:950!important;letter-spacing:1.8px!important;}}.module-nav-title::before{{content:"◈ "!important;color:#b0f4ff!important;}}
+.module-search-label{{margin:0 7px 5px!important;color:#7696aa!important;font-size:9px!important;font-weight:900!important;letter-spacing:1px!important;text-transform:uppercase!important;}}
+.module-nav-search{{width:100%!important;margin:0 0 12px!important;padding:10px 12px!important;border:1px solid rgba(100,196,226,.17)!important;border-radius:10px!important;background:rgba(2,10,18,.78)!important;color:#e9faff!important;font-size:12px!important;}}
+.module-nav-list{{display:flex!important;flex-direction:column!important;gap:3px!important;width:100%!important;}}
+.module-nav-group-title{{margin-top:13px!important;padding:12px 9px 5px!important;border-top:1px solid rgba(91,192,226,.12)!important;color:#59b9d5!important;font-size:9px!important;font-weight:950!important;letter-spacing:1.25px!important;}}
+.module-nav-link{{display:flex!important;align-items:center!important;width:100%!important;min-height:36px!important;padding:8px 10px!important;border:1px solid transparent!important;border-radius:9px!important;background:transparent!important;color:#9bb4c5!important;font-size:11px!important;font-weight:650!important;line-height:1.4!important;text-decoration:none!important;white-space:normal!important;transition:all .16s ease!important;}}
+.module-nav-link:hover{{transform:translateX(2px)!important;border-color:rgba(82,211,242,.16)!important;background:rgba(30,119,145,.13)!important;color:#e8faff!important;}}
+.module-nav-link.is-active,.module-nav-link[aria-current="page"]{{border-color:rgba(82,218,250,.25)!important;background:linear-gradient(100deg,rgba(22,169,207,.19),rgba(28,92,139,.08))!important;color:#a8f0ff!important;box-shadow:inset 3px 0 #53dfff,0 0 17px rgba(35,187,226,.06)!important;}}
+main{{position:relative!important;z-index:1!important;width:100%!important;max-width:1480px!important;min-width:0!important;margin:28px auto!important;padding:0 clamp(20px,3vw,42px) 58px!important;}}
+main>h1{{margin:0 0 10px!important;color:#f1faff!important;font-size:clamp(28px,3vw,40px)!important;font-weight:900!important;letter-spacing:-1.1px!important;line-height:1.12!important;}}main>p.muted{{max-width:900px!important;margin:0 0 22px!important;color:#91a9bc!important;line-height:1.7!important;}}
+h1,h2,h3{{color:#eaf7ff!important;line-height:1.25!important;letter-spacing:-.35px!important;}}h2{{font-size:19px!important;font-weight:850!important;}}h3{{color:#83dff5!important;font-size:11px!important;font-weight:900!important;letter-spacing:1.15px!important;}}
+.card,.dashboard-metric,.command-group{{position:relative!important;min-width:0!important;overflow:hidden!important;border:1px solid rgba(101,188,220,.15)!important;border-radius:16px!important;background:linear-gradient(145deg,rgba(13,31,49,.96),rgba(8,19,33,.98))!important;box-shadow:0 14px 38px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.025)!important;backdrop-filter:blur(12px)!important;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease!important;}}
+.card::before{{height:1px!important;background:linear-gradient(90deg,#53ddff,rgba(91,141,255,.42),transparent)!important;opacity:.85!important;}}.card::after{{background:rgba(35,176,218,.07)!important;filter:blur(30px)!important;}}
+.card:hover{{border-color:rgba(88,214,245,.28)!important;box-shadow:0 18px 44px rgba(0,0,0,.27),0 0 24px rgba(45,180,224,.045)!important;}}.card p,.card li{{color:#a1b6c8!important;line-height:1.68!important;}}
+.grid{{gap:15px!important;}}.grid>a.card{{text-decoration:none!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;}}
+.iw-hero{{position:relative!important;isolation:isolate!important;overflow:hidden!important;padding:clamp(24px,4vw,42px)!important;border:1px solid rgba(86,212,246,.25)!important;border-radius:21px!important;background:radial-gradient(ellipse at 88% 8%,rgba(0,190,255,.19),transparent 39%),radial-gradient(ellipse at 8% 100%,rgba(86,104,255,.1),transparent 38%),linear-gradient(130deg,#102b43,#0a1a2c 62%,#111b36)!important;box-shadow:0 22px 56px rgba(0,0,0,.24)!important;}}
+.iw-hero h1{{max-width:850px!important;font-size:clamp(29px,4vw,45px)!important;line-height:1.08!important;letter-spacing:-1.4px!important;}}.iw-hero p{{max-width:780px!important;color:#b5ccdc!important;}}.iw-kicker,.iw-hero small{{color:#83eaff!important;font-size:10px!important;font-weight:950!important;letter-spacing:1.6px!important;}}
+.iw-metrics{{gap:12px!important;}}.iw-metrics>div{{min-width:0!important;border:1px solid rgba(102,194,226,.16)!important;border-radius:13px!important;background:rgba(4,17,30,.54)!important;}}.iw-metrics strong,.dashboard-metric strong{{color:#a6edff!important;font-variant-numeric:tabular-nums!important;}}
+.iw-category{{padding:20px!important;border:1px solid rgba(100,189,220,.14)!important;border-radius:16px!important;background:linear-gradient(145deg,rgba(12,30,47,.78),rgba(7,18,31,.7))!important;}}
+.iw-module-card,.iw-popular-card{{min-height:108px!important;padding:17px!important;border:1px solid rgba(102,194,226,.16)!important;border-radius:12px!important;background:linear-gradient(140deg,rgba(15,48,68,.65),rgba(7,21,36,.85))!important;}}.iw-module-card:hover,.iw-popular-card:hover{{transform:translateY(-2px)!important;border-color:rgba(87,221,255,.4)!important;background:rgba(21,83,107,.26)!important;}}
+.iw-icon{{border:1px solid rgba(84,212,244,.15)!important;background:rgba(26,156,190,.12)!important;color:#83eaff!important;}}.iw-module-card strong,.iw-popular-card strong{{color:#e9faff!important;}}.iw-module-card small,.iw-popular-card small{{color:#8eabba!important;}}
+.pill{{border:1px solid rgba(82,215,247,.22)!important;border-radius:99px!important;background:rgba(24,153,190,.1)!important;color:#8ceaff!important;font-size:9px!important;font-weight:950!important;letter-spacing:1.1px!important;}}
+.notice{{border:1px solid rgba(86,203,234,.18)!important;border-radius:12px!important;background:linear-gradient(110deg,rgba(17,119,151,.13),rgba(63,80,155,.07))!important;color:#c3dce9!important;box-shadow:inset 3px 0 rgba(87,220,255,.45)!important;}}
+button,.button{{min-height:40px!important;padding:10px 15px!important;border:1px solid rgba(104,226,255,.24)!important;border-radius:10px!important;background:linear-gradient(115deg,#087fa5,#126c9b)!important;color:#f1fcff!important;font-size:12px!important;font-weight:850!important;box-shadow:0 7px 20px rgba(0,128,172,.15)!important;transition:transform .18s ease,border-color .18s ease,filter .18s ease,box-shadow .18s ease!important;}}
+button:hover,.button:hover{{transform:translateY(-1px)!important;filter:brightness(1.12)!important;border-color:rgba(104,226,255,.44)!important;box-shadow:0 10px 25px rgba(0,154,200,.2)!important;}}button.secondary,.button.secondary{{border-color:rgba(115,174,205,.18)!important;background:rgba(21,44,63,.82)!important;color:#c6e0ed!important;box-shadow:none!important;}}button.danger,.button.danger{{border-color:rgba(255,115,143,.22)!important;background:linear-gradient(115deg,#96324c,#64253e)!important;color:#fff!important;}}
+input[type=text],input[type=password],input[type=search],input[type=number],input[type=email],input[type=date],input[type=time],input[type=url],input[type=tel],select,textarea,form input:not([type=checkbox]):not([type=radio]):not([type=hidden]){{width:100%!important;max-width:100%!important;min-height:41px!important;padding:10px 12px!important;border:1px solid rgba(103,188,220,.18)!important;border-radius:10px!important;background:rgba(3,13,24,.82)!important;color:#eaf7ff!important;font:inherit!important;}}
+input:focus,select:focus,textarea:focus{{border-color:rgba(81,218,255,.62)!important;box-shadow:0 0 0 3px rgba(61,195,231,.1)!important;outline:none!important;}}input::placeholder,textarea::placeholder{{color:#67869b!important;}}
+label{{color:#b4cad8!important;font-size:12px!important;font-weight:750!important;line-height:1.55!important;}}form label{{margin:13px 0 6px!important;}}form .check,.role-option{{border:1px solid rgba(104,190,220,.14)!important;border-radius:10px!important;background:rgba(15,65,87,.1)!important;}}input[type=checkbox],input[type=radio]{{accent-color:#55dcff!important;}}
+.section-nav{{gap:7px!important;padding:10px!important;border:1px solid rgba(101,188,220,.14)!important;border-radius:13px!important;background:rgba(7,21,35,.76)!important;}}.section-nav a{{border:1px solid transparent!important;border-radius:9px!important;background:rgba(21,73,95,.18)!important;color:#a9d8e9!important;font-size:11px!important;}}
+table{{width:100%!important;border:1px solid rgba(100,187,220,.14)!important;border-radius:12px!important;background:rgba(3,14,25,.45)!important;}}th{{background:rgba(21,95,121,.24)!important;color:#91e7f7!important;font-size:10px!important;font-weight:900!important;letter-spacing:.8px!important;text-transform:uppercase!important;}}td,th{{padding:11px 13px!important;border-bottom:1px solid rgba(100,187,220,.1)!important;}}tr:hover td{{background:rgba(34,150,182,.045)!important;}}
+code{{border:1px solid rgba(103,188,220,.15)!important;border-radius:7px!important;background:#061321!important;color:#8ceaff!important;}}:focus-visible{{outline:2px solid #65e5ff!important;outline-offset:3px!important;}}footer{{color:#66849a!important;}}
+@media(max-width:1100px){{.top-nav{{padding:0 16px!important;gap:7px!important;}}.top-nav::after{{display:none!important;}}.cursor-controls{{display:none!important;}}}}
+@media(max-width:899px){{body{{padding:70px 0 0!important;}}.top-nav{{height:70px!important;padding:0 13px!important;}}.top-nav .brand-mark{{font-size:14px!important;}}.top-nav .brand-mark .muted{{display:none!important;}}.module-nav{{position:relative!important;top:auto!important;left:auto!important;bottom:auto!important;width:auto!important;height:auto!important;max-height:270px!important;margin:0 12px 14px!important;padding:12px!important;border:1px solid rgba(91,192,226,.16)!important;border-radius:14px!important;}}.module-nav-list{{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;gap:4px!important;}}.module-nav-group-title{{flex:0 0 100%!important;margin-top:8px!important;}}.module-nav-link{{flex:0 0 auto!important;width:auto!important;min-height:32px!important;white-space:nowrap!important;}}main{{margin:0 auto!important;padding:18px 16px 45px!important;}}}}
+@media(max-width:560px){{body{{padding-top:62px!important;}}.top-nav{{height:62px!important;padding:0 8px!important;gap:5px!important;}}.top-nav .brand-mark{{font-size:12px!important;letter-spacing:1px!important;}}.top-nav a.nav-server,.top-nav a:not(.brand-mark){{min-height:32px!important;padding:6px 8px!important;font-size:9px!important;}}.top-nav .nav-logout-button{{min-height:32px!important;padding:6px 8px!important;font-size:9px!important;}}.module-nav{{max-height:230px!important;margin:0 7px 10px!important;padding:9px!important;}}.module-nav-title{{padding:5px 7px 9px!important;}}main{{padding:14px 10px 38px!important;}}.card{{padding:16px!important;border-radius:13px!important;}}.iw-hero{{padding:22px 17px!important;border-radius:16px!important;}}.iw-hero h1{{font-size:27px!important;}}.iw-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;}}.iw-metrics>div{{padding:11px!important;}}.iw-metrics strong{{font-size:21px!important;}}.iw-card-grid{{grid-template-columns:1fr!important;}}.iw-heading{{align-items:flex-start!important;flex-direction:column!important;}}.grid{{grid-template-columns:1fr!important;}}}}
+@media(prefers-reduced-motion:reduce){{html{{scroll-behavior:auto!important;}}body::before{{display:none!important;}}.card,.iw-module-card,.iw-popular-card,button,.button,.module-nav-link{{transition:none!important;}}.card:hover,button:hover,.button:hover{{transform:none!important;}}#iw-animated-cursor,.iw-spark{{display:none!important;}}}}
+
+
+
+/* IRONWOLF // FULL-SITE VISUAL SYSTEM — applies across every dashboard route */
+:root{{--bg:#050b16;--panel:#0d1929;--panel2:#11243a;--text:#eaf6ff;--muted:#91a9bf;--accent:#50e4ff;--accent2:#a5f2ff;--border:rgba(91,211,245,.19);--shadow:0 24px 70px rgba(0,0,0,.38);--glow:rgba(42,191,238,.16);}}
+html{{background:#050b16;}}
+body{{background:radial-gradient(ellipse at 12% -8%,rgba(0,205,255,.19),transparent 31%),radial-gradient(ellipse at 92% 8%,rgba(92,88,255,.16),transparent 28%),radial-gradient(ellipse at 50% 110%,rgba(0,145,190,.09),transparent 40%),linear-gradient(145deg,#071321 0%,#050b16 55%,#080d1b 100%)!important;background-attachment:fixed!important;}}
+.top-nav{{position:sticky!important;top:0!important;z-index:100!important;min-height:76px!important;padding:13px clamp(18px,4vw,56px)!important;gap:12px!important;border-bottom:1px solid rgba(92,222,255,.2)!important;background:rgba(5,14,26,.88)!important;backdrop-filter:blur(24px) saturate(150%)!important;box-shadow:0 12px 40px rgba(0,0,0,.28),0 1px rgba(255,255,255,.035) inset!important;}}
+.top-nav .brand-mark{{font-size:20px!important;font-weight:1000!important;letter-spacing:2px!important;color:#effcff!important;text-shadow:0 0 24px rgba(68,221,255,.3)!important;}}
+.top-nav a.nav-server,.top-nav a.nav-admin-premium,.top-nav>a:not(.brand-mark){{padding:9px 13px!important;border:1px solid rgba(95,203,235,.2)!important;border-radius:12px!important;background:linear-gradient(145deg,rgba(23,57,79,.78),rgba(12,30,48,.84))!important;color:#cceeff!important;font-size:12px!important;font-weight:850!important;}}
+.top-nav a.nav-server:hover,.top-nav a.nav-admin-premium:hover{{border-color:rgba(82,225,255,.65)!important;background:rgba(28,103,135,.38)!important;box-shadow:0 0 22px rgba(43,190,235,.15)!important;}}
+main{{max-width:1480px!important;margin:0 auto!important;padding:42px clamp(18px,4vw,58px) 76px!important;}}
+main>h1{{font-size:clamp(32px,4vw,48px)!important;font-weight:950!important;letter-spacing:-1.6px!important;color:#f1fbff!important;text-shadow:0 8px 35px rgba(47,199,245,.12)!important;}}
+main>h2,.dashboard-group-title{{margin:34px 0 16px!important;font-size:clamp(19px,2vw,25px)!important;font-weight:900!important;letter-spacing:-.55px!important;color:#e5f7ff!important;}}
+.card{{position:relative!important;isolation:isolate!important;padding:clamp(20px,2.4vw,30px)!important;margin:18px 0!important;border:1px solid rgba(101,188,222,.2)!important;border-radius:22px!important;background:linear-gradient(145deg,rgba(15,34,53,.96),rgba(8,19,33,.97))!important;box-shadow:0 18px 54px rgba(0,0,0,.27),inset 0 1px rgba(255,255,255,.035)!important;backdrop-filter:blur(18px)!important;}}
+.card::before{{height:2px!important;background:linear-gradient(90deg,#50e4ff,#668bff 48%,rgba(167,107,255,.2),transparent)!important;opacity:1!important;}}
+.card::after{{right:-85px!important;top:-110px!important;width:220px!important;height:220px!important;background:radial-gradient(circle,rgba(48,195,242,.12),transparent 70%)!important;filter:none!important;}}
+.card h2{{color:#eaf8ff!important;font-weight:900!important;}}
+.card h3{{color:#72eaff!important;font-size:12px!important;letter-spacing:1.35px!important;}}
+.grid{{gap:18px!important;}}
+.grid>a.card,.dashboard-card{{min-height:164px!important;border-color:rgba(94,194,228,.22)!important;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease!important;}}
+.grid>a.card:hover,.dashboard-card:hover{{transform:translateY(-4px)!important;border-color:rgba(83,222,255,.55)!important;box-shadow:0 24px 60px rgba(0,0,0,.36),0 0 25px rgba(41,184,229,.08)!important;}}
+.dashboard-metric{{border:1px solid rgba(89,207,239,.22)!important;border-radius:17px!important;padding:19px!important;background:linear-gradient(145deg,rgba(18,48,69,.82),rgba(9,24,41,.9))!important;box-shadow:inset 0 1px rgba(255,255,255,.035)!important;}}
+.dashboard-metric strong{{color:#82efff!important;font-size:clamp(25px,3vw,34px)!important;font-weight:950!important;}}
+button,.button,input[type=submit],input[type=button]{{min-height:42px!important;border:1px solid rgba(104,224,255,.36)!important;border-radius:12px!important;background:linear-gradient(115deg,#37c9e8,#477ff0)!important;color:#041321!important;font-weight:900!important;letter-spacing:.1px!important;box-shadow:0 8px 24px rgba(39,165,220,.16)!important;transition:transform .18s ease,filter .18s ease,box-shadow .18s ease!important;}}
+button:hover,.button:hover,input[type=submit]:hover,input[type=button]:hover{{transform:translateY(-2px)!important;filter:brightness(1.1)!important;box-shadow:0 12px 30px rgba(39,165,220,.24)!important;}}
+button.secondary,.button.secondary{{border-color:rgba(111,194,226,.23)!important;background:linear-gradient(145deg,#18334b,#102338)!important;color:#d9f4ff!important;box-shadow:none!important;}}
+button.danger,.button.danger{{background:linear-gradient(115deg,#e45b75,#a93257)!important;color:#fff!important;}}
+input[type=text],input[type=password],input[type=search],input[type=email],input[type=number],select,textarea{{min-height:44px!important;border:1px solid rgba(103,185,219,.24)!important;border-radius:12px!important;background:rgba(4,14,25,.86)!important;color:#eaf8ff!important;}}
+input:focus,select:focus,textarea:focus{{border-color:#4edfff!important;box-shadow:0 0 0 3px rgba(60,204,240,.12),0 0 24px rgba(52,189,233,.08)!important;}}
+label{{color:#c8e5f4!important;font-weight:800!important;}}
+table{{border-collapse:separate!important;border-spacing:0!important;overflow:hidden!important;border:1px solid rgba(92,193,226,.19)!important;border-radius:15px!important;background:rgba(7,20,34,.55)!important;}}
+th{{background:rgba(30,79,105,.55)!important;color:#bcefff!important;font-size:11px!important;text-transform:uppercase!important;letter-spacing:.8px!important;}}
+td,th{{border-color:rgba(100,182,214,.12)!important;padding:12px 14px!important;}}
+tr:hover td{{background:rgba(47,164,203,.055)!important;}}
+.module-nav{{border:1px solid rgba(91,200,232,.2)!important;border-radius:18px!important;overflow:hidden!important;box-shadow:0 16px 40px rgba(0,0,0,.24)!important;}}
+.module-nav-link{{border:1px solid transparent!important;color:#a9c5d8!important;}}
+.module-nav-link:hover{{background:rgba(42,147,183,.13)!important;color:#e4faff!important;}}
+.module-nav-link.is-active,.module-nav-link.active,.module-nav-link[aria-current="page"]{{border-color:rgba(86,222,255,.32)!important;background:linear-gradient(100deg,rgba(49,189,224,.2),rgba(61,106,177,.12))!important;color:#a6f1ff!important;box-shadow:inset 3px 0 #55dfff!important;}}
+.pill{{border:1px solid rgba(81,221,255,.28)!important;border-radius:999px!important;background:rgba(39,175,211,.1)!important;color:#8cecff!important;font-size:10px!important;font-weight:900!important;letter-spacing:1px!important;}}
+.notice{{border:1px solid rgba(89,201,232,.2)!important;border-left:3px solid #50dfff!important;border-radius:13px!important;background:rgba(8,28,44,.78)!important;color:#c8e7f4!important;padding:14px 17px!important;}}
+hr{{border:0!important;border-top:1px solid rgba(100,190,222,.17)!important;}}
+@media(max-width:850px){{.top-nav{{min-height:64px!important;padding:10px 14px!important;}}main{{padding:26px 15px 50px!important;}}.card{{border-radius:17px!important;padding:19px!important;}}}}
+@media(prefers-reduced-motion:reduce){{*,*::before,*::after{{scroll-behavior:auto!important;transition:none!important;}}}}
+
+/* IRONWOLF // LANDING + DASHBOARD REDESIGN — strong structural visual hierarchy */
+main:has(.hero){{max-width:1380px!important;padding-top:34px!important;}}
+.hero.card{{isolation:isolate!important;min-height:320px!important;padding:clamp(28px,5vw,58px)!important;margin:18px 0 30px!important;border:1px solid rgba(79,218,255,.32)!important;border-radius:26px!important;background:radial-gradient(ellipse at 86% 12%,rgba(0,218,255,.22),transparent 34%),radial-gradient(ellipse at 4% 100%,rgba(76,93,255,.18),transparent 38%),linear-gradient(125deg,#102b40 0%,#0b1c2d 52%,#0a1422 100%)!important;box-shadow:0 28px 80px rgba(0,0,0,.4),inset 0 1px rgba(255,255,255,.045)!important;}}
+.hero.card::before{{height:3px!important;background:linear-gradient(90deg,#50e6ff,#688bff,#a76bff,transparent)!important;opacity:1!important;}}
+.hero.card::after{{right:-70px!important;top:-95px!important;width:330px!important;height:330px!important;background:radial-gradient(circle,rgba(49,205,255,.18),rgba(67,104,255,.06) 48%,transparent 70%)!important;filter:none!important;}}
+.hero.card h1{{max-width:850px!important;margin:15px 0 16px!important;font-size:clamp(36px,5.4vw,62px)!important;font-weight:950!important;letter-spacing:-2px!important;line-height:1.04!important;text-wrap:balance!important;color:#f2fbff!important;text-shadow:0 8px 36px rgba(64,204,255,.13)!important;}}
+.hero.card>p{{max-width:760px!important;font-size:clamp(15px,1.5vw,18px)!important;line-height:1.75!important;color:#b8d2e3!important;}}
+.hero .pill{{padding:8px 13px!important;border:1px solid rgba(90,229,255,.35)!important;background:rgba(38,192,226,.1)!important;color:#85edff!important;font-size:10px!important;letter-spacing:1.5px!important;}}
+.hero .notice{{max-width:850px!important;margin:20px 0!important;padding:15px 18px!important;border:1px solid rgba(95,208,235,.19)!important;border-left:3px solid #55dfff!important;border-radius:13px!important;background:rgba(3,14,25,.52)!important;color:#c7e1ef!important;}}
+.hero .button,.hero a.button{{min-height:46px!important;margin:10px 8px 0 0!important;padding:12px 18px!important;border:1px solid rgba(102,229,255,.42)!important;border-radius:12px!important;background:linear-gradient(115deg,#49d9f4,#4387f4)!important;color:#03121d!important;font-size:12px!important;font-weight:950!important;box-shadow:0 9px 26px rgba(45,180,236,.18)!important;}}
+.hero .button.secondary,.hero a.button.secondary{{border-color:rgba(117,194,225,.2)!important;background:rgba(20,52,73,.8)!important;color:#d4efff!important;box-shadow:none!important;}}
+main:has(.server-card)>h2{{display:flex!important;align-items:center!important;gap:12px!important;margin:28px 0 14px!important;font-size:clamp(20px,2.2vw,27px)!important;font-weight:950!important;letter-spacing:-.6px!important;color:#eaf8ff!important;}}
+main:has(.server-card)>.grid{{grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr))!important;gap:17px!important;align-items:stretch!important;}}
+.server-card{{position:relative!important;isolation:isolate!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;min-height:220px!important;padding:22px!important;margin:0!important;overflow:hidden!important;border:1px solid rgba(99,191,224,.2)!important;border-radius:19px!important;background:linear-gradient(145deg,rgba(15,35,53,.97),rgba(8,19,32,.98))!important;box-shadow:0 14px 38px rgba(0,0,0,.22)!important;text-decoration:none!important;transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease!important;}}
+.server-card::before{{height:2px!important;background:linear-gradient(90deg,#56e3ff,#6d8dff,transparent)!important;opacity:.85!important;}}
+.server-card::after{{right:-90px!important;top:-105px!important;width:210px!important;height:210px!important;background:radial-gradient(circle,rgba(57,187,238,.13),transparent 70%)!important;filter:none!important;}}
+.server-card:hover{{transform:translateY(-5px)!important;border-color:rgba(87,221,255,.55)!important;box-shadow:0 24px 54px rgba(0,0,0,.36),0 0 28px rgba(47,185,235,.08)!important;}}
+.server-card>div:first-child{{position:relative!important;z-index:1!important;min-height:78px!important;}}
+.server-card img,.server-card>div:first-child>div[aria-hidden="true"]{{width:66px!important;height:66px!important;border:1px solid rgba(116,217,245,.25)!important;border-radius:17px!important;box-shadow:0 8px 24px rgba(0,0,0,.28)!important;}}
+.server-card h2{{margin:8px 0 0!important;color:#f0f9ff!important;font-size:18px!important;font-weight:900!important;letter-spacing:-.3px!important;}}
+.server-card p{{position:relative!important;z-index:1!important;margin:14px 0 18px!important;color:#91aec2!important;font-size:12px!important;line-height:1.65!important;}}
+.server-card>strong{{position:relative!important;z-index:1!important;display:inline-flex!important;align-items:center!important;gap:8px!important;align-self:flex-start!important;margin-top:auto!important;padding:9px 12px!important;border:1px solid rgba(82,218,255,.23)!important;border-radius:10px!important;background:rgba(33,147,185,.12)!important;color:#8cecff!important;font-size:11px!important;font-weight:950!important;}}
+.server-card .pill{{display:inline-flex!important;padding:5px 8px!important;border:1px solid rgba(78,232,181,.2)!important;border-radius:99px!important;background:rgba(38,194,143,.08)!important;color:#7cebc0!important;font-size:9px!important;letter-spacing:.8px!important;}}
+main:has(.module-nav){{max-width:1500px!important;padding-top:26px!important;}}
+.module-nav{{border-right:1px solid rgba(83,203,235,.23)!important;background:linear-gradient(180deg,#091a29 0%,#07111d 100%)!important;}}
+.module-nav-title{{margin-bottom:10px!important;padding:12px!important;border:1px solid rgba(83,203,235,.16)!important;border-radius:12px!important;background:linear-gradient(110deg,rgba(29,126,160,.17),rgba(33,66,113,.12))!important;}}
+.module-nav-link{{min-height:40px!important;margin:2px 0!important;padding:9px 12px!important;border-radius:10px!important;font-size:12px!important;}}
+.module-nav-link.is-active,.module-nav-link.active,.module-nav-link[aria-current="page"]{{border-color:rgba(86,222,255,.35)!important;background:linear-gradient(100deg,rgba(49,189,224,.2),rgba(61,106,177,.12))!important;color:#a6f1ff!important;box-shadow:inset 3px 0 #55dfff,0 5px 20px rgba(0,0,0,.16)!important;}}
+@media(max-width:899px){{main:has(.hero){{padding-top:18px!important;}}.hero.card{{min-height:0!important;padding:25px 20px!important;border-radius:18px!important;}}.hero.card h1{{font-size:clamp(32px,8vw,46px)!important;letter-spacing:-1.2px!important;}}.server-card{{min-height:195px!important;}}}}
+@media(prefers-reduced-motion:reduce){{.server-card,.hero .button{{transition:none!important;}}}}
+
+
+/* IRONWOLF // GLOBAL HEADER + PAGE OFFSET FIX */
+body{{padding-top:76px!important;}}
+body:not(:has(.module-nav)){{padding-left:0!important;}}
+.top-nav{{position:fixed!important;top:0!important;left:0!important;right:0!important;inset:0 0 auto 0!important;width:100%!important;max-width:none!important;height:76px!important;min-height:76px!important;margin:0!important;padding:0 clamp(16px,2.4vw,38px)!important;box-sizing:border-box!important;display:flex!important;align-items:center!important;flex-wrap:nowrap!important;gap:10px!important;z-index:1000!important;border:0!important;border-bottom:1px solid rgba(89,207,239,.22)!important;border-radius:0!important;background:rgba(4,11,21,.94)!important;backdrop-filter:blur(24px) saturate(150%)!important;box-shadow:0 12px 38px rgba(0,0,0,.32)!important;overflow-x:auto!important;overflow-y:hidden!important;}}
+.top-nav .brand-mark{{flex:0 0 auto!important;margin:0 auto 0 0!important;}}
+.top-nav .nav-logout{{flex:0 0 auto!important;margin:0!important;}}
+.top-nav .cursor-controls{{flex:0 0 auto!important;}}
+main{{position:relative!important;z-index:1!important;}}
+@media(max-width:899px){{
+ body{{padding:70px 0 0!important;}}
+ .top-nav{{height:70px!important;min-height:70px!important;padding:0 13px!important;gap:7px!important;}}
+}}
+@media(max-width:560px){{
+ body{{padding:62px 0 0!important;}}
+ .top-nav{{height:62px!important;min-height:62px!important;padding:0 8px!important;gap:5px!important;}}
+}}
+
+
+/* IRONWOLF // MODULE SIDEBAR SCROLL FIX */
+.module-nav{{overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior-y:contain!important;-webkit-overflow-scrolling:touch!important;scrollbar-width:thin!important;scrollbar-color:#3b829e rgba(8,19,31,.35)!important;}}
+.module-nav-list{{min-height:0!important;}}
+.module-nav{{scroll-padding-block:16px!important;}}
+
+
+/* IRONWOLF // STARRY WOLF COMMAND UI */
+:root{{--bg:#101a31;--panel:#1a2a48;--panel2:#223858;--text:#f4f8ff;--muted:#b5c8e3;--accent:#9cecff;--accent2:#e1f8ff;--border:rgba(160,218,255,.34);--shadow:0 22px 65px rgba(2,9,25,.38);--glow:rgba(103,198,255,.24);}}
+body{{background:radial-gradient(ellipse at 50% -12%,rgba(113,190,255,.36),transparent 42%),radial-gradient(ellipse at 8% 30%,rgba(107,157,255,.2),transparent 34%),radial-gradient(ellipse at 92% 18%,rgba(143,226,255,.19),transparent 32%),linear-gradient(180deg,#172746 0%,#101b33 52%,#0b1428 100%)!important;background-attachment:fixed!important;}}
+body::before{{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.72;background-image:radial-gradient(2px 2px at 7% 13%,#fff 45%,transparent 60%),radial-gradient(1.5px 1.5px at 18% 72%,#dff8ff 45%,transparent 60%),radial-gradient(2px 2px at 29% 34%,#fff 45%,transparent 60%),radial-gradient(1px 1px at 41% 86%,#d9edff 45%,transparent 60%),radial-gradient(2px 2px at 53% 19%,#fff 45%,transparent 60%),radial-gradient(1.5px 1.5px at 64% 61%,#e6faff 45%,transparent 60%),radial-gradient(2px 2px at 77% 28%,#fff 45%,transparent 60%),radial-gradient(1px 1px at 89% 78%,#d9edff 45%,transparent 60%),radial-gradient(1.5px 1.5px at 96% 9%,#fff 45%,transparent 60%);background-size:380px 310px;animation:iwStarDrift 48s linear infinite;}}
+body::after{{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.36;background:radial-gradient(ellipse at 50% 0%,rgba(132,211,255,.2),transparent 58%),radial-gradient(ellipse at 80% 75%,rgba(101,148,255,.12),transparent 38%);animation:iwStarGlow 8s ease-in-out infinite alternate;}}
+.top-nav{{background:linear-gradient(100deg,rgba(15,28,52,.96),rgba(27,48,78,.96),rgba(15,28,52,.96))!important;border-bottom:1px solid rgba(160,226,255,.42)!important;box-shadow:0 8px 34px rgba(2,9,25,.34),0 0 22px rgba(112,202,255,.12)!important;}}
+.top-nav .brand-mark{{color:#f5fbff!important;letter-spacing:2px!important;text-shadow:0 0 18px rgba(137,224,255,.6)!important;}}
+.top-nav .brand-mark::first-letter{{color:#a7efff!important;}}
+nav a.nav-server,.top-nav a.nav-server{{background:linear-gradient(120deg,rgba(91,155,205,.24),rgba(62,100,154,.3))!important;border-color:rgba(163,222,255,.34)!important;color:#e3f7ff!important;}}
+.card{{background:linear-gradient(145deg,rgba(34,54,86,.96),rgba(23,39,66,.98))!important;border:1px solid rgba(158,211,246,.32)!important;border-radius:17px!important;box-shadow:0 18px 48px rgba(2,9,25,.3),inset 0 1px rgba(229,247,255,.09)!important;}}
+.card::before{{background:linear-gradient(90deg,rgba(167,235,255,.9),rgba(123,170,255,.18),transparent)!important;}}
+h1,h2,h3{{color:#f3f9ff!important;text-shadow:0 0 18px rgba(135,207,255,.15);}}
+p,.muted,small{{color:var(--muted);}}
+button,.button{{border:1px solid rgba(170,228,255,.4)!important;box-shadow:0 5px 18px rgba(3,12,30,.24),0 0 14px rgba(110,196,255,.08)!important;}}
+input,select,textarea{{background:rgba(10,22,43,.78)!important;color:#f4f9ff!important;border-color:rgba(157,207,244,.32)!important;}}
+input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
+.pill,.badge{{background:rgba(117,190,238,.18)!important;border-color:rgba(161,221,255,.38)!important;color:#e6f8ff!important;}}
+.module-nav{{background:linear-gradient(180deg,rgba(25,43,72,.98),rgba(15,28,50,.98))!important;border-color:rgba(154,212,248,.26)!important;}}
+.module-nav a.active,.module-nav a[aria-current="page"]{{background:rgba(122,194,238,.2)!important;color:#f1fbff!important;box-shadow:inset 3px 0 #a5eaff,0 0 16px rgba(124,202,255,.12)!important;}}
+.dashboard-metric{{background:linear-gradient(145deg,rgba(39,64,100,.96),rgba(23,41,70,.97))!important;border-color:rgba(157,215,251,.3)!important;}}
+::selection{{background:rgba(144,222,255,.38);color:#fff;}}
+@keyframes iwStarDrift{{from{{background-position:0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0;}}to{{background-position:0 310px,0 310px,0 310px,0 310px,0 310px,0 310px,0 310px,0 310px,0 310px;}}}}
+@keyframes iwStarGlow{{0%{{opacity:.22;}}100%{{opacity:.5;}}}}
+@media(prefers-reduced-motion:no-preference){{.card,.dashboard-card,button,.button{{transition:transform .24s ease,border-color .24s ease,box-shadow .24s ease!important;}}.grid>a.card:hover{{transform:translateY(-3px)!important;border-color:rgba(180,237,255,.62)!important;box-shadow:0 24px 60px rgba(2,9,25,.38),0 0 24px rgba(126,210,255,.14)!important;}}}}
+@media(prefers-reduced-motion:reduce){{body::before,body::after{{animation:none!important;}}}}
+ 
+{home_motion_css}
+/* Unified IronWolf design system: one palette, one surface language, one control style. */
+:root{{
+  --iw-surface:var(--panel,#101d31);
+  --iw-surface-raised:var(--panel2,#172842);
+  --iw-control-bg:rgba(5,14,27,.82);
+  --iw-radius:16px;
+  --iw-radius-small:11px;
+  --iw-focus:rgba(125,211,252,.22);
+}}
+body{{background:radial-gradient(ellipse at 12% 0%,var(--glow,rgba(56,189,248,.12)),transparent 38%),var(--bg,#08111f)!important;color:var(--text,#edf6ff);}}
+.top-nav{{background:rgba(8,17,31,.96)!important;border-bottom:1px solid var(--border)!important;box-shadow:0 8px 26px rgba(0,0,0,.24)!important;}}
+.module-nav{{background:linear-gradient(180deg,var(--iw-surface),var(--bg))!important;border-color:var(--border)!important;}}
+.module-nav-link{{border-radius:10px!important;}}
+.module-nav-link:hover,.module-nav-link.is-active,.module-nav-link[aria-current="page"]{{border-color:var(--accent)!important;}}
+.card,.dashboard-metric,.command-group,.iw-module-card,.iw-popular-card,.scnx-panel{{background:linear-gradient(145deg,var(--iw-surface-raised),var(--iw-surface))!important;border:1px solid var(--border)!important;border-radius:var(--iw-radius)!important;box-shadow:0 12px 32px rgba(0,0,0,.22)!important;}}
+.card::before{{background:linear-gradient(90deg,var(--accent),transparent)!important;}}
+.card::after{{pointer-events:none;}}
+.notice,.section-nav,.ticket-nav,.protection-group,.protection-card{{background:rgba(8,20,36,.72)!important;border:1px solid var(--border)!important;border-radius:var(--iw-radius-small)!important;}}
+button,.button{{border:1px solid rgba(255,255,255,.12)!important;border-radius:var(--iw-radius-small)!important;background:var(--iw-btn-primary,linear-gradient(120deg,var(--accent),var(--accent2)))!important;color:#071321!important;box-shadow:0 6px 18px rgba(0,0,0,.2)!important;font-weight:850!important;}}
+button.secondary,.button.secondary{{background:var(--iw-btn-secondary,#26364f)!important;color:var(--text)!important;border-color:var(--border)!important;box-shadow:none!important;}}
+button.danger,.button.danger{{background:var(--iw-btn-danger,#a93257)!important;color:#fff!important;}}
+button:disabled,.button[aria-disabled="true"]{{opacity:.48;cursor:not-allowed;transform:none!important;}}
+input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea{{background:var(--iw-control-bg)!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:var(--iw-radius-small)!important;}}
+input:focus,select:focus,textarea:focus{{outline:none!important;border-color:var(--accent)!important;box-shadow:0 0 0 3px var(--iw-focus)!important;}}
+label{{color:var(--text)!important;}}
+h1,h2,h3{{color:var(--text);}}
+table{{width:100%;border-collapse:collapse;border:1px solid var(--border);border-radius:12px;overflow:hidden;}}
+th{{background:var(--iw-surface-raised);color:var(--text);}}
+td,th{{border-bottom:1px solid var(--border);}}
+a{{text-underline-offset:3px;}}
+a:focus-visible,button:focus-visible,.button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{{outline:2px solid var(--accent)!important;outline-offset:3px;}}
+@media(max-width:899px){{main{{padding-left:15px!important;padding-right:15px!important;}}.card{{padding:19px!important;}}}}
+@media(prefers-reduced-motion:reduce){{*,*::before,*::after{{scroll-behavior:auto!important;transition:none!important;animation:none!important;}}}}
+{page_styles_css}</style></head><body class="{home_motion_class}">{nav}<main id="main-content" tabindex="-1">{body}</main>
+<aside class="iw-site-corner" aria-label="IronWolf website information">
+  <a class="iw-copyright-toggle" href="/copyright">© Copyright</a>
+  <a class="iw-corner-invite" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join our Discord</a>
+</aside>
+
+{_selection_menu_script()}
 <script>
 (function(){{
- if(document.documentElement.lang==='de'){{
-   const pending=new Set();let timer=null;
+ const pending=new Set();let timer=null;
    const skip=new Set(['SCRIPT','STYLE','CODE','PRE','TEXTAREA','NOSCRIPT']);
    function collect(root){{
      if(!root)return;
@@ -1476,16 +1659,36 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
    }}
    const observer=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(collect)));
    observer.observe(document.documentElement,{{subtree:true,childList:true}});
- }}
- const languageToggle=document.getElementById('iw-language-toggle');
- if(languageToggle){{
-   languageToggle.addEventListener('click',function(){{
-     const current=document.documentElement.lang==='de'?'de':'en';
-     const next=current==='en'?'de':'en';
-     document.cookie='iw_dashboard_language='+next+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure';
-     window.location.reload();
-   }});
- }}
+}})();
+</script>
+<script>
+(function () {{
+  // Keep the user's position when a dashboard form saves and redirects/reloads.
+  try {{
+    history.scrollRestoration = 'manual';
+    const key = 'ironwolf-dashboard-scroll:' + location.pathname;
+    const saved = sessionStorage.getItem(key);
+    if (saved !== null) {{
+      sessionStorage.removeItem(key);
+      const position = Number(saved);
+      if (Number.isFinite(position) && position >= 0) {{
+        requestAnimationFrame(function () {{
+          requestAnimationFrame(function () {{ window.scrollTo(0, position); }});
+        }});
+      }}
+    }}
+    function rememberPosition() {{
+      sessionStorage.setItem(key, String(window.scrollY || window.pageYOffset || 0));
+    }}
+    document.addEventListener('submit', rememberPosition, true);
+    window.addEventListener('pagehide', rememberPosition);
+  }} catch (error) {{
+    // Scroll restoration is an enhancement; never block dashboard forms.
+  }}
+}})();
+</script>
+<script>
+(function(){{
  const picker=document.getElementById('iw-cursor-choice');if(!picker)return;
  const sizePicker=document.getElementById('iw-cursor-size');const sizeOutput=document.getElementById('iw-cursor-size-value');
  const art={{
@@ -1498,18 +1701,19 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
  }};
 
  function apply(name){{
-  const value=art[name]?name:'wolf';
+  const value=(name==='default'||art[name])?name:'default';
   picker.value=value;
+  document.documentElement.classList.toggle('iw-custom-cursor',value!=='default');
   // The DOM follower is updated after initialization and on selection changes.
  }}
- let saved='wolf';try{{saved=localStorage.getItem('ironwolf-cursor')||'wolf';}}catch(e){{}}
+ let saved='default';try{{saved=localStorage.getItem('ironwolf-cursor')||'default';}}catch(e){{}}
  apply(saved);
  // Animated DOM cursor keeps the selected artwork visible while moving, including on browsers
  // that do not support custom SVG cursor images.
  const follower=document.createElement('div');follower.id='iw-animated-cursor';
  follower.setAttribute('aria-hidden','true');
  const followerStyle=document.createElement('style');
- followerStyle.textContent='#iw-animated-cursor{{position:fixed;left:0;top:0;width:36px;height:36px;z-index:2147483647;pointer-events:none;display:none;transform:translate(-4px,-4px);filter:drop-shadow(0 0 8px rgba(139,157,255,.62));animation:iwCursorDrift 2.8s ease-in-out infinite;transform-origin:50% 55%;will-change:transform,filter}}#iw-animated-cursor svg{{display:block;width:36px;height:36px;transition:filter .2s ease}}#iw-animated-cursor.iw-over-link{{animation:iwCursorPounce .72s cubic-bezier(.2,.8,.25,1) infinite;filter:drop-shadow(0 0 15px rgba(91,235,255,1)) drop-shadow(0 0 25px rgba(91,235,255,.55))}}#iw-animated-cursor.iw-over-link:after{{content:"";position:absolute;inset:-7px;border:2px solid rgba(91,235,255,.85);border-radius:45% 55% 50% 50%;animation:iwCursorPulse .9s ease-out infinite;pointer-events:none}}@keyframes iwCursorDrift{{0%,100%{{transform:translate(-18%,-18%) rotate(-5deg) scale(.98);filter:drop-shadow(0 0 5px rgba(139,157,255,.45))}}50%{{transform:translate(-18%,-24%) rotate(5deg) scale(1.08);filter:drop-shadow(0 0 13px rgba(139,157,255,.95))}}}}@keyframes iwCursorPounce{{0%,100%{{transform:translate(-18%,-18%) rotate(-12deg) scale(.9)}}35%{{transform:translate(-18%,-34%) rotate(8deg) scale(1.22)}}65%{{transform:translate(-18%,-12%) rotate(-4deg) scale(1.08)}}}}@keyframes iwCursorPulse{{0%{{transform:scale(.72) rotate(0);opacity:.95}}100%{{transform:scale(1.55) rotate(90deg);opacity:0}}}}@media(hover:hover) and (pointer:fine){{html,html body,html body *{{cursor:none!important}}#iw-animated-cursor{{display:block}}}}@media(prefers-reduced-motion:reduce){{#iw-animated-cursor{{animation:none!important}}}}';
+ followerStyle.textContent='#iw-animated-cursor{{position:fixed;left:0;top:0;width:36px;height:36px;z-index:2147483647;pointer-events:none;display:none;transform:translate(-4px,-4px);filter:drop-shadow(0 0 8px rgba(139,157,255,.62));animation:iwCursorDrift 2.8s ease-in-out infinite;transform-origin:50% 55%;will-change:transform,filter}}#iw-animated-cursor svg{{display:block;width:36px;height:36px;transition:filter .2s ease}}#iw-animated-cursor.iw-over-link{{animation:iwCursorPounce .72s cubic-bezier(.2,.8,.25,1) infinite;filter:drop-shadow(0 0 15px rgba(91,235,255,1)) drop-shadow(0 0 25px rgba(91,235,255,.55))}}#iw-animated-cursor.iw-over-link:after{{content:"";position:absolute;inset:-7px;border:2px solid rgba(91,235,255,.85);border-radius:45% 55% 50% 50%;animation:iwCursorPulse .9s ease-out infinite;pointer-events:none}}@keyframes iwCursorDrift{{0%,100%{{transform:translate(-18%,-18%) rotate(-5deg) scale(.98);filter:drop-shadow(0 0 5px rgba(139,157,255,.45))}}50%{{transform:translate(-18%,-24%) rotate(5deg) scale(1.08);filter:drop-shadow(0 0 13px rgba(139,157,255,.95))}}}}@keyframes iwCursorPounce{{0%,100%{{transform:translate(-18%,-18%) rotate(-12deg) scale(.9)}}35%{{transform:translate(-18%,-34%) rotate(8deg) scale(1.22)}}65%{{transform:translate(-18%,-12%) rotate(-4deg) scale(1.08)}}}}@keyframes iwCursorPulse{{0%{{transform:scale(.72) rotate(0);opacity:.95}}100%{{transform:scale(1.55) rotate(90deg);opacity:0}}}}@media(hover:hover) and (pointer:fine){{html.iw-custom-cursor,html.iw-custom-cursor body,html.iw-custom-cursor body *{{cursor:none!important}}html.iw-custom-cursor #iw-animated-cursor{{display:block!important}}}}@media(prefers-reduced-motion:reduce){{#iw-animated-cursor{{animation:none!important}}}}';
  document.head.appendChild(followerStyle);document.body.appendChild(follower);
  const linkArt='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="pawGlow" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eaffff"/><stop offset=".55" stop-color="#67edff"/><stop offset="1" stop-color="#3187ff"/></linearGradient></defs><path d="M13 25c-4 0-7 4-7 8 0 4 3 7 7 6l5-2h12l5 2c4 1 7-2 7-6 0-4-3-8-7-8-4 0-5 3-8 3s-4-3-8-3Z" fill="url(#pawGlow)" stroke="#123b64" stroke-width="1.8"/><ellipse cx="10" cy="17" rx="4" ry="6" transform="rotate(-25 10 17)" fill="#9ff7ff" stroke="#123b64"/><ellipse cx="20" cy="11" rx="4" ry="6" transform="rotate(-8 20 11)" fill="#9ff7ff" stroke="#123b64"/><ellipse cx="30" cy="11" rx="4" ry="6" transform="rotate(8 30 11)" fill="#9ff7ff" stroke="#123b64"/><ellipse cx="39" cy="17" rx="4" ry="6" transform="rotate(25 39 17)" fill="#9ff7ff" stroke="#123b64"/><path d="m18 32 6 3 6-3" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg>';
  let overInteractive=false;
@@ -1527,11 +1731,11 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
  document.addEventListener('mousemove',moveCursor,{{passive:true}});
  document.addEventListener('pointerover',function(event){{setInteractiveState(event.target);}},{{passive:true}});
  document.addEventListener('pointerout',function(event){{setInteractiveState(event.relatedTarget);}},{{passive:true}});
- picker.addEventListener('change',function(){{apply(this.value);if(!overInteractive){{follower.innerHTML=art[picker.value]||art.wolf;applyCursorSize(cursorSize);}}try{{localStorage.setItem('ironwolf-cursor',this.value);}}catch(e){{}}}});
+ picker.addEventListener('change',function(){{apply(this.value);if(this.value!=='default'&&!overInteractive){{follower.innerHTML=art[picker.value]||art.wolf;applyCursorSize(cursorSize);}}try{{localStorage.setItem('ironwolf-cursor',this.value);}}catch(e){{}}}});
  // Lightweight sparkle trail; capped and disabled for reduced-motion preferences.
  const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  const touch=window.matchMedia&&window.matchMedia('(pointer: coarse)').matches;
- if(!reduce&&!touch){{
+ if(!reduce&&!touch&&picker.value!=='default'){{
   let last=0,active=0;
   document.addEventListener('pointermove',function(event){{
    const now=performance.now();if(now-last<48||active>=14)return;last=now;active++;
@@ -1548,7 +1752,7 @@ code{{border-color:rgba(100,185,219,.17)!important;background:#07111d!important;
   }},{{passive:true}});
  }}
 }})();
-</script></body></html>"""
+</script><footer style="max-width:1240px;margin:0 auto;padding:0 24px 24px;text-align:center;color:#718096;font-size:12px;">IronWolf Website v{WEBSITE_VERSION}</footer></body></html>"""
 
 
 
@@ -1604,7 +1808,7 @@ def _selection_menu_script():
         return label.querySelector('input').checked;
       }).length;
       count.textContent = visible + ' Rollen angezeigt';
-      summary.textContent = selected + ' ausgewählt';
+      summary.textContent = selected + ' selected';
     }
     input.addEventListener('input', update);
     options.forEach(function (label) {
@@ -1644,6 +1848,7 @@ def _module_command_footer():
         "tickets": ("ticket", "support"),
         "messages": ("message", "nachricht", "panel", "button"),
         "actions": ("moderation", "moder", "security", "serverlogs", "controltools"),
+        "shifts": ("shift", "schicht"),
     }
     terms = terms_by_slug.get(slug)
     if not terms:
@@ -1685,84 +1890,73 @@ def _module_navigation():
         active = "starter"
     modules = (
         ("__ai_category__", "🏠 OVERVIEW", ""),
-        ("starter", "🏠 Dashboard overview", "?section=overview"),
-        ("timezone", "🌐 Bot-Zeitzone", "?section=timezone"),
+        ("starter", "🏠 Dashboard Overview", "?section=overview"),
+        ("server-backups", "🗄️ Server Backups", "/server-backups"),
+        ("timezone", "🌐 Bot Time Zone", "?section=timezone"),
 
-        ("__ai_category__", "👥 COMMUNITY & KOMMUNIKATION", ""),
-        ("welcome", "👋 Welcome & goodbye", "/welcome"),
-        ("birthdays", "🎂 Birthday calendar", "/birthdays"),
-        ("feedback", "💬 Anonymes Feedback", "/feedback"),
-        ("invite-tracker", "📨 Invite Tracker", "?section=invite_tracker#settings-panel"),
-        ("applications", "📝 Bewerbungen", "/applications"),
-        ("tickets", "🎟️ Support-Tickets", "/tickets"),
-        ("quick-support", "🆘 Schnell-Support", "/quick-support"),
-        ("messages", "✉️ Nachrichten-Editor", "/messages"),
+        ("__ai_category__", "👥 COMMUNITY & COMMUNICATION", ""),
+        ("welcome", "👋 Welcome & Goodbye", "/welcome"),
+        ("birthdays", "🎂 Birthday Calendar", "/birthdays"),
+        ("feedback", "💬 Anonymous Feedback", "/feedback"),
+        ("applications", "📝 Applications", "/applications"),
+        ("tickets", "🎟️ Support Tickets", "/tickets"),
+        ("quick-support", "🆘 Quick Support", "/quick-support"),
+        ("messages", "✉️ Message Editor", "/messages"),
 
-        ("__ai_category__", "🧑‍🤝‍🧑 TEAM & VERWALTUNG", ""),
-        ("team-management", "👥 Teamverwaltung", "/team-management"),
-        ("teamlist", "📋 Teamliste", "/teamlist"),
-        ("absence-management", "📅 Absences", "/absence-management"),
-        ("commands", "🎛️ Manage commands", "/commands"),
+        ("__ai_category__", "🧑‍🤝‍🧑 TEAM & MANAGEMENT", ""),
+        ("team-management", "👥 Team Management", "/team-management"),
+        ("teamlist", "📋 Team List", "/teamlist"),
+        ("absence-management", "📅 Absence Management", "/absence-management"),
+        ("commands", "🎛️ Manage Commands", "/commands"),
 
         ("__ai_category__", "🎭 ROLES & VERIFICATION", ""),
-        ("auto-role", "🎭 Auto roles", "/auto-role"),
-        ("auto-nickname", "🏷️ AutoNickname", "/auto-nickname"),
-        ("reaction-roles", "🔁 Reaction roles", "/reaction-roles"),
-        ("roles", "🎖️ Roles & rewards", "?section=roles#settings-panel"),
-        ("verification", "🔐 Member verification", "/verification"),
-        ("verified-accounts", "🎮 Gaming account verification", "/verified-accounts"),
+        ("auto-role", "🎭 Auto Roles", "/auto-role"),
+        ("auto-nickname", "🏷️ Auto Nickname", "/auto-nickname"),
+        ("reaction-roles", "🔁 Reaction Roles", "/reaction-roles"),
+        ("roles", "🎖️ Roles & Rewards", "?section=roles#settings-panel"),
+        ("verification", "🔐 Member Verification", "/verification"),
+        ("verified-accounts", "🎮 Gaming Account Verification", "/verified-accounts"),
+        ("invite-tracker", "📨 Invite Tracker (Free)", "?section=general#settings-panel"),
 
         ("__ai_category__", "⚙️ SERVER & ROLEPLAY", ""),
-        ("channels", "📡 Channels & logs", "?section=channels#settings-panel"),
-        ("rp-control", "🎭 RP Start / Stopp", "/rp-control"),
-        ("ausweis", "🪪 RP ID card", "/ausweis"),
-        ("property-sales", "🏡 Anwesenverkauf", "/property-sales"),
-        ("temporary-voice", "🔊 Temporary voice channels", "/temporary-voice"),
-        ("branding", "🎨 Server-Design", "/branding"),
-        ("custom-bot", "🤖 Bot-Profil anpassen", "/custom-bot"),
+        ("channels", "📡 Channels & Logs", "?section=channels#settings-panel"),
+        ("rp-control", "🎭 RP Start / Stop", "/rp-control"),
+        ("ausweis", "🪪 RP ID Card", "/ausweis"),
+        ("property-sales", "🏡 Property Sales", "/property-sales"),
+        ("temporary-voice", "🔊 Temporary Voice Channels", "/temporary-voice"),
+        ("branding", "🎨 Server Branding", "/branding"),
+        ("custom-bot", "🤖 Customize Bot Profile", "/custom-bot"),
 
-        ("__ai_category__", "🛡️ SICHERHEIT & MODERATION", ""),
+        ("__ai_category__", "🛡️ SECURITY & MODERATION", ""),
         ("security-lab", "🛡️ Security Center", "/security-lab"),
-        ("wolfshield", "🧱 Protection settings", "/wolfshield"),
         ("honeypot", "🍯 Honeypot", "/honeypot"),
-        ("ping-protection", "📡 Ping-Schutz", "/ping-protection"),
-        ("actions", "⚔️ Aktionszentrale", "/actions"),
+        ("ping-protection", "📡 Ping Protection", "/ping-protection"),
+        ("actions", "⚔️ Action Center", "/actions"),
 
-        ("__ai_category__", "📈 AUTOMATION & WIRTSCHAFT", ""),
-        ("automation", "📣 Automationen", "/automation"),
-        ("economy", "💰 Wirtschaft & Economy", "/economy"),
-        ("server-boost", "🚀 Server-Boosts", "/server-boost"),
-        ("shift-tracker", "⏱️ Schichtverwaltung", "/shifts"),
+        ("__ai_category__", "📈 AUTOMATION & ECONOMY", ""),
+        ("automation", "📣 Automations", "/automation"),
+        ("economy", "💰 Economy", "/economy"),
+        ("server-boost", "🚀 Server Boosts", "/server-boost"),
+        ("shift-tracker", "⏱️ Shift Management", "/shifts"),
 
-        ("__ai_category__", "🧠 KI & KREATIVITÄT", ""),
-        ("ai", "🧠 KI-Assistent & Wissen", "/ai"),
-        ("image-generator", "🖼️ Bildgenerierung", "/image-generator"),
+        ("__ai_category__", "🧠 AI & CREATIVITY", ""),
+        ("ai", "🧠 AI Assistant & Knowledge", "/ai"),
 
         ("__ai_category__", "🎮 GAMING", ""),
-        ("games", "🎮 IronWolf-Spiele", "/games"),
+        ("games", "🎮 IronWolf Games", "/games"),
 
-        ("__ai_category__", "📊 STATISTIK & SYSTEM", ""),
-        ("statts", "📊 Statts · Statistiken", "/statts"),
-        ("audit-log", "📜 Änderungsprotokoll", "/audit-log"),
-        ("health", "🩺 Systemstatus", "/health"),
-        ("backup", "🗄️ Backup & Wiederherstellung", "/backup"),
-        ("module-manager", "🧩 Modulverwaltung", "?section=modules"),
-        ("module-template", "🛠️ Modulvorlagen", "?section=template"),
+        ("__ai_category__", "📊 STATISTICS & SYSTEM", ""),
+        ("statts", "📊 Statts · Overview", "/statts"),
+        ("stats", "📈 Live Statistics", "/stats"),
+        ("server-statistics", "🔊 Server Statistics", "/server-statistics"),
+        ("wolfanalytics", "🐺 WolfAnalytics", "/wolfanalytics"),
+        ("audit-log", "📜 Audit Log", "/audit-log"),
+        ("health", "🩺 System Status", "/health"),
+        ("module-manager", "🧩 Module Manager", "?section=modules"),
+        ("module-template", "🛠️ Module Templates", "?section=template"),
 
-        ("__ai_category__", "👑 PREMIUM-FUNKTIONEN", ""),
-        ("premium", "✨ Premium-Übersicht", "/premium"),
-        ("premium-ticket", "🎟️ Ticket-System Pro", "/tickets"),
-        ("premium-branding", "🎨 Custom Branding Pro", "/branding"),
-        ("premium-custom-bot", "🤖 Custom Bot Profile Pro", "/custom-bot"),
-        ("premium-security", "🛡️ Security Pro", "/commands"),
-        ("premium-automation", "📣 Automation Pro", "/automation"),
-        ("premium-invite", "📨 Invite Tracker Pro", "?section=invite_tracker#settings-panel"),
-        ("premium-boost", "🚀 Server-Boost-System Pro", "/server-boost"),
-        ("premium-applications", "📝 Pro-Bewerbungen", "/applications"),
-        ("premium-shifts", "⏱️ Schicht-Tracker Pro", "/shifts"),
-        ("premium-nickname", "🏷️ AutoNickname Pro", "/auto-nickname"),
-        ("premium-role", "🎭 AutoRole Pro", "/auto-role"),
-        ("premium-analytics", "📊 WolfAnalytics", "/wolfanalytics"),
+        ("__ai_category__", "👑 PREMIUM FEATURES", ""),
+        ("premium", "✨ Premium Overview", "/premium"),
     )
     links = []
     try:
@@ -1786,10 +1980,7 @@ def _module_navigation():
     return (
         '<aside class="module-nav" aria-label="Server modules">'
         '<div class="module-nav-title">SERVER MODULES</div>' +
-        '<label class="module-search-label" for="module-nav-search">🔎 Module suchen</label>' +
-        '<input id="module-nav-search" class="module-nav-search" type="search" placeholder="Search modules …" autocomplete="off" aria-label="Module durchsuchen">' +
-        '<div class="module-nav-list">' + ''.join(links) + '</div>' +
-        '<script>(function(){var input=document.getElementById("module-nav-search");if(!input)return;var items=Array.prototype.slice.call(document.querySelectorAll(".module-nav-list .module-nav-link"));input.addEventListener("input",function(){var q=input.value.trim().toLocaleLowerCase();items.forEach(function(item){item.hidden=q!==""&&item.textContent.toLocaleLowerCase().indexOf(q)===-1;});});})();</script></aside>'
+        '<div class="module-nav-list">' + ''.join(links) + '</div></aside>'
     )
 
 DASHBOARD_TRANSLATIONS = {
@@ -2007,7 +2198,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Wähle einen Zielkanal und markiere die Rollen, deren Mitglieder in der Teamliste erscheinen sollen. Du kannst Rollen direkt suchen, ohne Strg oder Cmd gedrückt zu halten.": "Choose a destination channel and select the roles whose members should appear in the team list. You can search for roles directly.",
     "Zielkanal auswählen": "Select destination channel",
     "Kanal für die Teamliste": "Team list channel",
-    "Rolle suchen …": "Search roles …",
+    "Search roles…": "Search roles …",
     "Alle sichtbaren auswählen": "Select all visible",
     "Auswahl leeren": "Clear selection",
     "Zurück zur Teamliste": "Back to team list",
@@ -2021,7 +2212,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Text der Discord-Nachricht": "Discord message text",
     "Maximal 1800 Zeichen; leer lassen für den Standardtext.": "Maximum 1,800 characters; leave blank to use the default text.",
     "Niemals Passwörter oder Login-Codes im Discord-Chat abfragen. Die echten Konto-Anmelde- und Verifizierungsabläufe müssen separat eingerichtet sein.": "Never request passwords or login codes in Discord chat. Actual account sign-in and verification flows must be configured separately.",
-    "Steam nutzt Steam OpenID. Roblox und Twitch benötigen jeweils eine konfigurierte OAuth-Anwendung mit exakt passender Redirect-URI in Railway und im jeweiligen Entwicklerportal. Für Twitch: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET und TWITCH_REDIRECT_URI=https://DEINE-DOMAIN/gaming/twitch/callback.": "Steam uses Steam OpenID. Roblox requires an OAuth application with an exactly matching redirect URI in Railway and the developer portal.",
+    "Steam nutzt Steam OpenID und Roblox benötigt eine konfigurierte OAuth-Anwendung mit exakt passender Redirect-URI in Railway und im Entwicklerportal.": "Steam uses Steam OpenID. Roblox requires an OAuth application with an exactly matching redirect URI in Railway and the developer portal.",
     "Nachricht jetzt senden": "Send message now",
     "Welcome-Kanal": "Welcome channel",
     "Goodbye-Kanal": "Goodbye channel",
@@ -2058,7 +2249,7 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Belohnungsrolle für Level": "Reward role for level",
     "Discord-Rolle erstellt. Du kannst sie jetzt im Nachrichten-Editor für einen Rollen-Button auswählen.": "Discord role created. You can now select it for a role button in the message editor.",
     "Wähle den Sprachkanal, über den Nutzer temporäre Räume erstellen, und die Zielkategorie.": "Choose the voice channel members use to create temporary rooms and the destination category.",
-    "Invite-Tracker aktivieren (Premium erforderlich)": "Enable Invite Tracker (Premium required)",
+    "Invite-Tracker aktivieren (Premium erforderlich)": "Enable Invite Tracker (Free)",
     "Log-, Level-Up-, Ticket-, Vorschlags- und Verifizierungskanäle": "Log, level-up, ticket, suggestion, and verification channels",
     "Trigger und Zielkategorie für temporäre Räume": "Trigger and destination category for temporary channels",
     "Befehle & Slash-Commands ansehen": "View commands and slash commands",
@@ -2069,7 +2260,6 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Wähle den Gaming-Anbieter aus, dessen Konto du verknüpfen möchtest:": "Choose the gaming provider whose account you want to link:",
     "Kanal für automatische Geburtstagsgrüße auswählen": "Select a channel for automatic birthday greetings",
     "Teamliste": "Team list",
-    "Mitglied": "Member",
     "Ausgewählte Rolle": "Selected role",
     "Server-Einstellungen": "Server settings",
     "Servermodule": "Server modules",
@@ -2080,7 +2270,6 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Schutz & Moderation": "Protection & Moderation",
     "Temporäre Sprachkanäle": "Temporary Voice Channels",
     "Anonymes Feedback": "Anonymous feedback",
-    "Verifizierung": "Verification",
     "Teamliste": "Team list",
     "Geburtstagskalender": "Birthday calendar",
     "Premium verwalten": "Manage Premium",
@@ -2106,7 +2295,1430 @@ DASHBOARD_TRANSLATIONS["en"].update({
     "Bitte einen gültigen Textkanal für den Eintragen-Button auswählen.": "Please select a valid text channel for the signup button.",
     "Einstellungen gespeichert.": "Settings saved.",
     "Änderungen gespeichert.": "Changes saved.",
+    "Temporärer Voice-Trigger": "Temporary voice trigger",
+    "Cursor-Größe": "Cursor size",
+    "0 selected": "0 selected",
+    "Gelöschte Rolle": "Deleted role",
+    "Gelöschter Kanal": "Deleted channel",
+    "Nicht verfügbar": "Unavailable",
+    "Nicht ausgewählt": "Not selected",
+    "Prüfrolle": "Review role",
+    "Aktivitätsverlauf": "Activity history",
+    "Der Bot benötigt „Rollen verwalten“ und seine höchste Rolle muss über der ausgewählten Rolle liegen.": "The bot needs Manage Roles, and its highest role must be above the selected role.",
+    "Das Steam-Konto ist gespeichert. Im Dashboard ist für diesen Server noch keine Verifizierungsrolle ausgewählt.": "The Steam account is saved. No verification role has been selected for this server in the dashboard yet.",
+    "Klicke auf **Ausweis beantragen**. Das Formular wird dir privat per DM geschickt. Dein fertiger Ausweis wird als Bild im ausgewählten Kanal und zusätzlich per DM veröffentlicht.": "Click **Apply for ID card**. The form will be sent to you privately by DM. Your completed ID card will be published as an image in the selected channel and sent by DM as well.",
+    "Turns on the link checks selected below.": "Enables the link checks selected below.",
+    "Removes discord.gg and discord.com/invite links, except for allowed roles or channels.": "Removes discord.gg and discord.com/invite links except for allowed roles or channels.",
+    "Removes link messages sent by webhooks. Normal webhook messages without links remain allowed.": "Removes link messages sent by webhooks. Normal webhook messages without links remain allowed.",
+    "Blocks listed domains and known Discord/Steam impersonation patterns.": "Blocks blocked domains and known Discord/Steam impersonation patterns.",
+    "Roles allowed to post Discord invites": "Roles allowed to send Discord invites",
+    "Only these roles bypass the invite filter, not scam or webhook protection.": "Only these roles bypass the invite filter, not scam or webhook protection.",
+    "Channels where Discord invites are allowed": "Channels where Discord invites are allowed",
+    "Only these channels bypass the invite filter.": "Only these channels bypass the invite filter.",
+    "One domain per line, e.g. fake-login.example. Maximum 100 domains.": "One domain per line, e.g. fake-login.example. Maximum 100 domains.",
+    "Die Ausnahmelisten gelten ausschließlich für Discord-Invite-Links. Scam-Erkennungen und verdächtige Links aus Webhooks werden weiterhin blockiert. Für die automatische Löschung benötigt IronWolf „Nachrichten verwalten“ im jeweiligen Kanal.": "The allowlists apply only to Discord invite links. Scam detections and suspicious webhook links are still blocked. IronWolf needs Manage Messages in the relevant channel to delete messages automatically.",
+    "Detects an unusual number of new members within a time window.": "Detects an unusually high number of new members within a time window.",
+    "Join threshold": "Joins before alert",
+    "Detection window (seconds)": "Detection window (seconds)",
+    "Protection period (seconds)": "Lockdown duration (seconds)",
+    "Timeout duration (minutes)": "Timeout duration (minutes)",
+    "Account age signal (days)": "Account age threshold (days)",
+    "Action during protection period": "Action during lockdown",
+    "Safety note: Account age is context only and does not trigger a punishment by itself. In Timeout mode, non-bot members who join during an active protection period are timed out for the configured duration. Requires Moderate Members and a suitable bot role position.": "Security note: Account age is contextual information only and does not trigger a penalty by itself. In Timeout mode, non-bot members who join during an active lockdown are restricted for the configured duration. Requires Moderate Members and an appropriate role position.",
+    "How the protection period works": "How the lockdown works",
+    "IronWolf counts non-bot joins during the configured detection window.": "IronWolf counts non-bot joins during the configured time window.",
+    "When the threshold is reached, a protection period starts and a security log is sent.": "When the threshold is reached, a lockdown is activated and a security log is sent.",
+    "During the protection period, the bot logs joins and applies the selected action to new members.": "During the lockdown, the bot logs joins and either takes no moderation action or applies a timeout, depending on the selected action.",
+    "Serveraktivität im Überblick: Beitritte, Austritte und Nachrichten. Es werden nur Zähler und Zeitstempel gespeichert – keine Nachrichteninhalte.": "An overview of server activity: joins, leaves, and messages. Only counts and timestamps are stored — never message content.",
+    "Letzte 24 Stunden": "Last 24 hours",
+    "Letzte 7 Tage": "Last 7 days",
+    "Letzte 30 Tage": "Last 30 days",
+    "24 Stunden": "24 hours",
+    "7 Tage": "7 days",
+    "30 Tage": "30 days",
+    "Säulendiagramm": "Column chart",
+    "Balkendiagramm": "Bar chart",
+    "Liniendiagramm": "Line chart",
+    "Noch kein Berichtskanal ausgewählt": "No report channel selected yet",
+    "Die Erfassung beginnt mit dem Aktivieren von WolfAnalytics. Frühere Aktivitäten werden nicht rückwirkend gezählt.": "Tracking begins when WolfAnalytics is enabled. Earlier activity is not counted retroactively.",
+    "Wähle den Berichtskanal unter": "Choose the report channel under",
+    "Der Bot kann dort einen Statistikbericht als Bild posten.": "The bot can post a statistics report there as an image.",
 })
+
+# Additional local translations for older dashboard pages and server responses.
+DASHBOARD_TRANSLATIONS["en"].update({
+    "Standard-Cursor": "Standard Cursor",
+    "Status direkt aus dem laufenden Bot-Prozess": "Status from the live bot process",
+    "Live system telemetry · Status direkt aus dem laufenden Bot-Prozess": "Live system telemetry · Status from the live bot process",
+    "SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.": "SYSTEM INFO · Values are collected live when the page loads.",
+    "WolfPulse · Server-Check": "WolfPulse · Server Check",
+    "Server-Check": "Server Check",
+    "Bot-Berechtigungen": "Bot Permissions",
+    "Abschlussnotiz (optional, wird nur bei „Abgeschlossen“ gespeichert)": "Completion Note (Optional; Saved Only When Marked Completed)",
+    "— Keine —": "— None —",
+    "Kanal wählen": "Choose Channel",
+    "Kategorie wählen": "Choose Category",
+    "Staff-Rolle wählen": "Choose Staff Role",
+    "Deine Steam-ID ": "Your Steam ID ",
+    "Dein Discord-Konto ist bereits mit einem anderen Steam-Konto verknüpft. Bitte wende dich an die Serveradministration.": "Your Discord account is already linked to another Steam account. Contact the server administrators.",
+    "Dein Discord-Konto ist bereits mit einem anderen Roblox-Konto verknüpft. Bitte wende dich an die Serveradministration.": "Your Discord account is already linked to another Roblox account. Contact the server administrators.",
+
+    "IronWolf – Datenschutzerklärung": "IronWolf – Privacy Policy",
+    "Welche Daten verarbeitet werden": "What Data Is Processed",
+    "Deine Wahl": "Your Choice",
+    "Dein Discord-Anzeigename": "Your Discord Display Name",
+    "aufgerufene Seite": "Page Visited",
+    "Datum und Uhrzeit des Besuchs": "Date and Time of Visit",
+    "Datenschutzanfrage": "Privacy Request",
+    "Datenschutzanfragen": "Privacy Requests",
+    "Datenschutz": "Privacy",
+    "Datenschutz und Sicherheit": "Privacy and Security",
+    "Anmeldung abgebrochen": "Sign-in Cancelled",
+    "Link abgelaufen": "Link Expired",
+    "Link bereits verwendet": "Link Already Used",
+    "Verknüpfung nicht möglich": "Unable to Link Account",
+    "Verknüpfung fehlgeschlagen": "Linking Failed",
+    "Steam-Verknüpfung nicht eingerichtet": "Steam Linking Not Configured",
+    "Roblox nicht eingerichtet": "Roblox Not Configured",
+    "Roblox-Verknüpfung nicht eingerichtet": "Roblox Linking Not Configured",
+    "Steam ist gerade nicht erreichbar": "Steam Is Currently Unavailable",
+    "Der Bot ist gerade nicht bereit.": "The bot is not ready right now.",
+    "Der Bot ist aktuell mit keinem Discord-Server verbunden.": "The bot is not currently connected to any Discord server.",
+    "Zurück zur Teamliste": "Back to Team List",
+    "Zur Serverübersicht": "Back to Server Overview",
+    "Zurück zur Übersicht": "Back to Overview",
+    "Zurück zu den Einstellungen": "Back to Settings",
+    "Alle Discord-Server, auf denen IronWolf aktuell installiert ist.": "All Discord servers where IronWolf is currently installed.",
+    "Die Liste wird beim Neuladen aktualisiert.": "The list is refreshed when the page is reloaded.",
+    "Kein Mitglied besitzt aktuell eine der ausgewählten Rollen.": "No members currently have any of the selected roles.",
+    "Keine auswählbaren Rollen vorhanden.": "No selectable roles are available.",
+    "Kein Link verfügbar – Berechtigung fehlt.": "No link available — permission missing.",
+    "Bitte lade die Seite später neu.": "Please reload the page later.",
+    "Server verwalten": "Manage Server",
+    "Administrator-Rechte": "Administrator permissions",
+    "Rollen-Hierarchie": "Role hierarchy",
+    "Kanäle verwalten": "Manage Channels",
+    "Nachrichten senden": "Send Messages",
+    "Rollen verwalten": "Manage Roles",
+    "Mitglieder verschieben": "Move Members",
+    "Kanäle ansehen": "View Channels",
+    "Verbinden": "Connect",
+    "Spitznamen verwalten": "Manage Nicknames",
+    "Server Members Intent": "Server Members Intent",
+
+    "Roblox nicht eingerichtet": "Roblox Not Configured",
+    "Roblox-Verknüpfung": "Roblox Linking",
+    "Steam-Verknüpfung": "Steam Linking",
+    "wurde sicher deinem Discord-Konto zugeordnet.": "was securely linked to your Discord account.",
+    "wurde deinem Discord-Konto zugeordnet.": "was linked to your Discord account.",
+    "BOT FEHLT": "BOT MISSING",
+    "Bot jetzt einladen": "Invite Bot Now",
+    "Discord-Server beitreten": "Join Discord Server",
+    "IronWolf Bot einladen": "Invite IronWolf Bot",
+    "Premium wird direkt diesem Discord-Server zugewiesen. Benutzerkonten schalten keine Serverfunktionen mehr frei.": "Premium is assigned directly to this Discord server. User accounts no longer unlock server features.",
+    "15 Tage Premium kostenlos starten": "Start 15 Days of Free Premium",
+    "Kein Geburtstagskanal": "No Birthday Channel",
+    "Keine Geburtstagsrolle": "No Birthday Role",
+    "Anwesen-Angebote veröffentlicht bzw. aktualisiert.": "Property listings published or updated.",
+    "Bis zu 50 Anwesen mit Preis und Bild. Vorhandene Angebote werden beim erneuten Veröffentlichen aktualisiert.": "Up to 50 properties with a price and image. Existing listings are updated when published again.",
+    "Angebotskanal": "Listing Channel",
+    "Verkaufte Anwesen – Kanal": "Sold Properties Channel",
+    "Ticket-Kategorie": "Ticket Category",
+    "Staff-Rolle zum Pingen und Verwalten": "Staff Role for Notifications and Management",
+    "Staff-Rolle wählen": "Select Staff Role",
+    "Deine Anwesen-Angebote": "Your Property Listings",
+    "Füge nur die Anwesen hinzu, die du wirklich anbieten möchtest. Maximal 50.": "Add only the properties you actually want to offer. Maximum 50.",
+    "Bild gespeichert – bleibt erhalten, wenn du kein neues auswählst.": "Image saved — it will remain unless you select a new one.",
+    "Anwesen hinzufügen": "Add Property",
+    "Anwesen entfernen": "Remove Property",
+    "Anwesen": "Property",
+    "Villa am See": "Lakeside Villa",
+    "Kaufpreis in €": "Purchase Price (€)",
+    "Verkaufte Anwesen": "Sold Properties",
+    "Team Actions und Team Settings werden hier separat verwaltet.": "Team Actions and Team Settings are managed separately here.",
+    "Team action failed": "Team Action Failed",
+    "IronWolf needs Manage Roles and permission to send messages in the selected channel. Its highest role must be above the roles it changes. Team Kick never removes the member from the Discord server.": "IronWolf needs Manage Roles and permission to send messages in the selected channel. Its highest role must be above the roles it changes. Team Kick never removes the member from the Discord server.",
+    "Nicht festgelegt": "Not Set",
+    "Hinweis im Formular": "Form Hint",
+    "Trigger-Voice-Kanal": "Trigger Voice Channel",
+    "Aktuelle Bot-Zeit: ": "Current Bot Time: ",
+    "Gesamtes Log-System aktivieren": "Enable Entire Logging System",
+    "Alle Log-Kategorien in einem Kanal sammeln": "Collect All Log Categories in One Channel",
+    "Gemeinsamer Log-Kanal": "Shared Log Channel",
+    "Ein Discord-Webhook ist gespeichert.": "A Discord webhook is saved.",
+    "Noch kein Webhook hinterlegt.": "No webhook configured yet.",
+    "Gespeicherten Webhook entfernen": "Remove Saved Webhook",
+    "Enable/disable modules": "Enable/Disable Modules",
+    "Applies only to this server. A disabled module blocks its commands; other servers remain unchanged.": "Applies only to this server. A disabled module blocks its commands; other servers remain unchanged.",
+    "Bot FEHLT": "BOT MISSING",
+    "Dein Server, organisiert. Manage community, security and automation from one place.": "Your server, organized. Manage community, security, and automation from one place.",
+    "SUPPORT CENTER": "SUPPORT CENTER",
+    "COMPLETE MODULE DIRECTORY": "COMPLETE MODULE DIRECTORY",
+    "Discover IronWolf features by category. Open any module to configure it for your server.": "Discover IronWolf features by category. Open any module to configure it for your server.",
+    "Live Discord results": "Live Discord Results",
+    "These checks ran against the connected Discord server and its actual bot permissions. No destructive action was performed.": "These checks ran against the connected Discord server and its actual bot permissions. No destructive action was performed.",
+    "Enabled protections:": "Enabled Protections:",
+    "Granted bot permissions:": "Granted Bot Permissions:",
+    "Security log report:": "Security Log Report:",
+    "Posted in #": "Posted in #",
+    "Not posted — configure a security log channel and grant Send Messages + Embed Links.": "Not posted — configure a security log channel and grant Send Messages + Embed Links.",
+    "This validates configuration and current Discord permissions. It does not generate fake raids, delete channels, or test real-time blocking against an attack.": "This validates configuration and current Discord permissions. It does not generate fake raids, delete channels, or test real-time blocking against an attack.",
+    "Run live, non-destructive checks against this Discord server. The bot checks real protection settings and Discord permissions, then posts a report to the configured security log channel.": "Run live, non-destructive checks against this Discord server. The bot checks real protection settings and Discord permissions, then posts a report to the configured security log channel.",
+    "Requires Administrator or Manage Server permission. The test performs real read-only checks and writes a report to Discord; it does not launch attacks or change server settings.": "Requires Administrator or Manage Server permission. The test performs real read-only checks and writes a report to Discord; it does not launch attacks or change server settings.",
+    "Reaction Roles": "Reaction Roles",
+    "Write your message, choose a channel and role, and optionally select an emoji. If you leave the emoji empty, reactions with any emoji will grant the role. Removing a reaction removes the role.": "Write your message, choose a channel and role, and optionally select an emoji. If you leave the emoji empty, reactions with any emoji will grant the role. Removing a reaction removes the role.",
+    "Noch keine Reaktionsrollen eingerichtet.": "No reaction roles have been configured yet.",
+    "Unbekannte Rolle": "Unknown Role",
+    "Ping-Schutz speichern": "Save Ping Protection",
+    "Originales Ironwolf-Profilbild wiederherstellen": "Restore Original IronWolf Profile Picture",
+    "Server-Design": "Server Design",
+    "Farben speichern": "Save Colors",
+    "Log-Kanal": "Log Channel",
+    "Command Log speichern": "Save Command Log",
+    "This server has no backup codes yet. Start with 0 of ": "This server has no backup codes yet. Start with 0 of ",
+    "Server-Statistik": "Server Statistics",
+    "Nicht verwenden": "Do Not Use",
+    "Rollen": "Roles",
+    "Aktuell gespeicherte Anmeldungen dieses Servers. Die Liste wird beim Neuladen aktualisiert.": "Currently saved applications for this server. The list is refreshed when the page is reloaded.",
+    "Mitglied": "Member",
+    "Beginn (UTC)": "Start (UTC)",
+    "Warnungen": "Warnings",
+    "Noch keine Schichten erfasst.": "No shifts have been recorded yet.",
+    "Economy-Status speichern": "Save Economy Status",
+    "Wirtschaftseinstellungen speichern": "Save Economy Settings",
+    "Keine Booster-Rolle": "No Booster Role",
+    "Support-Rolle": "Support Role",
+    "Mitglied kicken": "Kick Member",
+    "Enable IronWolf on this server": "Enable IronWolf on This Server",
+    "Enablede Panels": "Enabled Panels",
+    "Übernommen": "Claimed",
+
+    "IronWolf ist ein Discord-Bot mit einer Weboberfläche zur Kontoverifizierung. Diese Erklärung beschreibt die Verarbeitung bei der freiwilligen Verknüpfung eines Roblox-Kontos mit einem Discord-Konto sowie bei der Nutzung des Web-Dashboards.": "IronWolf is a Discord bot with a web interface for account verification. This notice explains how data is processed when you voluntarily link a Roblox account to a Discord account and when you use the web dashboard.",
+    "Wofür die Daten verwendet werden": "How Your Data Is Used",
+    "Roblox OAuth und Passwörter": "Roblox OAuth and Passwords",
+    "Die Anmeldung und Zustimmung erfolgen auf Roblox. IronWolf fordert weder dein Roblox-Passwort noch deinen Roblox-Anmeldecode an. Die App verwendet die von Roblox im OAuth-Ablauf bereitgestellten Informationen für die oben genannten Funktionen.": "Sign-in and consent take place on Roblox. IronWolf never asks for your Roblox password or Roblox login code. The app uses the information provided by Roblox during the OAuth flow for the purposes described above.",
+    "Aufbewahrung und Löschung": "Data Retention and Deletion",
+    "Du musst zur Nutzung berechtigt sein, die angegebenen Konten zu verwenden. Die Roblox-Verknüpfung wird über den offiziellen OAuth-Ablauf von Roblox autorisiert. Teile IronWolf niemals dein Roblox-Passwort mit.": "You must be authorized to use the accounts you provide. Roblox linking is authorized through Roblox's official OAuth flow. Never share your Roblox password with IronWolf.",
+    "Your session is no longer valid. Melde dich erneut über Discord an, ": "Your session is no longer valid. Please sign in again through Discord. ",
+    "ausgewählt": "selected",
+    "Mitglieder über alle Server": "Members Across All Servers",
+    "Anwesen-Angebote veröffentlicht bzw. aktualisiert.": "Property listings published or updated.",
+    "Bis zu 50 Anwesen mit Preis und Bild. Vorhandene Angebote werden beim erneuten Veröffentlichen aktualisiert.": "Up to 50 properties with a price and image. Existing listings are updated when published again.",
+    "Angebotskanal": "Listing Channel",
+    "Verkaufte Anwesen – Kanal": "Sold Properties Channel",
+    "Ticket-Kategorie": "Ticket Category",
+    "Staff-Rolle zum Pingen und Verwalten": "Staff Role for Notifications and Management",
+    "Staff-Rolle wählen": "Select Staff Role",
+    "Deine Anwesen-Angebote": "Your Property Listings",
+    "Füge nur die Anwesen hinzu, die du wirklich anbieten möchtest. Maximal 50.": "Add only the properties you actually want to offer. Maximum 50.",
+    "Bild gespeichert – bleibt erhalten, wenn du kein neues auswählst.": "Image saved — it will remain unless you select a new one.",
+    "Anwesen hinzufügen": "Add Property",
+    "Änderung": "Change",
+    "Rolle auswählen": "Select Role",
+    "Server-Emoji auswählen": "Select Server Emoji",
+    "Prüft den aktuellen Bot-Prozess und die wichtigsten Berechtigungen auf diesem Server. ": "Checks the current bot process and the key permissions on this server. ",
+    "Hinweis: Discord-Berechtigungen können durch Kanal-Overrides eingeschränkt sein. ": "Note: Discord permissions may be restricted by channel overrides. ",
+    "Textkanäle": "Text Channels",
+    "Die Übersicht zeigt nur gültige Datensätze. Für aktuelle Namen muss der Spieler im Discord-Cache verfügbar sein.": "The overview shows only valid records. For current names, the player must be available in the Discord cache.",
+    "Premium-Server freischalten": "Grant Premium to Servers",
+    "Nur konfigurierte Dashboard-Administratoren sehen diese Seite. Markiere die Server, die manuell Premium erhalten sollen.": "Only configured dashboard administrators can see this page. Select the servers that should receive Premium manually.",
+    "Premium-Server speichern": "Save Premium Servers",
+    "Zur Übersicht": "Back to Overview",
+    "Standard-Pausenlänge (Minuten)": "Default Break Length (Minutes)",
+    "Eigener Kanal für ": "Custom Channel for ",
+    "Wenn ausgeschaltet, werden die Economy-Befehle in diesem Server blockiert. Andere Server bleiben unverändert.": "When disabled, economy commands are blocked on this server. Other servers remain unaffected.",
+    "Diese Werte werden in derselben SQLite-Tabelle gespeichert, die die Economy-Befehle lesen. Änderungen wirken auf die Economy-Funktionen, sobald das Economy-Modul geladen ist.": "These values are stored in the same SQLite table used by economy commands. Changes take effect when the Economy module is loaded.",
+    "Cooldowns werden in Sekunden angegeben. Bereits vorhandene Kontostände werden nicht zurückgesetzt; das Startguthaben gilt für neu angelegte Konten.": "Cooldowns are specified in seconds. Existing balances are not reset; starting balances apply to newly created accounts.",
+    "Platzhalter: ": "Placeholders: ",
+    "Übernommen": "Claimed",
+    "Emoji für Anfrage ": "Emoji for Request ",
+    "Discord-Berechtigungen fehlen": "Missing Discord Permissions",
+    "Gib dem Bot im ausgewählten Panel-Kanal diese Berechtigungen: ": "Give the bot these permissions in the selected panel channel: ",
+    "Panel konnte nicht veröffentlicht werden": "Could Not Publish Panel",
+    "Prüfe die Railway-Logs nach ": "Check the Railway logs for ",
+    "OK": "OK",
+    "Prüfen": "Check",
+    "Text- und Voice-Kanäle": "Text and Voice Channels",
+
+    "Eigenschaften speichern": "Save Properties",
+    "Speichern & Angebote veröffentlichen / aktualisieren": "Save & Publish / Update Listings",
+    "Kauf-Tickets werden privat für Käufer und Staff erstellt. Staff kann Zahlungen eintragen; erst bei vollständiger Zahlung kann ein Anwesen als verkauft markiert werden.": "Purchase tickets are created privately for buyers and staff. Staff can record payments; a property can be marked as sold only after full payment.",
+    "Discord Embed Panel": "Discord Embed Panel",
+    "Gestalte die Nachricht, wähle den Zielkanal und entscheide, welche Team-Aktionsbuttons erscheinen.": "Design the message, choose the destination channel, and decide which team action buttons should appear.",
+    "In Discord erscheint ein einzelner Button „Open Team Management“. Alle Auswahlen und Aktionen laufen anschließend privat direkt in Discord. Rollen, Rangfolge und Team-Ban-Rolle konfigurierst du unter Team Settings.": "Discord displays a single Open Team Management button. All selections and actions then take place privately in Discord. Configure roles, hierarchy, and the team ban role under Team Settings.",
+    "Teamliste konnte nicht gesendet werden": "Could Not Send Team List",
+    "Prüfe, ob der Bot im ausgewählten Kanal Nachrichten senden darf und der Server Members Intent aktiviert ist.": "Check that the bot can send messages in the selected channel and that the Server Members Intent is enabled.",
+    "Teamliste erstellen": "Create Team List",
+    "Wähle einen Zielkanal und markiere die Rollen, deren Mitglieder in der Teamliste erscheinen sollen. Du kannst Rollen direkt suchen, ohne Strg oder Cmd gedrückt zu halten.": "Choose a destination channel and select the roles whose members should appear in the team list. You can search for roles directly without holding Ctrl or Cmd.",
+    "Zielkanal auswählen": "Select Destination Channel",
+    "Teamrollen auswählen": "Select Team Roles",
+    "Teamrollen durchsuchen": "Search Team Roles",
+    "Alle sichtbaren auswählen": "Select All Visible",
+    "Auswahl leeren": "Clear Selection",
+    "Mitglied(er) mit ausgewählten Rollen gefunden.": "member(s) found with the selected roles.",
+    "Aus Gründen der Ladezeit werden maximal 1.000 Einträge angezeigt.": "A maximum of 1,000 entries are shown to keep loading times low.",
+    "Kein Mitglied besitzt aktuell eine der ausgewählten Rollen.": "No members currently have any of the selected roles.",
+    "IRONWOLF · TEAMLISTE": "IRONWOLF · TEAM LIST",
+    "Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 2 Minuten.": "The team list uses current Discord roles and displays Online, Away, Do Not Disturb, and Offline statuses. The page refreshes automatically every two minutes.",
+    "Teamliste": "Team List",
+    "Lege fest, welche Fragen Mitglieder beim Antrag beantworten. Die jeweilige Überschrift erscheint später direkt als Feldtitel auf dem Ausweisbild. Wähle getrennt den Kanal für das Antrags-Panel und den Kanal, in dem fertige Ausweisbilder veröffentlicht werden. Beim Speichern wird das Panel im Panel-Kanal erstellt oder aktualisiert.": "Choose which questions members must answer when applying. Each heading appears as a field label on the ID card image. Select the application panel channel and the channel where completed ID card images will be published separately. Saving creates or updates the panel in the selected channel.",
+    "Kanal für das Ausweis-Panel (Button „Ausweis beantragen“)": "Channel for the ID Card Panel (Apply for ID Card button)",
+    "Kanal für fertige Ausweisbilder": "Channel for Completed ID Card Images",
+    "Überschrift auf dem Ausweis": "ID Card Heading",
+    "Beispiel: Überschrift „Haustiere“, Antwort „Ja“. Auf dem Ausweis steht dann unter HAUSTIERE der Wert JA. Für Roblox User-ID wird eine rein numerische Antwort geprüft.": "Example: heading “Pets”, answer “Yes”. The ID card will show YES under PETS. Roblox User ID answers are validated as numbers only.",
+    "Ausweisfragen speichern": "Save ID Card Questions",
+    "Zur Serverübersicht": "Back to Server Overview",
+    "Zielkategorie für neue Räume": "Destination Category for New Rooms",
+    "Wenn keine Kategorie gewählt wird, übernimmt der neue Raum die Kategorie des Trigger-Kanals. Der Bot benötigt „Kanäle verwalten“, „Kanäle ansehen“, „Verbinden“ und „Mitglieder verschieben“.": "If no category is selected, the new room inherits the trigger channel's category. The bot needs Manage Channels, View Channels, Connect, and Move Members permissions.",
+    "Passe die Dashboard-Akzentfarbe und die verschiedenen Button-Farben an. Die Änderungen betreffen nur die Dashboard-Oberfläche.": "Customize the dashboard accent color and button colors. These changes affect only the dashboard interface.",
+    "Vorschau": "Preview",
+    "Standard-Button": "Primary Button",
+    "Sekundärer Button": "Secondary Button",
+    "Warn-Button": "Warning Button",
+    "Embed und Discord-Buttons erstellen →": "Create Embed and Discord Buttons →",
+    "Was wurde zuletzt gemacht?": "Recent Activity",
+    "Die letzten Änderungen an den Einstellungen dieses Discord-Servers.": "The latest changes to this Discord server's settings.",
+    "Hier erscheinen Änderungen, sobald Einstellungen über das Dashboard gespeichert werden.": "Changes will appear here as soon as settings are saved through the dashboard.",
+    "Alle Änderungen ansehen →": "View All Changes →",
+    "Änderungsprotokoll öffnen →": "Open Change Log →",
+    "Wähle ein Schutzmodul aus, um dessen Einstellungen direkt zu öffnen.": "Select a protection module to open its settings directly.",
+    "Honeypot-Schutz": "Honeypot Protection",
+    "Wie bei Honeypot-Bots dient dieser Lockkanal als Falle: Normale Mitglieder sollen dort nicht schreiben. Wenn jemand es trotzdem tut, führt IronWolf die gewählte Aktion aus. Stelle sicher, dass der Kanal für normale Mitglieder verborgen ist und nur der Bot ihn lesen kann.": "Like other honeypot bots, this locked channel acts as a trap: regular members should not be able to write there. If someone does, IronWolf performs the selected action. Make sure the channel is hidden from regular members and only the bot can read it.",
+    "Nachricht für den Honeypot-Kanal": "Message for the Honeypot Channel",
+    "Diese Ausnahmen gelten nur für Honeypot. Suche nach Namen und hake die gewünschten Einträge an.": "These exceptions apply only to the honeypot. Search by name and select the entries you want.",
+    "Auf diesem Server sind keine benutzerdefinierten Emojis verfügbar. Du kannst stattdessen ein normales Emoji eingeben.": "No custom emojis are available on this server. You can enter a standard emoji instead.",
+    "Gelöschte Rolle": "Deleted Role",
+    "Gelöschter Kanal": "Deleted Channel",
+    "Titel, Description und Zielkanal konfigurieren. Mitglieder öffnen über den Button ein Formular; die Einsendung wird ohne Discord-Namen oder Nutzer-ID im gewählten Kanal veröffentlicht.": "Configure the title, description, and destination channel. Members open a form using the button; submissions are published in the selected channel without Discord names or user IDs.",
+    "Kanal für abgesendete Feedback-Nachrichten": "Channel for Submitted Feedback Messages",
+    "Kanal, in dem das Feedback-Panel veröffentlicht wird": "Channel Where the Feedback Panel Is Published",
+    "Feedback-Panel im ausgewählten Kanal veröffentlichen": "Publish Feedback Panel in Selected Channel",
+    "Im Feedback-Kanal werden nur der Feedback-Text, der konfigurierte Titel und der Zeitpunkt angezeigt. Der Bot hängt keine Absender-ID und keinen Benutzernamen an. Beachte: Discord selbst und Server-Administratoren mit Zugriff auf Logs oder externe Protokolle können außerhalb dieser Nachricht eventuell technische Informationen sehen.": "The feedback channel displays only the feedback text, configured title, and timestamp. The bot does not attach a sender ID or username. Note: Discord itself and server administrators with access to logs or external records may be able to see technical information outside this message.",
+    "Rolle aus Ping-Schutz entfernen": "Remove Role from Ping Protection",
+    "Nicht mehr schützen": "Stop Protecting",
+    "Noch keine geschützten Rollen hinzugefügt.": "No protected roles have been added yet.",
+    "Noch keine geschützten Personen hinzugefügt.": "No protected people have been added yet.",
+    "Standardmäßig ist der Ping-Schutz ausgeschaltet und es sind keine Rollen oder Personen geschützt. Schalte ihn manuell ein und wähle die gewünschten Rollen oder Personen aus.": "Ping protection is disabled by default, and no roles or people are protected. Enable it manually and select the roles or people you want to protect.",
+    "Geschützte Rollen": "Protected Roles",
+    "Keine Rollen verfügbar.": "No roles available.",
+    "Rollen ausgewählt. Einfach anklicken, kein Strg/Cmd nötig.": "roles selected. Simply click; no Ctrl/Cmd key is needed.",
+    "Aktuell geschützte Rollen": "Currently Protected Roles",
+    "Geschützte Personen": "Protected People",
+    "Keine Personen verfügbar.": "No people available.",
+    "Personen ausgewählt. Einfach anklicken, kein Strg/Cmd nötig.": "people selected. Simply click; no Ctrl/Cmd key is needed.",
+    "Hinweis: Mitglieder mit „Nachrichten verwalten“ sind ausgenommen. IronWolf braucht im betroffenen Kanal „Nachrichten verwalten“, um Pings zu löschen. DMs können durch Privatsphäre-Einstellungen blockiert sein.": "Note: Members with Manage Messages permission are exempt. IronWolf needs Manage Messages in the affected channel to delete pings. DMs may be blocked by privacy settings.",
+    "Premium-Funktion": "Premium Feature",
+    "Premium Funktion": "Premium Feature",
+    "Premium-Funktion · Free-Plan-Limit erreicht": "Premium Feature · Free Plan Limit Reached",
+    "Ankündigungskanal": "Announcement Channel",
+    "Platzhalter: {mention} für das Mitglied und {server} für den Servernamen.": "Placeholders: {mention} for the member and {server} for the server name.",
+    "Quick Support ist ein eigenständiger Support-Kanal und unabhängig vom Ticket-Modul. Mitglieder schreiben direkt in den ausgewählten Kanal; die ausgewählte Support-Rolle wird benachrichtigt.": "Quick Support is a standalone support channel and is independent of the ticket module. Members write directly in the selected channel, and the selected support role is notified.",
+    "Eigenständigen Support-Kanal konfigurieren": "Configure Standalone Support Channel",
+    "Wenn ein Mitglied im ausgewählten Kanal schreibt, wird die Support-Rolle höchstens einmal alle fünf Minuten pro Mitglied benachrichtigt. Ticket-Panels und Ticket-Einstellungen werden dafür nicht verwendet.": "When a member writes in the selected channel, the support role is notified no more than once every five minutes per member. Ticket panels and ticket settings are not used.",
+    "Dieses Wissen gilt nur für diesen Discord-Server. Der KI-Assistent antwortet ausschließlich im ausgewählten öffentlichen Textkanal. Ticket-KI ist nicht verfügbar.": "This knowledge applies only to this Discord server. The AI assistant replies only in the selected public text channel. Ticket AI is not available.",
+    "Der KI-Assistent antwortet ausschließlich im ausgewählten Textkanal. KI in Tickets ist deaktiviert; Bildgenerierung findest du als eigenes Modul unter „AI & Creation“.": "The AI assistant replies only in the selected text channel. AI in tickets is disabled; image generation is available as a separate module under AI & Creation.",
+    "KI-Kanal (für Kanal-Modus)": "AI Channel (Channel Mode)",
+    "Wähle genau einen Textkanal. Außerhalb dieses Kanals antwortet der KI-Assistent nicht.": "Select exactly one text channel. The AI assistant will not reply outside this channel.",
+    "Zusätzliche KI-Anweisungen": "Additional AI Instructions",
+    "Serverwissen / Regel / häufige Lösung": "Server Knowledge / Rule / Common Solution",
+    "Beispiel: Für die Whitelist muss zuerst ...": "Example: To apply for the whitelist, first…",
+    "Eintrag löschen": "Delete Entry",
+    "Noch keine Einträge vorhanden.": "No entries available yet.",
+    "Zu Favoriten hinzufügen": "Add to Favorites",
+    "Favorit umschalten": "Toggle Favorite",
+    "Ausgewählt:": "Selected:",
+    "Kein Emoji": "No Emoji",
+    "Emoji-Auswahl öffnen": "Open Emoji Picker",
+    "Stern drücken, um ein Emoji zu favorisieren.": "Click the star to add an emoji to your favorites.",
+    "TICKET-ANALYTICS": "TICKET ANALYTICS",
+    "Ticket-Übersicht": "Ticket Overview",
+    "Übernommen": "Claimed",
+    "Hohe Priorität": "High Priority",
+    "Die Historie beginnt mit den neuen Bot-Versionen; ältere Schließungen werden nicht rückwirkend ergänzt.": "History starts with the newer bot versions; older closures are not added retroactively.",
+    "Bearbeite Titel, Description, Anfragearten, Ticket-Kategorie und Support role. Im Ticket können Teammitglieder private Notizen speichern; beim Schließen werden Transcript und Bearbeitungszeit protokolliert.": "Edit the title, description, request types, ticket category, and support role. Team members can save private notes in tickets; when a ticket is closed, the transcript and handling time are recorded.",
+    "Free vs. Premium Ticket-System": "Free vs. Premium Ticket System",
+    "Erstellt und veröffentlicht ein neues Ticket-Panel direkt aus dem Dashboard.": "Create and publish a new ticket panel directly from the dashboard.",
+    "Wähle unten die passende Anfrage aus.": "Choose the appropriate request below.",
+    "Emoji für Anfrage 1": "Emoji for Request 1",
+    "Button ": "Button ",
+    "(optional)": "(Optional)",
+    "(Premium)": "(Premium)",
+    "Kurze Erklärung für diese Anfrageart": "Short explanation for this request type",
+    "Bis zu zwei Buttons sind im Free-Plan enthalten. Dropdowns sind Premium.": "The Free plan includes up to two buttons. Dropdowns are a Premium feature.",
+    "Darstellung (Premium)": "Display Mode (Premium)",
+    "Buttons (bis zu 10)": "Buttons (up to 10)",
+    "Dropdown-Menü (bis zu 10 Optionen)": "Dropdown Menu (up to 10 options)",
+    "One Button – Open Ticket + privates Kategorie-Dropdown": "One Button – Open Ticket + Private Category Dropdown",
+    "Im Free-Plan sind bis zu zwei Anfrage-Buttons pro Panel verfügbar. Premium kann bis zu zehn Anfragearten als Buttons oder über ein Dropdown anbieten. Im One-Button-Modus erscheint nur „Open Ticket“; das Kategorie-Dropdown wird dem Nutzer anschließend privat angezeigt.": "The Free plan includes up to two request buttons per panel. Premium supports up to ten request types as buttons or in a dropdown. In One Button mode, only Open Ticket is displayed; the category dropdown is then shown privately to the user.",
+    "Keine Prioritätsrolle": "No Priority Role",
+    "Ticket-Panel erstellen und veröffentlichen": "Create and Publish Ticket Panel",
+    "Bestehende Ticket-Panels": "Existing Ticket Panels",
+    "Jedes Panel lässt sich einzeln öffnen und bearbeiten.": "Each panel can be opened and edited individually.",
+    "Premium-Prioritätsrolle (wird im Ticket erwähnt und erhält Zugriff)": "Premium Priority Role (Mentioned in the Ticket and Granted Access)",
+    "Logo vom Computer hochladen (PNG, JPG, GIF, WEBP; max. 5 MB)": "Upload Logo from Computer (PNG, JPG, GIF, WEBP; max. 5 MB)",
+    "Aktuelles Logo: ": "Current Logo: ",
+    "hochgeladen": "uploaded",
+    "Noch kein hochgeladenes Logo.": "No logo uploaded yet.",
+    "Alternativ Logo-URL (HTTPS, optional)": "Alternative Logo URL (HTTPS, Optional)",
+    "Hochgeladenes Logo entfernen": "Remove Uploaded Logo",
+    "Custom Branding ist gesperrt. Verknüpfe Premium mit diesem Server, um Farbe und Logo bearbeiten zu können.": "Custom branding is locked. Link Premium to this server to edit the color and logo.",
+    "Panel speichern und veröffentlichen": "Save and Publish Panel",
+    "Dieses Ticket-Panel und seine Nachricht wirklich löschen?": "Are you sure you want to delete this ticket panel and its message?",
+    "Zurück": "Back",
+    "Discord-Berechtigungen fehlen": "Missing Discord Permissions",
+    "Gib dem Bot im ausgewählten Panel-Kanal diese Berechtigungen: ": "Give the bot these permissions in the selected panel channel: ",
+    "Panel konnte nicht veröffentlicht werden": "Could Not Publish Panel",
+    "Zurück zu Bewerbungen": "Back to Applications",
+    "IRONWOLF · BEWERBUNGEN": "IRONWOLF · APPLICATIONS",
+    "Bewerbungen verwalten": "Manage Applications",
+    "Erstelle unbegrenzt viele getrennte Bewerbungs-Panels mit eigenen Fragen und Kanälen.": "Create unlimited separate application panels with their own questions and channels.",
+    "Enablede Panels: ": "Enabled Panels: ",
+    "Weitere Bewerbung hinzufügen": "Add Another Application",
+    "Weitere Bewerbungs-Panels sind nur mit Premium verfügbar.": "Additional application panels are available only with Premium.",
+    "KI-gestützte Bewerbungsanalyse": "AI-Assisted Application Analysis",
+    "Schätzt bei neuen Bewerbungen, wie stark der Schreibstil Merkmale aufweist, die manchmal mit KI-Unterstützung verbunden sind. Es ist kein zuverlässiger KI-Detektor.": "Estimates whether new applications contain writing-style traits sometimes associated with AI assistance. It is not a reliable AI detector.",
+    "KI-Schätzung aktivieren (Premium)": "Enable AI Estimate (Premium)",
+    "Premium-Funktion · Mit Premium kannst du die KI-gestützte Bewerbungsanalyse hier aktivieren.": "Premium Feature · With Premium, you can enable AI-assisted application analysis here.",
+    "Die Schätzung kann falsch sein und beweist nicht, ob KI verwendet wurde. Sie darf niemals allein über Annahme oder Ablehnung entscheiden.": "The estimate can be wrong and does not prove whether AI was used. It must never be the sole basis for accepting or rejecting an application.",
+    "Panel gestalten": "Design Panel",
+    "Interner Panel-Name": "Internal Panel Name",
+    "Bewerbung": "Application",
+    "Bewerben": "Apply",
+    "Du möchtest dich bewerben? Klicke auf den Button. Die Fragen werden dir in mehreren Schritten angezeigt.": "Would you like to apply? Click the button. The questions will be shown to you in several steps.",
+    "Bewerbungsfragen (eine pro Zeile · Free: max. 10 · Premium: unbegrenzt)": "Application Questions (One per Line · Free: max. 10 · Premium: Unlimited)",
+    "Discord-Kanäle": "Discord Channels",
+    "Öffentlicher Panel-Kanal": "Public Panel Channel",
+    "Privater Bewerbungs-Prüfkanal": "Private Application Review Channel",
+    "Protokoll-Kanal": "Log Channel",
+    "Rolle, die Bewerbungen bearbeiten darf (optional)": "Role Allowed to Review Applications (Optional)",
+    "Rolle bei neuen Bewerbungen anpingen (optional)": "Role to Mention for New Applications (Optional)",
+    "Mit Administrator- oder Server-verwalten-Rechten kann man Bewerbungen ebenfalls bearbeiten.": "Users with Administrator or Manage Server permissions can also review applications.",
+    "Speichern und Bewerbungs-Panel veröffentlichen": "Save and Publish Application Panel",
+    "Namen veröffentlichter Bewerbungs-Buttons ändern": "Edit Published Application Button Labels",
+    "Ändere den Text direkt auf dem bereits veröffentlichten Discord-Panel – du musst kein neues Panel erstellen.": "Change the text directly on the published Discord panel; you do not need to create a new panel.",
+    "Prefix Commands": "Prefix Commands",
+    "Hier kannst du ausschließlich !- und .-Befehle verwalten. Slash-Befehle (/) bleiben immer aktiv.": "You can manage only ! and . prefix commands here. Slash commands (/) always remain active.",
+    "Ausgewählte einschalten": "Enable Selected",
+    "Ausgewählte ausschalten": "Disable Selected",
+    "Nachricht senden": "Send Message",
+    "Sendet eine Nachricht ohne automatische @everyone- oder Rollen-Erwähnungen.": "Sends a message without automatic @everyone or role mentions.",
+    "Mitglieder moderieren": "Moderate Members",
+    "Mitglieder-ID verwenden. Kick und Ban verlangen eine zusätzliche Bestätigung.": "Use a member ID. Kick and Ban require additional confirmation.",
+    "Mitglieder-ID für Timeout": "Member ID for Timeout",
+    "Mitglieder-ID für Kick": "Member ID for Kick",
+    "Zur Bestätigung KICK eingeben": "Type KICK to Confirm",
+    "Mitglieder-ID für Ban": "Member ID for Ban",
+    "Zur Bestätigung BAN eingeben": "Type BAN to Confirm",
+    "Nachrichten löschen": "Delete Messages",
+    "Unwiderruflich; es können 1–100 aktuelle Nachrichten entfernt werden.": "Permanent; you can delete 1–100 recent messages.",
+    "Zur Bestätigung LOESCHEN eingeben": "Type DELETE to Confirm",
+    "Direkte Discord-Aktionen. Berechtigungen werden beim Absenden erneut geprüft.": "Direct Discord actions. Permissions are checked again when submitted.",
+    "Prüfen": "Check",
+    "Live-Prüfung der wichtigsten IronWolf-Einstellungen und Bot-Rechte. ": "Live check of the most important IronWolf settings and bot permissions. ",
+    "Empfohlene nächste Schritte": "Recommended Next Steps",
+    "Aktiviere Premium für diesen Server, um Statistiken, Diagramme und Discord-Berichte freizuschalten.": "Enable Premium for this server to unlock statistics, charts, and Discord reports.",
+    "Säulendiagramm": "Column Chart",
+    "Balkendiagramm": "Bar Chart",
+    "Liniendiagramm": "Line Chart",
+    "Serveraktivität im Überblick: Beitritte, Austritte und Nachrichten. Es werden nur Zähler und Zeitstempel gespeichert – keine Nachrichteninhalte.": "An overview of server activity: joins, leaves, and messages. Only counts and timestamps are stored — never message content.",
+    "Hinweis: Die Erfassung beginnt mit dem Aktivieren von WolfAnalytics. Frühere Aktivitäten werden nicht rückwirkend gezählt.": "Note: Tracking starts when WolfAnalytics is enabled. Earlier activity is not counted retroactively.",
+    "Wähle den Berichtskanal unter ": "Choose the report channel under ",
+    "Servereinstellungen → Kanäle": "Server Settings → Channels",
+    "Der Bot kann dort einen Statistikbericht als Bild posten.": "The bot can post a statistics report there as an image.",
+
+    "Erstelle ein neues Verifizierungs-Panel oder bearbeite das gespeicherte Panel. Beim Speichern wird die vorhandene Nachricht nach Möglichkeit aktualisiert.": "Create a new verification panel or edit the saved panel. When saved, the existing message is updated whenever possible.",
+    "Verifizierungskanal": "Verification Channel",
+    "Rolle nach Verifizierung vergeben": "Role to Assign After Verification",
+    "Verifizierung speichern und veröffentlichen": "Save and Publish Verification",
+    "Verifizierungsnachricht wirklich löschen?": "Are you sure you want to delete the verification message?",
+    "Ankündigungskanal": "Announcement Channel",
+    "Platzhalter: {mention} für das Mitglied und {server} für den Servernamen.": "Placeholders: {mention} for the member and {server} for the server name.",
+    "Quick Support ist ein eigenständiger Support-Kanal und unabhängig vom Ticket-Modul. Mitglieder schreiben direkt in den ausgewählten Kanal; die ausgewählte Support-Rolle wird benachrichtigt.": "Quick Support is a standalone support channel and is independent of the ticket module. Members write directly in the selected channel, and the selected support role is notified.",
+    "Eigenständigen Support-Kanal konfigurieren": "Configure Standalone Support Channel",
+    "Wenn ein Mitglied im ausgewählten Kanal schreibt, wird die Support-Rolle höchstens einmal alle fünf Minuten pro Mitglied benachrichtigt. Ticket-Panels und Ticket-Einstellungen werden dafür nicht verwendet.": "When a member writes in the selected channel, the support role is notified no more than once every five minutes per member. Ticket panels and ticket settings are not used.",
+    "Dieses Wissen gilt nur für diesen Discord-Server. Der KI-Assistent antwortet ausschließlich im ausgewählten öffentlichen Textkanal. Ticket-KI ist nicht verfügbar.": "This knowledge applies only to this Discord server. The AI assistant replies only in the selected public text channel. Ticket AI is not available.",
+    "KI-Assistent für diesen Server aktivieren": "Enable AI Assistant for This Server",
+    "Der KI-Assistent antwortet ausschließlich im ausgewählten Textkanal. KI in Tickets ist deaktiviert; Bildgenerierung findest du als eigenes Modul unter „AI & Creation“.": "The AI assistant replies only in the selected text channel. AI in tickets is disabled; image generation is available as a separate module under AI & Creation.",
+    "KI-Kanal (für Kanal-Modus)": "AI Channel (Channel Mode)",
+    "Wähle genau einen Textkanal. Außerhalb dieses Kanals antwortet der KI-Assistent nicht.": "Select exactly one text channel. The AI assistant will not reply outside this channel.",
+    "Zusätzliche KI-Anweisungen": "Additional AI Instructions",
+    "Serverwissen / Regel / häufige Lösung": "Server Knowledge / Rule / Common Solution",
+    "Beispiel: Für die Whitelist muss zuerst ...": "Example: To apply for the whitelist, first…",
+    "Eintrag löschen": "Delete Entry",
+    "Noch keine Einträge vorhanden.": "No entries available yet.",
+    "Zu Favoriten hinzufügen": "Add to Favorites",
+    "Favorit umschalten": "Toggle Favorite",
+    "Ausgewählt:": "Selected:",
+    "Kein Emoji": "No Emoji",
+    "Emoji-Auswahl öffnen": "Open Emoji Picker",
+    "Stern drücken, um ein Emoji zu favorisieren.": "Click the star to add an emoji to your favorites.",
+    "TICKET-ANALYTICS": "TICKET ANALYTICS",
+    "Ticket-Übersicht": "Ticket Overview",
+    "Übernommen": "Claimed",
+    "Hohe Priorität": "High Priority",
+    "Die Historie beginnt mit den neuen Bot-Versionen; ältere Schließungen werden nicht rückwirkend ergänzt.": "History starts with the newer bot versions; older closures are not added retroactively.",
+    "Free vs. Premium Ticket-System": "Free vs. Premium Ticket System",
+    "Normal:": "Standard:",
+    "Tickets eröffnen, private Ticket-Kanäle, Support role, Claim/Freigeben und Schließen sowie bis zu zwei Anfrage-Buttons pro Panel. Ein Transcript wird in den Logkanal hochgeladen, wenn er eingerichtet ist.": "Create tickets, use private ticket channels and a support role, claim/release and close tickets, and add up to two request buttons per panel. A transcript is uploaded to the log channel when configured.",
+    "Premium Ticket-System:": "Premium Ticket System:",
+    "mehrere konfigurierbare Ticket-Panels, bis zu zehn Anfrage-Buttons oder ein Dropdown-Menü mit bis zu zehn Anfragearten pro Panel, One-Button-Modus mit einem „Open Ticket“-Button und privatem Kategorie-Dropdown, eigenes Panel-Branding (Farbe und Logo), Prioritätsmarkierung für wichtige Tickets und Transcript zusätzlich per DM an den Ticket-Ersteller. Premium-Funktionen benötigen einen verknüpften Premium-Plan oder eine aktive Testphase.": "Multiple configurable ticket panels, up to ten request buttons or a dropdown with up to ten request types per panel, a one-button mode with an Open Ticket button and private category dropdown, custom panel branding (color and logo), priority markers for important tickets, and transcripts sent by DM to the ticket creator. Premium features require a linked Premium plan or an active trial.",
+    "Erstellt und veröffentlicht ein neues Ticket-Panel direkt aus dem Dashboard.": "Create and publish a new ticket panel directly from the dashboard.",
+    "Wähle unten die passende Anfrage aus.": "Choose the appropriate request below.",
+    "Emoji für Anfrage 1": "Emoji for Request 1",
+    "Button ": "Button ",
+    "(optional)": "(Optional)",
+    "(Premium)": "(Premium)",
+    "Kurze Erklärung für diese Anfrageart": "Short explanation for this request type",
+    "Bis zu zwei Buttons sind im Free-Plan enthalten. Dropdowns sind Premium.": "The Free plan includes up to two buttons. Dropdowns are a Premium feature.",
+    "Darstellung (Premium)": "Display Mode (Premium)",
+    "Buttons (bis zu 10)": "Buttons (up to 10)",
+    "Dropdown-Menü (bis zu 10 Optionen)": "Dropdown Menu (up to 10 options)",
+    "One Button – Open Ticket + privates Kategorie-Dropdown": "One Button – Open Ticket + Private Category Dropdown",
+    "Im Free-Plan sind bis zu zwei Anfrage-Buttons pro Panel verfügbar. Premium kann bis zu zehn Anfragearten als Buttons oder über ein Dropdown anbieten. Im One-Button-Modus erscheint nur „Open Ticket“; das Kategorie-Dropdown wird dem Nutzer anschließend privat angezeigt.": "The Free plan includes up to two request buttons per panel. Premium supports up to ten request types as buttons or in a dropdown. In One Button mode, only Open Ticket is displayed; the category dropdown is then shown privately to the user.",
+    "Keine Prioritätsrolle": "No Priority Role",
+    "Ticket-Panel erstellen und veröffentlichen": "Create and Publish Ticket Panel",
+    "Bestehende Ticket-Panels": "Existing Ticket Panels",
+    "Jedes Panel lässt sich einzeln öffnen und bearbeiten.": "Each panel can be opened and edited individually.",
+    "Premium-Prioritätsrolle (wird im Ticket erwähnt und erhält Zugriff)": "Premium Priority Role (Mentioned in the Ticket and Granted Access)",
+    "Logo vom Computer hochladen (PNG, JPG, GIF, WEBP; max. 5 MB)": "Upload Logo from Computer (PNG, JPG, GIF, WEBP; max. 5 MB)",
+    "Aktuelles Logo: ": "Current Logo: ",
+    "hochgeladen": "uploaded",
+    "Noch kein hochgeladenes Logo.": "No logo uploaded yet.",
+    "Alternativ Logo-URL (HTTPS, optional)": "Alternative Logo URL (HTTPS, Optional)",
+    "Hochgeladenes Logo entfernen": "Remove Uploaded Logo",
+    "Custom Branding ist gesperrt. Verknüpfe Premium mit diesem Server, um Farbe und Logo bearbeiten zu können.": "Custom branding is locked. Link Premium to this server to edit the color and logo.",
+    "Panel speichern und veröffentlichen": "Save and Publish Panel",
+    "Dieses Ticket-Panel und seine Nachricht wirklich löschen?": "Are you sure you want to delete this ticket panel and its message?",
+    "Zurück": "Back",
+    "Discord-Berechtigungen fehlen": "Missing Discord Permissions",
+    "Gib dem Bot im ausgewählten Panel-Kanal diese Berechtigungen: ": "Give the bot these permissions in the selected panel channel: ",
+    "Panel konnte nicht veröffentlicht werden": "Could Not Publish Panel",
+    "Zurück zu Bewerbungen": "Back to Applications",
+    "IRONWOLF · BEWERBUNGEN": "IRONWOLF · APPLICATIONS",
+    "Bewerbungen verwalten": "Manage Applications",
+    "Erstelle unbegrenzt viele getrennte Bewerbungs-Panels mit eigenen Fragen und Kanälen.": "Create unlimited separate application panels with their own questions and channels.",
+    "Enablede Panels: ": "Enabled Panels: ",
+    "Weitere Bewerbung hinzufügen": "Add Another Application",
+    "Weitere Bewerbungs-Panels sind nur mit Premium verfügbar.": "Additional application panels are available only with Premium.",
+    "KI-gestützte Bewerbungsanalyse": "AI-Assisted Application Analysis",
+    "Schätzt bei neuen Bewerbungen, wie stark der Schreibstil Merkmale aufweist, die manchmal mit KI-Unterstützung verbunden sind. Es ist kein zuverlässiger KI-Detektor.": "Estimates whether new applications contain writing-style traits sometimes associated with AI assistance. It is not a reliable AI detector.",
+    "KI-Schätzung aktivieren (Premium)": "Enable AI Estimate (Premium)",
+    "Premium-Funktion · Mit Premium kannst du die KI-gestützte Bewerbungsanalyse hier aktivieren.": "Premium Feature · With Premium, you can enable AI-assisted application analysis here.",
+    "Die Schätzung kann falsch sein und beweist nicht, ob KI verwendet wurde. Sie darf niemals allein über Annahme oder Ablehnung entscheiden.": "The estimate can be wrong and does not prove whether AI was used. It must never be the sole basis for accepting or rejecting an application.",
+    "Panel gestalten": "Design Panel",
+    "Interner Panel-Name": "Internal Panel Name",
+    "Bewerbung": "Application",
+    "Bewerben": "Apply",
+    "Du möchtest dich bewerben? Klicke auf den Button. Die Fragen werden dir in mehreren Schritten angezeigt.": "Would you like to apply? Click the button. The questions will be shown to you in several steps.",
+    "Bewerbungsfragen (eine pro Zeile · Free: max. 10 · Premium: unbegrenzt)": "Application Questions (One per Line · Free: max. 10 · Premium: Unlimited)",
+    "Discord-Kanäle": "Discord Channels",
+    "Öffentlicher Panel-Kanal": "Public Panel Channel",
+    "Privater Bewerbungs-Prüfkanal": "Private Application Review Channel",
+    "Protokoll-Kanal": "Log Channel",
+    "Rolle, die Bewerbungen bearbeiten darf (optional)": "Role Allowed to Review Applications (Optional)",
+    "Rolle bei neuen Bewerbungen anpingen (optional)": "Role to Mention for New Applications (Optional)",
+    "Mit Administrator- oder Server-verwalten-Rechten kann man Bewerbungen ebenfalls bearbeiten.": "Users with Administrator or Manage Server permissions can also review applications.",
+    "Speichern und Bewerbungs-Panel veröffentlichen": "Save and Publish Application Panel",
+    "Namen veröffentlichter Bewerbungs-Buttons ändern": "Edit Published Application Button Labels",
+    "Ändere den Text direkt auf dem bereits veröffentlichten Discord-Panel – du musst kein neues Panel erstellen.": "Change the text directly on the published Discord panel; you do not need to create a new panel.",
+    "Prefix Commands": "Prefix Commands",
+    "Hier kannst du ausschließlich !- und .-Befehle verwalten. Slash-Befehle (/) bleiben immer aktiv.": "You can manage only ! and . prefix commands here. Slash commands (/) always remain active.",
+    "Ausgewählte einschalten": "Enable Selected",
+    "Ausgewählte ausschalten": "Disable Selected",
+    "Nachricht senden": "Send Message",
+    "Sendet eine Nachricht ohne automatische @everyone- oder Rollen-Erwähnungen.": "Sends a message without automatic @everyone or role mentions.",
+    "Mitglieder moderieren": "Moderate Members",
+    "Mitglieder-ID verwenden. Kick und Ban verlangen eine zusätzliche Bestätigung.": "Use a member ID. Kick and Ban require additional confirmation.",
+    "Mitglieder-ID für Timeout": "Member ID for Timeout",
+    "Mitglieder-ID für Kick": "Member ID for Kick",
+    "Zur Bestätigung KICK eingeben": "Type KICK to Confirm",
+    "Mitglieder-ID für Ban": "Member ID for Ban",
+    "Zur Bestätigung BAN eingeben": "Type BAN to Confirm",
+    "Nachrichten löschen": "Delete Messages",
+    "Unwiderruflich; es können 1–100 aktuelle Nachrichten entfernt werden.": "Permanent; you can delete 1–100 recent messages.",
+    "Zur Bestätigung LOESCHEN eingeben": "Type DELETE to Confirm",
+    "Direkte Discord-Aktionen. Berechtigungen werden beim Absenden erneut geprüft.": "Direct Discord actions. Permissions are checked again when submitted.",
+    "Prüfen": "Check",
+    "Live-Prüfung der wichtigsten IronWolf-Einstellungen und Bot-Rechte. ": "Live check of the most important IronWolf settings and bot permissions. ",
+    "Empfohlene nächste Schritte": "Recommended Next Steps",
+    "Aktiviere Premium für diesen Server, um Statistiken, Diagramme und Discord-Berichte freizuschalten.": "Enable Premium for this server to unlock statistics, charts, and Discord reports.",
+    "Säulendiagramm": "Column Chart",
+    "Balkendiagramm": "Bar Chart",
+    "Liniendiagramm": "Line Chart",
+    "Serveraktivität im Überblick: Beitritte, Austritte und Nachrichten. Es werden nur Zähler und Zeitstempel gespeichert – keine Nachrichteninhalte.": "An overview of server activity: joins, leaves, and messages. Only counts and timestamps are stored — never message content.",
+    "Hinweis: Die Erfassung beginnt mit dem Aktivieren von WolfAnalytics. Frühere Aktivitäten werden nicht rückwirkend gezählt.": "Note: Tracking starts when WolfAnalytics is enabled. Earlier activity is not counted retroactively.",
+    "Wähle den Berichtskanal unter ": "Choose the report channel under ",
+    "Servereinstellungen → Kanäle": "Server Settings → Channels",
+    "Der Bot kann dort einen Statistikbericht als Bild posten.": "The bot can post a statistics report there as an image.",
+
+    "Discord Serverss": "Discord servers",
+    "Kauf-Tickets werden privat für Käufer und Staff erstellt. Staff kann Zahlungen eintragen; erst bei vollständiger Zahlung kann ein Anwesen als verkauft markiert werden.": "Purchase tickets are created privately for buyers and staff. Staff can record payments; a property can be marked as sold only after full payment.",
+    "Gestalte die Nachricht, wähle den Zielkanal und entscheide, welche Team-Aktionsbuttons erscheinen.": "Design the message, choose the destination channel, and decide which team action buttons should appear.",
+    "In Discord erscheint ein einzelner Button „Open Team Management“. Alle Auswahlen und Aktionen laufen anschließend privat direkt in Discord. Rollen, Rangfolge und Team-Ban-Rolle konfigurierst du unter Team Settings.": "Discord displays a single Open Team Management button. All selections and actions then take place privately in Discord. Configure roles, hierarchy, and the team ban role under Team Settings.",
+    "Teamliste konnte nicht gesendet werden": "Could not Send Team List",
+    "Prüfe, ob der Bot im ausgewählten Kanal Nachrichten senden darf und der Server Members Intent aktiviert ist.": "Check that the bot can send messages in the selected channel and that the Server Members Intent is enabled.",
+    "Zurück zur Teamliste": "Back to Team List",
+    "Teamliste erstellen": "Create Team List",
+    "Wähle einen Zielkanal und markiere die Rollen, deren Mitglieder in der Teamliste erscheinen sollen. Du kannst Rollen direkt suchen, ohne Strg oder Cmd gedrückt zu halten.": "Choose a destination channel and select the roles whose members should appear in the team list. You can search for roles directly without holding Ctrl or Cmd.",
+    "Zielkanal auswählen": "Select Destination Channel",
+    "Teamrollen auswählen": "Select Team Roles",
+    "Teamrollen durchsuchen": "Search Team Roles",
+    "Alle sichtbaren auswählen": "Select All Visible",
+    "Auswahl leeren": "Clear Selection",
+    "Mitglied(er) mit ausgewählten Rollen gefunden.": "member(s) found with the selected roles.",
+    "Aus Gründen der Ladezeit werden maximal 1.000 Einträge angezeigt.": "A maximum of 1,000 entries are shown to keep loading times low.",
+    "Kein Mitglied besitzt aktuell eine der ausgewählten Rollen.": "No members currently have any of the selected roles.",
+    "IRONWOLF · TEAMLISTE": "IRONWOLF · TEAM LIST",
+    "Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 2 Minuten.": "The team list uses current Discord roles and displays Online, Away, Do Not Disturb, and Offline statuses. The page refreshes automatically every two minutes.",
+    "Übersicht": "Overview",
+    "Teamliste": "Team List",
+    "Wähle die Anbieter, den Zielkanal und schreibe die Nachricht direkt hier im Dashboard. Mit „Nachricht jetzt senden“ wird sie sofort in Discord veröffentlicht.": "Choose the providers and destination channel, then write the message directly in the dashboard. Select Send Message Now to publish it immediately in Discord.",
+    "Zielkanal für die Verifizierungs-Nachricht": "Destination Channel for the Verification Message",
+    "Rollen nach erfolgreicher Verifizierung": "Roles to Assign After Successful Verification",
+    "Einfach die gewünschten Rollen anklicken – mehrere sind möglich.": "Simply click the roles you want; you can select multiple roles.",
+    "Keine auswählbaren Rollen vorhanden.": "No selectable roles are available.",
+    "Discord-Nickname nach erfolgreicher Prüfung auf den Gaming-Namen setzen": "Set the Discord Nickname to the Gaming Name After Successful Verification",
+    "Text der Discord-Nachricht": "Discord Message Text",
+    "Maximal 1800 Zeichen; leer lassen für den Standardtext.": "Maximum 1,800 characters; leave blank to use the default text.",
+    "Niemals Passwörter oder Login-Codes im Discord-Chat abfragen. Die echten Konto-Anmelde- und Verifizierungsabläufe müssen separat eingerichtet sein.": "Never ask for passwords or login codes in Discord chat. Actual account sign-in and verification flows must be configured separately.",
+    "Steam nutzt Steam OpenID und Roblox benötigt eine konfigurierte OAuth-Anwendung mit exakt passender Redirect-URI in Railway und im Entwicklerportal.": "Steam uses Steam OpenID, while Roblox requires a configured OAuth application with an exact matching redirect URI in Railway and the developer portal.",
+    "Öffentlicher Willkommenskanal": "Public Welcome Channel",
+    "Hinweis: Der Bot benötigt im gewählten Kanal die Berechtigung „Kanal ansehen“ und „Nachrichten senden“.": "Note: The bot needs View Channel and Send Messages permissions in the selected channel.",
+    "Lege fest, welche Fragen Mitglieder beim Antrag beantworten. Die jeweilige Überschrift erscheint später direkt als Feldtitel auf dem Ausweisbild. Wähle getrennt den Kanal für das Antrags-Panel und den Kanal, in dem fertige Ausweisbilder veröffentlicht werden. Beim Speichern wird das Panel im Panel-Kanal erstellt oder aktualisiert.": "Choose which questions members must answer when applying. Each heading appears as a field label on the ID card image. Select the application panel channel and the channel where completed ID card images will be published separately. Saving creates or updates the panel in the selected channel.",
+    "Wenn keine Kategorie gewählt wird, übernimmt der neue Raum die Kategorie des Trigger-Kanals. Der Bot benötigt „Kanäle verwalten“, „Kanäle ansehen“, „Verbinden“ und „Mitglieder verschieben“.": "If no category is selected, the new room inherits the trigger channel's category. The bot needs Manage Channels, View Channels, Connect, and Move Members permissions.",
+    "Speichern fehlgeschlagen": "Save Failed",
+    "Lege fest, in welcher Zeitzone der Bot Zeiten für diesen Server anzeigen und verwenden soll. Diese Einstellung betrifft nur die Bot-Konfiguration.": "Choose the time zone the bot should use to display and process times for this server. This setting affects only the bot configuration.",
+    "Wähle den Sprachkanal, über den Nutzer temporäre Räume erstellen, und die Zielkategorie.": "Choose the voice channel members use to create temporary rooms and the destination category.",
+    "Du bearbeitest ausschließlich dieses Schutzmodul. AutoMod, Anti-Spam und Anti-Flood sind hier zu einem gemeinsamen Modul zusammengefasst.": "You are editing only this protection module. AutoMod, Anti-Spam, and Anti-Flood are combined into one module here.",
+    "Ein gemeinsames Schutzmodul: AutoMod, Anti-Spam und Anti-Flood arbeiten zusammen und werden über einen einzigen Schalter gesteuert.": "A unified protection module: AutoMod, Anti-Spam, and Anti-Flood work together and are controlled by a single toggle.",
+    "Scam-Links und verdächtige Domains erkennen": "Detect Scam Links and Suspicious Domains",
+    "Log-Kanal für diese Kategorie": "Log Channel for This Category",
+    "Öffne eine Kategorie, um sie einzeln ein- oder auszuschalten. Ausgeschaltete Kategorien erzeugen keine Einträge. Ticket-Nachrichten werden aus Datenschutzgründen nicht mitgeloggt.": "Open a category to enable or disable it individually. Disabled categories do not create log entries. Ticket messages are not logged for privacy reasons.",
+    "Füge den Discord-Webhook ein, den du beim Kauf des Notruf-Hamburg-Pakets erhalten hast, und wähle den zugehörigen Zielkanal. Discord-Webhooks sind fest an einen Kanal gebunden; der ausgewählte Kanal muss deshalb zum Webhook passen.": "Paste the Discord webhook you received when purchasing the Notruf Hamburg package and select its destination channel. Discord webhooks are bound to a specific channel, so the selected channel must match the webhook.",
+    "Die Webhook-URL wird vertraulich gespeichert und auf der Website nicht wieder angezeigt. Der Test prüft die Verbindung und sendet eine Testnachricht.": "The webhook URL is stored securely and is not shown again on the website. The test checks the connection and sends a test message.",
+    "z. B. Gaming, Ankündigungen oder Verifiziert": "e.g. Gaming, Announcements, or Verified",
+    "Was wurde zuletzt gemacht?": "Recent Activity",
+    "Die letzten Änderungen an den Einstellungen dieses Discord-Servers.": "The latest changes to this Discord server's settings.",
+    "Hier erscheinen Änderungen, sobald Einstellungen über das Dashboard gespeichert werden.": "Changes will appear here as soon as settings are saved through the dashboard.",
+    "Alle Änderungen ansehen →": "View All Changes →",
+    "Änderungsprotokoll öffnen →": "Open Change Log →",
+    "Wähle ein Schutzmodul aus, um dessen Einstellungen direkt zu öffnen.": "Select a protection module to open its settings directly.",
+    "Honeypot-Schutz": "Honeypot Protection",
+    "Wie bei Honeypot-Bots dient dieser Lockkanal als Falle: Normale Mitglieder sollen dort nicht schreiben. Wenn jemand es trotzdem tut, führt IronWolf die gewählte Aktion aus. Stelle sicher, dass der Kanal für normale Mitglieder verborgen ist und nur der Bot ihn lesen kann.": "Like other honeypot bots, this locked channel acts as a trap: regular members should not be able to write there. If someone does, IronWolf performs the selected action. Make sure the channel is hidden from regular members and only the bot can read it.",
+    "Nachricht für den Honeypot-Kanal": "Message for the Honeypot Channel",
+    "Diese Ausnahmen gelten nur für Honeypot. Suche nach Namen und hake die gewünschten Einträge an.": "These exceptions apply only to the honeypot. Search by name and select the entries you want.",
+    "Deine Nachricht": "Your Message",
+    "Schreibe hier die Nachricht, die im ausgewählten Kanal erscheinen soll …": "Write the message you want to appear in the selected channel…",
+    "Maximal 2000 Zeichen. Die Nachricht wird vom Bot gesendet.": "Maximum 2,000 characters. The message will be sent by the bot.",
+    "Auf diesem Server sind keine benutzerdefinierten Emojis verfügbar. Du kannst stattdessen ein normales Emoji eingeben.": "No custom emojis are available on this server. You can enter a standard emoji instead.",
+    "Gelöschte Rolle": "Deleted Role",
+    "Gelöschter Kanal": "Deleted Channel",
+    "Titel, Description und Zielkanal konfigurieren. Mitglieder öffnen über den Button ein Formular; die Einsendung wird ohne Discord-Namen oder Nutzer-ID im gewählten Kanal veröffentlicht.": "Configure the title, description, and destination channel. Members open a form using the button; submissions are published in the selected channel without Discord names or user IDs.",
+    "Kanal für abgesendete Feedback-Nachrichten": "Channel for Submitted Feedback Messages",
+    "Kanal, in dem das Feedback-Panel veröffentlicht wird": "Channel Where the Feedback Panel Is Published",
+    "Feedback-Panel im ausgewählten Kanal veröffentlichen": "Publish Feedback Panel in Selected Channel",
+    "Im Feedback-Kanal werden nur der Feedback-Text, der konfigurierte Titel und der Zeitpunkt angezeigt. Der Bot hängt keine Absender-ID und keinen Benutzernamen an. Beachte: Discord selbst und Server-Administratoren mit Zugriff auf Logs oder externe Protokolle können außerhalb dieser Nachricht eventuell technische Informationen sehen.": "The feedback channel displays only the feedback text, configured title, and timestamp. The bot does not attach a sender ID or username. Note: Discord itself and server administrators with access to logs or external records may be able to see technical information outside this message.",
+    "Rolle aus Ping-Schutz entfernen": "Remove Role from Ping Protection",
+    "Nicht mehr schützen": "Stop Protecting",
+    "Noch keine geschützten Rollen hinzugefügt.": "No protected roles have been added yet.",
+    "Noch keine geschützten Personen hinzugefügt.": "No protected people have been added yet.",
+    "Geschützte Personen: ": "Protected People: ",
+    "Standardmäßig ist der Ping-Schutz ausgeschaltet und es sind keine Rollen oder Personen geschützt. Schalte ihn manuell ein und wähle die gewünschten Rollen oder Personen aus.": "Ping protection is disabled by default, and no roles or people are protected. Enable it manually and select the roles or people you want to protect.",
+    "Geschützte Rollen": "Protected Roles",
+    "Keine Rollen verfügbar.": "No roles available.",
+    "Rollen ausgewählt. Einfach anklicken, kein Strg/Cmd nötig.": "roles selected. Simply click; no Ctrl/Cmd key is needed.",
+    "Aktuell geschützte Rollen": "Currently Protected Roles",
+    "Geschützte Personen": "Protected People",
+    "Keine Personen verfügbar.": "No people available.",
+    "Personen ausgewählt. Einfach anklicken, kein Strg/Cmd nötig.": "people selected. Simply click; no Ctrl/Cmd key is needed.",
+    "Hinweis: Mitglieder mit „Nachrichten verwalten“ sind ausgenommen. IronWolf braucht im betroffenen Kanal „Nachrichten verwalten“, um Pings zu löschen. DMs können durch Privatsphäre-Einstellungen blockiert sein.": "Note: Members with Manage Messages permission are exempt. IronWolf needs Manage Messages in the affected channel to delete pings. DMs may be blocked by privacy settings.",
+    "Passe die Dashboard-Akzentfarbe und die verschiedenen Button-Farben an. Die Änderungen betreffen nur die Dashboard-Oberfläche.": "Customize the dashboard accent color and button colors. These changes affect only the dashboard interface.",
+    "Standard-Button": "Primary Button",
+    "Sekundärer Button": "Secondary Button",
+    "Warn-Button": "Warning Button",
+    "Embed und Discord-Buttons erstellen →": "Create Embed and Discord Buttons →",
+    "Button-Typ": "Button Type",
+    "Rolle vergeben": "Assign Role",
+    "Link öffnen": "Open Link",
+    "Button-Text": "Button Text",
+    "Jetzt verifizieren": "Verify Now",
+    "Rolle auswählen (optional)": "Select Role (Optional)",
+    "Button-Farbe": "Button Color",
+    "Blau": "Blue",
+    "Grau": "Gray",
+    "Grün": "Green",
+    "Rot": "Red",
+    "Weiteren Button hinzufügen": "Add Another Button",
+    "Bis zu 5 Buttons. Rollen-Buttons sind optional und benötigen „Rollen verwalten“ für den Bot. Du kannst die Nachricht auch ganz ohne Buttons senden. Link-Buttons öffnen eine HTTPS-Seite.": "Up to five buttons. Role buttons are optional and require Manage Roles permission for the bot. You can also send the message without buttons. Link buttons open an HTTPS page.",
+    "Nachricht erstellen": "Create Message",
+    "Erstelle eine Discord-Nachricht wie in einem visuellen Editor: Inhalt links bearbeiten, Vorschau rechts ansehen und am Ende direkt senden.": "Create a Discord message in a visual editor: edit the content on the left, preview it on the right, and send it directly when ready.",
+    "Wo soll die Nachricht hin?": "Where Should the Message Go?",
+    "Discord-Kanal": "Discord Channel",
+    "Wähle den Kanal, in dem der Bot die Nachricht veröffentlichen soll.": "Select the channel where the bot should publish the message.",
+    "Nachricht gestalten": "Design the Message",
+    "Nachrichtentext": "Message Text",
+    "Schreibe hier deine Nachricht …": "Write your message here…",
+    "Normale Discord-Nachricht, maximal 2000 Zeichen.": "Standard Discord message, maximum 2,000 characters.",
+    "Überschrift": "Heading",
+    "z. B. Willkommen auf dem Server!": "e.g. Welcome to the Server!",
+    "Erkläre hier, was Mitglieder tun sollen …": "Explain what members should do here…",
+    "Du kannst nur normalen Text, nur einen Embed oder beides zusammen senden.": "You can send plain text, an embed, or both together.",
+    "Buttons hinzufügen": "Add Buttons",
+    "Füge nur die Buttons hinzu, die du brauchst. Wähle einen Button-Typ; unnötige Felder werden automatisch ausgeblendet.": "Add only the buttons you need. Choose a button type; irrelevant fields are hidden automatically.",
+    "Nachricht jetzt senden": "Send Message Now",
+    "Live-Vorschau · Discord": "Live Preview · Discord",
+    "Deine Nachricht erscheint hier …": "Your message will appear here…",
+    "Die Vorschau ist eine ungefähre Darstellung. Das tatsächliche Aussehen richtet sich nach Discord.": "This is an approximate preview. The final appearance is determined by Discord.",
+    "Protokolliert IronWolf-Befehle, die in den ausgewählten Textkanälen ausgeführt werden. ": "Logs IronWolf commands executed in the selected text channels. ",
+    "Log-Kanal auswählen": "Select Log Channel",
+    "Überwachte Kanäle (Mehrfachauswahl mit Strg/Cmd)": "Monitored Channels (Multi-select with Ctrl/Cmd)",
+    "Wähle einen oder mehrere Kanäle. Befehle außerhalb dieser Kanäle werden nicht protokolliert. ": "Select one or more channels. Commands outside these channels are not logged. ",
+    "Die letzten 200 gespeicherten Dashboard-Änderungen.": "The last 200 saved dashboard changes.",
+    "Noch keine protokollierten Änderungen. Änderungen ab diesem Update werden gespeichert.": "No changes have been logged yet. Changes will be recorded from this update onward.",
+    "Mitglieder (ohne Bots)": "Members (Excluding Bots)",
+    "Mitglieder (Discord-Cache)": "Members (Discord Cache)",
+    "Enablede Befehle": "Enabled Commands",
+    "Erfasste Nachrichten": "Tracked Messages",
+    "Mitglieder mit Enableditätsdaten": "Members with Activity Data",
+    "Die Namen werden etwa alle fünf Minuten aktualisiert.": "Names are updated approximately every five minutes.",
+    "Statistikkanäle speichern": "Save Statistics Channels",
+    "Beispiele": "Examples",
+    "Der Bot benötigt „Kanäle verwalten“. Die Mitglieder- und Bot-Zahlen richten sich nach den Mitgliederdaten, die Discord dem Bot bereitstellt.": "The bot needs Manage Channels permission. Member and bot counts are based on the member data Discord provides to the bot.",
+    "Automatische Verwarnung nach (Minuten, 1–60)": "Automatic Warning After (Minutes, 1–60)",
+    "Verwarnungszeit speichern": "Save Warning Delay",
+    "Nachricht bei Pausenende": "Message When Break Ends",
+    "Platzhalter: {mention}, {name}, {warning_minutes}": "Placeholders: {mention}, {name}, {warning_minutes}",
+    "Panel löschen": "Delete Panel",
+    "aktive Schichten": "Active Shifts",
+    "Erstelle und verwalte Schicht-Panels direkt im Dashboard. Check-ins, Pausen, Rückmeldungen und Warnungen werden vom Discord-Bot erfasst und im gewählten Protokollkanal gespeichert.": "Create and manage shift panels directly in the dashboard. Check-ins, breaks, responses, and warnings are tracked by the Discord bot and saved in the selected log channel.",
+    "Schicht-Panels": "Shift Panels",
+    "Neues Schicht-Panel": "New Shift Panel",
+    "Panel-Kanal": "Panel Channel",
+    "Protokoll-Kanal": "Log Channel",
+    "Deine Pause ist vorbei. Bist du wieder einsatzbereit? Bitte bestätige mit „Ja“. Wenn du nicht innerhalb von {warning_minutes} Minuten reagierst, erhältst du automatisch eine Verwarnung.": "Your break has ended. Are you ready to resume? Please confirm with “Yes”. If you do not respond within {warning_minutes} minutes, you will receive an automatic warning.",
+    "Warnung bei „Nein“ aktivieren": "Enable Warning for “No”",
+    "Nach drei Warnungen wird die Schicht automatisch beendet.": "After three warnings, the shift will end automatically.",
+    "Schicht-Panel erstellen und in Discord veröffentlichen": "Create Shift Panel and Publish to Discord",
+    "Existing shift panels": "Existing Shift Panels",
+    "Noch keine Schicht-Panels erstellt.": "No shift panels have been created yet.",
+    "Server-Booster": "Server Boosters",
+    "Konfiguriere die Nachricht bei einem neuen Boost und optional eine Booster-Rolle.": "Configure the message sent for a new boost and optionally assign a booster role.",
+    "Booster-Rolle (optional)": "Booster Role (Optional)",
+    "Boost-Nachricht": "Boost Message",
+    "Platzhalter: {mention} für das Mitglied und {server} für den Servernamen.": "Placeholders: {mention} for the member and {server} for the server name.",
+    "Quick Support ist ein eigenständiger Support-Kanal und unabhängig vom Ticket-Modul. Mitglieder schreiben direkt in den ausgewählten Kanal; die ausgewählte Support-Rolle wird benachrichtigt.": "Quick Support is a standalone support channel and is independent of the ticket module. Members write directly in the selected channel, and the selected support role is notified.",
+    "Eigenständigen Support-Kanal konfigurieren": "Configure Standalone Support Channel",
+    "Quick-Support-Kanal": "Quick Support Channel",
+    "Wenn ein Mitglied im ausgewählten Kanal schreibt, wird die Support-Rolle höchstens einmal alle fünf Minuten pro Mitglied benachrichtigt. Ticket-Panels und Ticket-Einstellungen werden dafür nicht verwendet.": "When a member writes in the selected channel, the support role is notified no more than once every five minutes per member. Ticket panels and ticket settings are not used.",
+    "Aktuelle Konfiguration": "Current Configuration",
+    "KI-Assistent für diesen Server aktivieren": "Enable AI Assistant for This Server",
+    "KI-Einstellungen speichern": "Save AI Settings",
+    "Wissen manuell hinzufügen": "Add Knowledge Manually",
+    "Wissen speichern": "Save Knowledge",
+    "Eintrag löschen": "Delete Entry",
+    "Noch keine Einträge vorhanden.": "No entries available yet.",
+    "Zu Favoriten hinzufügen": "Add to Favorites",
+    "Emoji-Auswahl öffnen": "Open Emoji Picker",
+    "Geschlossene Tickets": "Closed Tickets",
+    "Die letzten 12 geschlossenen Tickets auf einen Blick.": "The last 12 closed tickets at a glance.",
+    "Neues Panel": "New Panel",
+    "Panel-Einstellungen": "Panel Settings",
+    "Bearbeite Titel, Description, Anfragearten, Ticket-Kategorie und Support role. Im Ticket können Teammitglieder private Notizen speichern; beim Schließen werden Transcript und Bearbeitungszeit protokolliert.": "Edit the title, description, request types, ticket category, and support role. Team members can save private notes in tickets; when a ticket is closed, the transcript and handling time are recorded.",
+    "Neues Ticket-Panel erstellen": "Create New Ticket Panel",
+    "Standard-Support-Rolle verwenden": "Use Default Support Role",
+    "Keine Prioritätsrolle": "No Priority Role",
+    "Ticket-Panel erstellen und veröffentlichen": "Create and Publish Ticket Panel",
+    "Bestehende Ticket-Panels": "Existing Ticket Panels",
+    "Jedes Panel lässt sich einzeln öffnen und bearbeiten.": "Each panel can be opened and edited individually.",
+    "Ticket-Panel und seine Nachricht wirklich löschen?": "Are you sure you want to delete this ticket panel and its message?",
+    "Datenschutzerklärung": "Privacy Policy",
+
+    "Steam-Verknüpfung ist noch nicht konfiguriert. Setze in Railway ": "Steam linking is not configured yet. Set in Railway ",
+    " auf die öffentliche HTTPS-Adresse ": " to the public HTTPS address ",
+    "Steam kann nur über einen Verifizierungsbutton innerhalb eines Discord Serverss verknüpft werden.": "Steam can only be linked through a verification button inside a Discord server.",
+    "Der Verknüpfungslink wurde bereits verwendet oder ist abgelaufen.": "This linking URL has already been used or has expired.",
+    "Dieses Steam-Konto ist bereits mit einem anderen Discord-Konto verknüpft.": "This Steam account is already linked to another Discord account.",
+    "Ungültiger oder fehlender Verknüpfungslink.": "Invalid or missing linking URL.",
+    "Link abgelaufen": "Link expired",
+    "Dieser Steam-Link ist ungültig, abgelaufen oder wurde bereits verwendet. Starte die Verknüpfung erneut über Discord.": "This Steam link is invalid, expired, or has already been used. Restart the linking process through Discord.",
+    "Steam-Verknüpfung nicht eingerichtet": "Steam linking is not configured",
+    "Ungültiger oder fehlender Verknüpfungstoken.": "Invalid or missing linking token.",
+    "Verknüpfung nicht möglich": "Unable to link account",
+    "Der Link ist abgelaufen oder wurde bereits verwendet. Starte den Vorgang erneut über Discord.": "The link has expired or has already been used. Restart the process through Discord.",
+    "Link bereits verwendet": "Link already used",
+    "Dieser Link wurde bereits verwendet oder ist abgelaufen. Starte den Vorgang erneut über Discord.": "This link has already been used or has expired. Restart the process through Discord.",
+    "Steam wurde verknüpft, aber Discord hat die Nickname-Änderung abgelehnt. Prüfe „Spitznamen verwalten“ und die Rollen-Hierarchie des Bots; Details stehen in den Railway-Logs.": "Steam was linked, but Discord rejected the nickname change. Check Manage Nicknames and the bot's role hierarchy; see the Railway logs for details.",
+    "Steam wurde verknüpft, aber IronWolf konnte keinen öffentlichen Steam-Profilnamen abrufen. Stelle dein Steam-Profil auf öffentlich und versuche es erneut.": "Steam was linked, but IronWolf could not retrieve a public Steam profile name. Set your Steam profile to public and try again.",
+    "Das Steam-Konto wurde gespeichert, aber die Discord-Aktion konnte nicht vollständig ausgeführt werden. Prüfe Bot-Berechtigungen und Rollen-Hierarchie sowie die Railway-Logs.": "The Steam account was saved, but the Discord action could not be completed. Check bot permissions, role hierarchy, and Railway logs.",
+    "Deine Steam-ID ": "Your Steam ID ",
+    "Du kannst dieses Fenster jetzt schließen.": "You can close this window now.",
+    "Roblox ist noch nicht konfiguriert. Prüfe ROBLOX_CLIENT_ID, ROBLOX_CLIENT_SECRET ": "Roblox is not configured yet. Check ROBLOX_CLIENT_ID and ROBLOX_CLIENT_SECRET ",
+    "Roblox kann nur über einen Verifizierungsbutton innerhalb eines Discord Serverss verknüpft werden.": "Roblox can only be linked through a verification button inside a Discord server.",
+    "Dieses Roblox-Konto ist bereits mit einem anderen Discord-Konto verknüpft.": "This Roblox account is already linked to another Discord account.",
+    "Link ungültig oder abgelaufen": "Invalid or expired link",
+    "Anmeldung abgebrochen": "Sign-in cancelled",
+    "Du hast die Roblox-Verknüpfung abgebrochen. Starte sie erneut über Discord.": "You cancelled Roblox linking. Restart it through Discord.",
+    "Roblox hat keinen gültigen Autorisierungscode zurückgegeben.": "Roblox did not return a valid authorization code.",
+    "Roblox wurde verknüpft, aber Discord hat die Nickname-Änderung abgelehnt. Prüfe „Spitznamen verwalten“ und die Rollen-Hierarchie des Bots; Details stehen in den Railway-Logs.": "Roblox was linked, but Discord rejected the nickname change. Check Manage Nicknames and the bot's role hierarchy; see the Railway logs for details.",
+    "Roblox wurde verknüpft, aber IronWolf hat keinen Roblox-Nutzernamen für die Nickname-Änderung erhalten. Prüfe die Roblox-Profilantwort und die Railway-Logs.": "Roblox was linked, but IronWolf did not receive a Roblox username for the nickname change. Check the Roblox profile response and Railway logs.",
+    "Das Roblox-Konto wurde gespeichert. Wähle im Dashboard eine Verifizierungsrolle aus.": "The Roblox account was saved. Select a verification role in the dashboard.",
+    "Das Roblox-Konto wurde gespeichert, aber die Discord-Aktion konnte nicht vollständig ausgeführt werden. Prüfe Bot-Berechtigungen und Rollen-Hierarchie sowie die Railway-Logs.": "The Roblox account was saved, but the Discord action could not be completed. Check bot permissions, role hierarchy, and Railway logs.",
+    "Dein Roblox-Konto ": "Your Roblox account ",
+    "🔐 **Roblox sicher verknüpfen**\\n": "🔐 **Securely link Roblox**\\n",
+    "Öffne den Link und melde dich direkt bei Roblox an. ": "Open the link and sign in directly with Roblox. ",
+    "IronWolf fragt nur die Roblox-Profilidentität ab, niemals dein Passwort. ": "IronWolf only requests your Roblox profile identity, never your password. ",
+    "Der Link ist 10 Minuten gültig und einmalig.\\n": "The link is valid for 10 minutes and can only be used once.\\n",
+    "🔐 **Steam sicher verknüpfen**\\n": "🔐 **Securely link Steam**\\n",
+    "Öffne diesen Link und melde dich direkt bei Steam an. ": "Open this link and sign in directly with Steam. ",
+    "Dein Steam-Passwort wird niemals an IronWolf übermittelt. ": "Your Steam password is never shared with IronWolf. ",
+    "Der Link ist 10 Minuten gültig und kann nur einmal verwendet werden.\\n": "The link is valid for 10 minutes and can only be used once.\\n",
+    "Support öffnen": "Open Support",
+    "Serverbezogene Einstellungen mit Formularen ändern": "Change server-specific settings using forms",
+    "Prüfe deine Discord-Rechte und ob IronWolf auf dem Server ist.": "Check your Discord permissions and make sure IronWolf is on the server.",
+    "Kanäle & Protokolle": "Channels & Logs",
+    "Temporäre Sprachkanäle": "Temporary Voice Channels",
+    "Zurück zu den Einstellungen": "Back to Settings",
+    "🎨 KI & Kreativität": "🎨 AI & Creativity",
+    "Gültig bis": "Valid Until",
+    "Gefährliche Aktionen benötigen zusätzliche Bestätigung und passende Rechte.": "Dangerous actions require additional confirmation and appropriate permissions.",
+    "Die Anmeldung erfolgt über Discord. Du kannst nur Server verwalten, auf denen du „Server verwalten“ oder Administrator-Rechte besitzt und auf denen der Bot online ist.": "Sign in through Discord. You can manage only servers where you have Manage Server or Administrator permissions and the bot is online.",
+    "Einmalige Einrichtung nötig": "One-Time Setup Required",
+    "Hier steuerst du deine verbundenen Discord Servers bequem über eine Oberfläche.": "Manage your connected Discord servers from one convenient interface.",
+    "Premium für mehrere Discord-Konten vergeben": "Grant Premium to Multiple Discord Accounts",
+    "Du kannst mehrere IDs gleichzeitig einfügen – jeweils eine pro Zeile oder getrennt durch Komma oder Leerzeichen.": "You can enter multiple IDs at once, one per line or separated by commas or spaces.",
+    "Premium für alle IDs freischalten": "Enable Premium for All IDs",
+    "Maximal 100 IDs pro Vorgang. Bereits vorhandenes Premium wird um weitere 365 Tage verlängert.": "A maximum of 100 IDs can be processed at once. Existing Premium access is extended by another 365 days.",
+    "Premium-Zugänge zentral verwalten.": "Manage Premium access centrally.",
+    "Nur manuell über das Dashboard vergebene Premium-Zugänge können hier widerrufen werden.": "Only Premium access granted manually through the dashboard can be revoked here.",
+    "Geschützt": "Protected",
+    "Für diese ID wurde keine Admin-Freischaltung gefunden.": "No administrator grant was found for this ID.",
+    "Premium ist für dieses Discord-Konto nicht freigeschaltet. Bitte wende dich an den Support.": "Premium is not enabled for this Discord account. Please contact support.",
+    "Enabled für diesen Server": "Enabled for this server",
+    "Konto berechtigt, Server noch nicht verknüpft": "Account eligible; server not linked yet",
+    "Premium ist auf diesem Server bis einschließlich ": "Premium is active on this server through ",
+    "Dieser Server ist mit deinem Premium-Konto verknüpft. Dein Kontoplan wird automatisch angezeigt.": "This server is linked to your Premium account. Your account plan is shown automatically.",
+    "Die kostenlose Testphase ist für diesen Server aktiv. Es ist keine weitere Aktion nötig.": "The free trial is active for this server. No further action is required.",
+    "Dieser Server ist bereits mit einem anderen Discord-Konto verknüpft. Die Verknüpfung wird nicht automatisch überschrieben.": "This server is already linked to another Discord account. The existing link will not be overwritten automatically.",
+    "Dieser Server wurde manuell für Premium freigeschaltet. Alle Premium-Module sind verfügbar.": "This server has been manually granted Premium access. All Premium modules are available.",
+    "Mein Premium-Konto mit diesem Server verknüpfen": "Link my Premium account to this server",
+    "Alle Premium-Module sind gesperrt, bis du Premium verknüpfst oder die kostenlose Testphase startest. Die 15 Tage beginnen erst nach deinem Klick.": "All Premium modules remain locked until you link Premium or start the free trial. The 15 days begin only after you click.",
+    "Die kostenlose 15-Tage-Testphase wurde bereits verwendet und ist abgelaufen. Alle Premium-Module sind gesperrt. Wende dich an den Support für Premium.": "The free 15-day trial has already been used and has expired. All Premium modules are locked. Contact support for Premium.",
+    "Änderung gespeichert": "Change saved",
+    "Einladungslink öffnen ↗": "Open Invite Link ↗",
+    "IRONWOLF · ADMIN BEREICH": "IRONWOLF · ADMIN AREA",
+    "Server insgesamt": "Total Servers",
+    "Mitglieder insgesamt": "Total Members",
+    "Die Liste wird aus den tatsächlich geladenen Bot-Befehlen erstellt.": "The list is generated from the bot commands that are actually loaded.",
+    "Die Daten werden ausschließlich zur Kontoverknüpfung und Verifizierung in Discord verwendet. Abhängig von der Serverkonfiguration kann IronWolf nach erfolgreicher Verifizierung eine Discord-Rolle vergeben und den Discord-Nickname auf den verifizierten Roblox-Benutzernamen setzen.": "The data is used only for account linking and verification in Discord. Depending on the server configuration, IronWolf may assign a Discord role after successful verification and set the Discord nickname to the verified Roblox username.",
+    "Verknüpfungsdaten werden in der vom Betreiber gehosteten Anwendungsumgebung gespeichert und sind für die Verifizierungsfunktion erforderlich. Sie werden nicht verkauft. Daten können durch die für den Betrieb notwendige Hosting-Infrastruktur verarbeitet werden. Eine Weitergabe erfolgt nur, soweit sie für die Funktion erforderlich ist, gesetzlich vorgeschrieben wird oder du sie selbst veranlasst.": "Linking data is stored in the operator-hosted application environment and is required for verification. It is not sold. Data may be processed by the hosting infrastructure required to operate the service. Data is shared only when necessary for the service, required by law, or initiated by you.",
+    "Die Verknüpfung ist freiwillig. Du kannst die Autorisierung auf Roblox abbrechen, bevor du zustimmst. Ohne Zustimmung kann die Roblox-Verifizierung nicht abgeschlossen werden.": "Linking is optional. You can cancel authorization on Roblox before consenting. Roblox verification cannot be completed without your consent.",
+    "Für Datenschutzanfragen nutze zunächst das ": "For privacy requests, first use the ",
+    "Datenschutzerklärung": "Privacy Policy",
+    "Du darfst den Dienst nicht zur Täuschung, zum Umgehen von Sicherheitsmaßnahmen, zur unbefugten Kontonutzung oder für rechtswidrige Zwecke verwenden. Versuche nicht, den OAuth-Ablauf zu manipulieren oder fremde Konten zu verknüpfen.": "You may not use the service for deception, bypassing security measures, unauthorized account use, or unlawful purposes. Do not attempt to manipulate the OAuth flow or link accounts that do not belong to you.",
+    "Verfügbarkeit und Änderungen": "Availability and Changes",
+    "Der Dienst wird ohne Garantie einer ununterbrochenen Verfügbarkeit bereitgestellt. Funktionen können aus Sicherheits-, Wartungs- oder technischen Gründen geändert oder eingestellt werden.": "The service is provided without a guarantee of uninterrupted availability. Features may be changed or discontinued for security, maintenance, or technical reasons.",
+    "Roblox und Discord sind eigenständige Dienste und unterliegen ihren jeweiligen Nutzungsbedingungen und Datenschutzbestimmungen. IronWolf wird nicht von Roblox oder Discord betrieben oder offiziell unterstützt, sofern nicht ausdrücklich anders angegeben.": "Roblox and Discord are independent services subject to their own terms of service and privacy policies. IronWolf is not operated or officially supported by Roblox or Discord unless explicitly stated otherwise.",
+    "Die Statistik ist zusammengefasst.": "Statistics are aggregated.",
+    "Es werden keine Discord-ID, kein Name und keine IP-Adresse im Feedback-Datensatz gespeichert. Die Statistik ist zusammengefasst.": "No Discord ID, name, or IP address is stored in feedback records. Statistics are aggregated.",
+    "Was du hier machen kannst": "What You Can Do Here",
+    "Prefix- und Slash-Befehle einzeln aktivieren/deaktivieren": "Enable or disable prefix and slash commands individually",
+    "Neue Python-Modulvorlagen erstellen und herunterladen": "Create and download new Python module templates",
+    "Lade IronWolf zuerst auf diesen Server ein. Danach kannst du die Module öffnen.": "Invite IronWolf to this server first. You can then open the modules.",
+    "Einstellungen, Befehle und Module verwalten": "Manage Settings, Commands, and Modules",
+    "Server öffnen": "Open Server",
+    "ERSTER SCHRITT": "FIRST STEP",
+    "IronWolf zuerst einladen": "Invite IronWolf First",
+    "Bevor du das Dashboard nutzen kannst, muss der Bot auf mindestens einem Server sein, den du verwalten darfst.": "Before you can use the dashboard, the bot must be in at least one server that you are allowed to manage.",
+    "1. Wähle unten deinen Server. 2. Lade IronWolf ein. 3. Kehre hierher zurück und öffne anschließend das Dashboard.": "1. Select your server below. 2. Invite IronWolf. 3. Return here and open the dashboard.",
+    "Server auswählen": "Select Server",
+    "Anonym absenden": "Submit Anonymously",
+    "Bereich": "Category",
+    "Allgemein": "General",
+    "Ticketsystem": "Ticket System",
+    "Verifizierung": "Verification",
+    "Bewertung": "Rating",
+    "Gefällt mir": "Like",
+    "Verbesserungsbedarf": "Needs Improvement",
+    "Kommentar (optional; bitte keine persönlichen Daten eintragen)": "Comment (optional; do not enter personal information)",
+    "Was können wir verbessern?": "What can we improve?",
+    "Alle Bewertungen": "All Ratings",
+    "Gefallen": "Likes",
+    "Nach Bereich": "By Category",
+    "Hier siehst du den tatsächlichen Premium-Status jedes Servers – einschließlich kostenlosem Aktions-Premium, Großserver-Premium und Testphasen. ": "Here you can see the actual Premium status of each server, including promotional Premium, large-server Premium, and trials. ",
+    "Discord-Server auswählen": "Select Discord Server",
+    "Der Bot ist aktuell mit keinem Discord-Server verbunden.": "The bot is not currently connected to any Discord server.",
+    "Premium für ": "Premium for ",
+    "Dieser Server hat Premium. Alle Premium-Module sind verfügbar.": "This server has Premium. All Premium modules are available.",
+    "Dieser Server hat aktuell kostenloses Premium. Alle Premium-Module sind während des Aktionszeitraums freigeschaltet.": "This server currently has free Premium. All Premium modules are unlocked during the promotional period.",
+    "Das kostenlose Premium läuft bis einschließlich ": "Free Premium is active through ",
+    "Alle Premium-Module sind gesperrt, bis der Server zentral freigeschaltet wird oder du die kostenlose Testphase startest.": "All Premium modules remain locked until the server is granted access centrally or you start the free trial.",
+    "Die kostenlose Testphase wurde bereits verwendet und ist abgelaufen. Alle Premium-Module sind gesperrt. Wende dich an den Support für Premium.": "The free trial has already been used and has expired. All Premium modules are locked. Contact support for Premium.",
+    "Geplante Nachrichten sind eine Premium-Funktion. Verknüpfe zuerst dein berechtigtes Konto auf der Premium-Seite.": "Scheduled messages are a Premium feature. First link your eligible account on the Premium page.",
+    "Textkanal auswählen": "Select Text Channel",
+    "Veröffentliche automatisch wiederkehrende Server-Ankündigungen. Die erste Nachricht wird erst nach dem gewählten Intervall gesendet.": "Automatically publish recurring server announcements. The first message is sent only after the selected interval.",
+    "Nachricht": "Message",
+    "Vorlagenname (optional)": "Template Name (Optional)",
+    "z. B. Wöchentliche Ankündigung": "e.g. Weekly Announcement",
+    "Automation speichern": "Save Automation",
+    "Als Vorlage speichern": "Save as Template",
+    "Gespeicherte Nachrichtenvorlagen": "Saved Message Templates",
+    "Vorlagen können in die Automation geladen oder dupliziert werden. Beim Laden bleibt die Automation zunächst deaktiviert.": "Templates can be loaded into the automation or duplicated. The automation remains disabled when a template is loaded.",
+    "Teamrolle auswählen": "Select Team Role",
+    "Prüfkanal auswählen": "Select Review Channel",
+    "Kein zusätzlicher Kanal": "No Additional Channel",
+    "/ausweis veröffentlicht das Antrags-Panel. Mitglieder klicken auf „Ausweis beantragen“ und beantworten bis zu 10 Fragen privat per DM. Die Antworten werden auf einem gemeinsamen Ausweisbild zusammengefasst. Standardmäßig ist das System aus.": "/ausweis publishes the application panel. Members click Apply for ID Card and answer up to 10 questions privately by DM. The answers are combined into a single ID card image. The system is disabled by default.",
+    "Ausweis-Titel": "ID Card Title",
+    "Ausstellung": "Issuing",
+    "Anträge automatisch genehmigen und Ausweis direkt erstellen": "Automatically approve applications and create the ID card immediately",
+    "Teamrolle für manuelle Prüfung": "Team Role for Manual Review",
+    "Der Ausgabekanal ist optional und erhält den fertigen Ausweis inklusive Antworten. Bei manueller Prüfung müssen Teamrolle und Prüfkanal gesetzt sein. Admins und Server-Verwalter können ebenfalls prüfen.": "The output channel is optional and receives the completed ID card with its answers. For manual review, a team role and review channel must be selected. Administrators and server managers can also review applications.",
+    "Auf dem Ausweis erscheinen ausschließlich die Überschriften und Antworten deiner eigenen Formularfragen. Du bestimmst selbst, welche Angaben abgefragt und angezeigt werden.": "Only the headings and answers from your own form questions appear on the ID card. You decide which details are requested and displayed.",
+    "Digitaler RP-Ausweis": "Digital RP ID Card",
+    "Lege fest, welche Fragen Mitglieder beim Antrag beantworten. Die jeweilige Überschrift erscheint später direkt als Feldtitel auf dem Ausweisbild. Wähle getrennt den Kanal für das Antrags-Panel und den Kanal, in dem fertige Ausweisbilder veröffentlicht werden. Beim Speichern wird das Panel im Panel-Kanal erstellt oder aktualisiert.": "Choose which questions members must answer when applying. Each heading appears as a field label on the ID card image. Select the application panel channel and the channel where completed ID card images will be published separately. Saving creates or updates the panel in the selected channel.",
+    "Kanal für das Ausweis-Panel (Button „Ausweis beantragen“)": "Channel for the ID Card Panel (Apply for ID Card button)",
+    "Kanal für fertige Ausweisbilder": "Channel for Completed ID Card Images",
+    "Überschrift auf dem Ausweis": "ID Card Heading",
+    "Beispiel: Überschrift „Haustiere“, Antwort „Ja“. Auf dem Ausweis steht dann unter HAUSTIERE der Wert JA. Für Roblox User-ID wird eine rein numerische Antwort geprüft.": "Example: heading “Pets”, answer “Yes”. The ID card will show YES under PETS. Roblox User ID answers are validated as numbers only.",
+    "Ausweisfragen speichern": "Save ID Card Questions",
+    "Zur Serverübersicht": "Back to Server Overview",
+    "Zielkategorie für neue Räume": "Destination Category for New Rooms",
+    "Wenn keine Kategorie gewählt wird, übernimmt der neue Raum die Kategorie des Trigger-Kanals. Der Bot benötigt „Kanäle verwalten“, „Kanäle ansehen“, „Verbinden“ und „Mitglieder verschieben“.": "If no category is selected, the new room inherits the trigger channel's category. The bot needs Manage Channels, View Channels, Connect, and Move Members permissions.",
+    "Lege fest, in welcher Zeitzone der Bot Zeiten für diesen Server anzeigen und verwenden soll. Diese Einstellung betrifft nur die Bot-Konfiguration.": "Choose the time zone the bot should use to display and process times for this server. This setting affects only the bot configuration.",
+    "Du bearbeitest ausschließlich dieses Schutzmodul. AutoMod, Anti-Spam und Anti-Flood sind hier zu einem gemeinsamen Modul zusammengefasst.": "You are editing only this protection module. AutoMod, Anti-Spam, and Anti-Flood are combined into one module here.",
+    "Ein gemeinsames Schutzmodul: AutoMod, Anti-Spam und Anti-Flood arbeiten zusammen und werden über einen einzigen Schalter gesteuert.": "A unified protection module: AutoMod, Anti-Spam, and Anti-Flood work together and are controlled by a single toggle.",
+    "Scam-Links und verdächtige Domains erkennen": "Detect scam links and suspicious domains",
+    "Log-Kanal für diese Kategorie": "Log Channel for This Category",
+    "Öffne eine Kategorie, um sie einzeln ein- oder auszuschalten. Ausgeschaltete Kategorien erzeugen keine Einträge. Ticket-Nachrichten werden aus Datenschutzgründen nicht mitgeloggt.": "Open a category to enable or disable it individually. Disabled categories do not create log entries. Ticket messages are not logged for privacy reasons.",
+    "Füge den Discord-Webhook ein, den du beim Kauf des Notruf-Hamburg-Pakets erhalten hast, und wähle den zugehörigen Zielkanal. Discord-Webhooks sind fest an einen Kanal gebunden; der ausgewählte Kanal muss deshalb zum Webhook passen.": "Paste the Discord webhook you received when purchasing the Notruf Hamburg package and select its destination channel. Discord webhooks are bound to a specific channel, so the selected channel must match the webhook.",
+    "Die Webhook-URL wird vertraulich gespeichert und auf der Website nicht wieder angezeigt. Der Test prüft die Verbindung und sendet eine Testnachricht.": "The webhook URL is stored securely and is not shown again on the website. The test checks the connection and sends a test message.",
+    "z. B. Gaming, Ankündigungen oder Verifiziert": "e.g. Gaming, Announcements, or Verified",
+    "Was wurde zuletzt gemacht?": "Recent Activity",
+    "Die letzten Änderungen an den Einstellungen dieses Discord-Servers.": "The latest changes to this Discord server's settings.",
+    "Hier erscheinen Änderungen, sobald Einstellungen über das Dashboard gespeichert werden.": "Changes will appear here as soon as settings are saved through the dashboard.",
+    "Änderungsprotokoll öffnen →": "Open Change Log →",
+    "Wähle ein Schutzmodul aus, um dessen Einstellungen direkt zu öffnen.": "Select a protection module to open its settings directly.",
+    "Honeypot-Schutz": "Honeypot Protection",
+    "Wie bei Honeypot-Bots dient dieser Lockkanal als Falle: Normale Mitglieder sollen dort nicht schreiben. Wenn jemand es trotzdem tut, führt IronWolf die gewählte Aktion aus. Stelle sicher, dass der Kanal für normale Mitglieder verborgen ist und nur der Bot ihn lesen kann.": "Like other honeypot bots, this locked channel acts as a trap: regular members should not be able to write there. If someone does, IronWolf performs the selected action. Make sure the channel is hidden from regular members and only the bot can read it.",
+    "Nachricht für den Honeypot-Kanal": "Message for the Honeypot Channel",
+    "Diese Ausnahmen gelten nur für Honeypot. Suche nach Namen und hake die gewünschten Einträge an.": "These exceptions apply only to the honeypot. Search by name and select the entries you want.",
+    "Einstellungen speichern": "Save Settings",
+    "Nachricht veröffentlichen": "Publish Message",
+    "Deine Nachricht": "Your Message",
+    "Schreibe hier die Nachricht, die im ausgewählten Kanal erscheinen soll …": "Write the message you want to appear in the selected channel…",
+    "Maximal 2000 Zeichen. Die Nachricht wird vom Bot gesendet.": "Maximum 2,000 characters. The message will be sent by the bot.",
+    "Auf diesem Server sind keine benutzerdefinierten Emojis verfügbar. Du kannst stattdessen ein normales Emoji eingeben.": "No custom emojis are available on this server. You can enter a standard emoji instead.",
+    "Gelöschte Rolle": "Deleted Role",
+    "Gelöschter Kanal": "Deleted Channel",
+    "Titel, Description und Zielkanal konfigurieren. Mitglieder öffnen über den Button ein Formular; die Einsendung wird ohne Discord-Namen oder Nutzer-ID im gewählten Kanal veröffentlicht.": "Configure the title, description, and destination channel. Members open a form using the button; submissions are published in the selected channel without Discord names or user IDs.",
+    "Kanal für abgesendete Feedback-Nachrichten": "Channel for Submitted Feedback Messages",
+    "Kanal, in dem das Feedback-Panel veröffentlicht wird": "Channel Where the Feedback Panel Is Published",
+    "Feedback-Panel im ausgewählten Kanal veröffentlichen": "Publish Feedback Panel in Selected Channel",
+    "Im Feedback-Kanal werden nur der Feedback-Text, der konfigurierte Titel und der Zeitpunkt angezeigt. Der Bot hängt keine Absender-ID und keinen Benutzernamen an. Beachte: Discord selbst und Server-Administratoren mit Zugriff auf Logs oder externe Protokolle können außerhalb dieser Nachricht eventuell technische Informationen sehen.": "The feedback channel displays only the feedback text, configured title, and timestamp. The bot does not attach a sender ID or username. Note: Discord itself and server administrators with access to logs or external records may be able to see technical information outside this message.",
+    "Rolle aus Ping-Schutz entfernen": "Remove Role from Ping Protection",
+    "Nicht mehr schützen": "Stop Protecting",
+    "Noch keine geschützten Rollen hinzugefügt.": "No protected roles have been added yet.",
+    "Noch keine geschützten Personen hinzugefügt.": "No protected people have been added yet.",
+    "Geschützte Personen: ": "Protected People: ",
+    "Standardmäßig ist der Ping-Schutz ausgeschaltet und es sind keine Rollen oder Personen geschützt. Schalte ihn manuell ein und wähle die gewünschten Rollen oder Personen aus.": "Ping protection is disabled by default, and no roles or people are protected. Enable it manually and select the roles or people you want to protect.",
+    "Geschützte Rollen": "Protected Roles",
+    "Keine Rollen verfügbar.": "No roles available.",
+    "Rollen ausgewählt. Einfach anklicken, kein Strg/Cmd nötig.": "roles selected. Simply click; no Ctrl/Cmd key is needed.",
+    "Aktuell geschützte Rollen": "Currently Protected Roles",
+    "Geschützte Personen": "Protected People",
+    "Keine Personen verfügbar.": "No people available.",
+    "Personen ausgewählt. Einfach anklicken, kein Strg/Cmd nötig.": "people selected. Simply click; no Ctrl/Cmd key is needed.",
+    "Hinweis: Mitglieder mit „Nachrichten verwalten“ sind ausgenommen. IronWolf braucht im betroffenen Kanal „Nachrichten verwalten“, um Pings zu löschen. DMs können durch Privatsphäre-Einstellungen blockiert sein.": "Note: Members with Manage Messages permission are exempt. IronWolf needs Manage Messages in the affected channel to delete pings. DMs may be blocked by privacy settings.",
+    "Passe die Dashboard-Akzentfarbe und die verschiedenen Button-Farben an. Die Änderungen betreffen nur die Dashboard-Oberfläche.": "Customize the dashboard accent color and button colors. These changes affect only the dashboard interface.",
+    "Vorschau": "Preview",
+    "Standard-Button": "Primary Button",
+    "Sekundärer Button": "Secondary Button",
+    "Warn-Button": "Warning Button",
+    "Embed und Discord-Buttons erstellen →": "Create Embed and Discord Buttons →",
+    "Button-Typ": "Button Type",
+    "Rolle vergeben": "Assign Role",
+    "Link öffnen": "Open Link",
+    "Button-Text": "Button Text",
+    "Jetzt verifizieren": "Verify Now",
+    "Rolle auswählen (optional)": "Select Role (Optional)",
+    "Button-Farbe": "Button Color",
+    "Blau": "Blue",
+    "Grau": "Gray",
+    "Grün": "Green",
+    "Rot": "Red",
+    "Weiteren Button hinzufügen": "Add Another Button",
+    "Bis zu 5 Buttons. Rollen-Buttons sind optional und benötigen „Rollen verwalten“ für den Bot. Du kannst die Nachricht auch ganz ohne Buttons senden. Link-Buttons öffnen eine HTTPS-Seite.": "Up to five buttons. Role buttons are optional and require Manage Roles permission for the bot. You can also send the message without buttons. Link buttons open an HTTPS page.",
+    "Nachricht erstellen": "Create Message",
+    "Erstelle eine Discord-Nachricht wie in einem visuellen Editor: Inhalt links bearbeiten, Vorschau rechts ansehen und am Ende direkt senden.": "Create a Discord message in a visual editor: edit the content on the left, preview it on the right, and send it directly when ready.",
+    "Wo soll die Nachricht hin?": "Where Should the Message Go?",
+    "Discord-Kanal": "Discord Channel",
+    "Wähle den Kanal, in dem der Bot die Nachricht veröffentlichen soll.": "Select the channel where the bot should publish the message.",
+    "Nachricht gestalten": "Design the Message",
+    "Nachrichtentext": "Message Text",
+    "Schreibe hier deine Nachricht …": "Write your message here…",
+    "Normale Discord-Nachricht, maximal 2000 Zeichen.": "Standard Discord message, maximum 2,000 characters.",
+    "Überschrift": "Heading",
+    "z. B. Willkommen auf dem Server!": "e.g. Welcome to the Server!",
+    "Erkläre hier, was Mitglieder tun sollen …": "Explain what members should do here…",
+    "Du kannst nur normalen Text, nur einen Embed oder beides zusammen senden.": "You can send plain text, an embed, or both together.",
+    "Buttons hinzufügen": "Add Buttons",
+    "Füge nur die Buttons hinzu, die du brauchst. Wähle einen Button-Typ; unnötige Felder werden automatisch ausgeblendet.": "Add only the buttons you need. Choose a button type; irrelevant fields are hidden automatically.",
+    "Nachricht jetzt senden": "Send Message Now",
+    "Live-Vorschau · Discord": "Live Preview · Discord",
+    "Deine Nachricht erscheint hier …": "Your message will appear here…",
+    "Die Vorschau ist eine ungefähre Darstellung. Das tatsächliche Aussehen richtet sich nach Discord.": "This is an approximate preview. The final appearance is determined by Discord.",
+    "Protokolliert IronWolf-Befehle, die in den ausgewählten Textkanälen ausgeführt werden. ": "Logs IronWolf commands executed in the selected text channels. ",
+    "Log-Kanal auswählen": "Select Log Channel",
+    "Überwachte Kanäle (Mehrfachauswahl mit Strg/Cmd)": "Monitored Channels (Multi-select with Ctrl/Cmd)",
+    "Wähle einen oder mehrere Kanäle. Befehle außerhalb dieser Kanäle werden nicht protokolliert. ": "Select one or more channels. Commands outside these channels are not logged. ",
+    "Die letzten 200 gespeicherten Dashboard-Änderungen.": "The last 200 saved dashboard changes.",
+    "Noch keine protokollierten Änderungen. Änderungen ab diesem Update werden gespeichert.": "No changes have been logged yet. Changes will be recorded from this update onward.",
+    "Mitglieder (ohne Bots)": "Members (Excluding Bots)",
+    "Mitglieder (Discord-Cache)": "Members (Discord Cache)",
+    "Enablede Befehle": "Enabled Commands",
+    "Erfasste Nachrichten": "Tracked Messages",
+    "Mitglieder mit Enableditätsdaten": "Members with Activity Data",
+    "Die Namen werden etwa alle fünf Minuten aktualisiert.": "Names are updated approximately every five minutes.",
+    "Statistikkanäle speichern": "Save Statistics Channels",
+    "Beispiele": "Examples",
+    "Der Bot benötigt „Kanäle verwalten“. Die Mitglieder- und Bot-Zahlen richten sich nach den Mitgliederdaten, die Discord dem Bot bereitstellt.": "The bot needs Manage Channels permission. Member and bot counts are based on the member data Discord provides to the bot.",
+    "Automatische Verwarnung nach (Minuten, 1–60)": "Automatic Warning After (Minutes, 1–60)",
+    "Verwarnungszeit speichern": "Save Warning Delay",
+    "Nachricht bei Pausenende": "Message When Break Ends",
+    "Platzhalter: {mention}, {name}, {warning_minutes}": "Placeholders: {mention}, {name}, {warning_minutes}",
+    "Panel löschen": "Delete Panel",
+    "aktive Schichten": "Active Shifts",
+    "Erstelle und verwalte Schicht-Panels direkt im Dashboard. Check-ins, Pausen, Rückmeldungen und Warnungen werden vom Discord-Bot erfasst und im gewählten Protokollkanal gespeichert.": "Create and manage shift panels directly in the dashboard. Check-ins, breaks, responses, and warnings are tracked by the Discord bot and saved in the selected log channel.",
+    "Schicht-Panels": "Shift Panels",
+    "Neues Schicht-Panel": "New Shift Panel",
+    "Panel-Kanal": "Panel Channel",
+    "Protokoll-Kanal": "Log Channel",
+    "Deine Pause ist vorbei. Bist du wieder einsatzbereit? Bitte bestätige mit „Ja“. Wenn du nicht innerhalb von {warning_minutes} Minuten reagierst, erhältst du automatisch eine Verwarnung.": "Your break has ended. Are you ready to resume? Please confirm with “Yes”. If you do not respond within {warning_minutes} minutes, you will receive an automatic warning.",
+    "Warnung bei „Nein“ aktivieren": "Enable Warning for “No”",
+    "Nach drei Warnungen wird die Schicht automatisch beendet.": "After three warnings, the shift will end automatically.",
+    "Schicht-Panel erstellen und in Discord veröffentlichen": "Create Shift Panel and Publish to Discord",
+    "Existing shift panels": "Existing Shift Panels",
+    "Noch keine Schicht-Panels erstellt.": "No shift panels have been created yet.",
+    "Server-Booster": "Server Boosters",
+    "Konfiguriere die Nachricht bei einem neuen Boost und optional eine Booster-Rolle.": "Configure the message sent for a new boost and optionally assign a booster role.",
+    "Booster-Rolle (optional)": "Booster Role (Optional)",
+    "Boost-Nachricht": "Boost Message",
+    "Platzhalter: {mention} für das Mitglied und {server} für den Servernamen.": "Placeholders: {mention} for the member and {server} for the server name.",
+    "Quick Support ist ein eigenständiger Support-Kanal und unabhängig vom Ticket-Modul. Mitglieder schreiben direkt in den ausgewählten Kanal; die ausgewählte Support-Rolle wird benachrichtigt.": "Quick Support is a standalone support channel and is independent of the ticket module. Members write directly in the selected channel, and the selected support role is notified.",
+    "Eigenständigen Support-Kanal konfigurieren": "Configure Standalone Support Channel",
+    "Quick-Support-Kanal": "Quick Support Channel",
+    "Wenn ein Mitglied im ausgewählten Kanal schreibt, wird die Support-Rolle höchstens einmal alle fünf Minuten pro Mitglied benachrichtigt. Ticket-Panels und Ticket-Einstellungen werden dafür nicht verwendet.": "When a member writes in the selected channel, the support role is notified no more than once every five minutes per member. Ticket panels and ticket settings are not used.",
+    "Aktuelle Konfiguration": "Current Configuration",
+    "KI-Assistent für diesen Server aktivieren": "Enable AI Assistant for This Server",
+    "KI-Einstellungen speichern": "Save AI Settings",
+    "Wissen manuell hinzufügen": "Add Knowledge Manually",
+    "Wissen speichern": "Save Knowledge",
+    "Eintrag löschen": "Delete Entry",
+    "Noch keine Einträge vorhanden.": "No entries available yet.",
+    "Zu Favoriten hinzufügen": "Add to Favorites",
+    "Emoji-Auswahl öffnen": "Open Emoji Picker",
+    "Geschlossene Tickets": "Closed Tickets",
+    "Die letzten 12 geschlossenen Tickets auf einen Blick.": "The last 12 closed tickets at a glance.",
+    "Neues Panel": "New Panel",
+    "Panel-Einstellungen": "Panel Settings",
+    "Bearbeite Titel, Description, Anfragearten, Ticket-Kategorie und Support role. Im Ticket können Teammitglieder private Notizen speichern; beim Schließen werden Transcript und Bearbeitungszeit protokolliert.": "Edit the title, description, request types, ticket category, and support role. Team members can save private notes in tickets; when a ticket is closed, the transcript and handling time are recorded.",
+    "Neues Ticket-Panel erstellen": "Create New Ticket Panel",
+    "Standard-Support-Rolle verwenden": "Use Default Support Role",
+    "Keine Prioritätsrolle": "No Priority Role",
+    "Ticket-Panel erstellen und veröffentlichen": "Create and Publish Ticket Panel",
+    "Bestehende Ticket-Panels": "Existing Ticket Panels",
+    "Jedes Panel lässt sich einzeln öffnen und bearbeiten.": "Each panel can be opened and edited individually.",
+    "Ticket-Panel und seine Nachricht wirklich löschen?": "Are you sure you want to delete this ticket panel and its message?",
+
+    "VERWALTUNG & SICHERUNG": "MANAGEMENT & BACKUPS",
+    "Konfigurations-Backup": "Configuration Backup",
+    "Backup wiederherstellen": "Restore Backup",
+    "Backup herunterladen": "Download Backup",
+    "JSON-Sicherungsdatei": "JSON backup file",
+    "Achtung: Die aktuelle Serverkonfiguration wird ersetzt. Das globale Konfigurations- und Audit-Log anderer Server bleibt erhalten.": "Warning: The current server configuration will be replaced. Global configuration and audit logs for other servers will remain unchanged.",
+    "Sicherung wiederherstellen": "Restore Backup",
+    "Audit-Log öffnen": "Open Audit Log",
+    "Zur Serververwaltung": "Back to Server Management",
+    "Dashboard-Audit-Log": "Dashboard Audit Log",
+    "Die letzten 200 gespeicherten Dashboard-Änderungen.": "The last 200 saved dashboard changes.",
+    "Noch keine protokollierten Änderungen. Änderungen ab diesem Update werden gespeichert.": "No changes have been logged yet. Changes will be recorded from this update onward.",
+    "SYSTEMDIAGNOSE": "SYSTEM DIAGNOSTICS",
+    "Systemzustand": "System Status",
+    "Prüft den aktuellen Bot-Prozess und die wichtigsten Berechtigungen auf diesem Server. Die Diagnose führt keine Änderungen durch.": "Checks the current bot process and the key permissions on this server. Diagnostics do not make any changes.",
+    "Discord-Latenz": "Discord Latency",
+    "Server des Bots": "Bot Servers",
+    "Befehle erkannt": "Commands Detected",
+    "Module erkannt": "Modules Detected",
+    "Verbindungs- und Berechtigungschecks": "Connection and Permission Checks",
+    "Hinweis: Discord-Berechtigungen können durch Kanal-Overrides eingeschränkt sein. Diese Übersicht ersetzt keinen Test in jedem einzelnen Kanal.": "Note: Discord permissions may be restricted by channel overrides. This overview does not replace testing each individual channel.",
+    "Diagnose aktualisieren": "Refresh Diagnostics",
+    "Statistiken": "Statistics",
+    "Bot-Verbindung": "Bot Connection",
+    "Der Bot ist bereit und mit Discord verbunden.": "The bot is ready and connected to Discord.",
+    "Der Bot ist noch nicht bereit oder offline.": "The bot is not ready yet or is offline.",
+    "Kanäle verwalten": "Manage Channels",
+    "Für automatische Kanal-Setups erforderlich.": "Required for automatic channel setup.",
+    "Rollen verwalten": "Manage Roles",
+    "Für Rollen-Erstellung und Rollen-Zuweisung erforderlich.": "Required to create and assign roles.",
+    "Nachrichten senden": "Send Messages",
+    "Für Meldungen und Panel-Nachrichten erforderlich.": "Required for notifications and panel messages.",
+    "Nachrichten einbetten": "Embed Links",
+    "Für formatierte Panels und Ausweis-Einbettungen hilfreich.": "Useful for formatted panels and ID card embeds.",
+    "Mitglieder anzeigen": "View Members",
+    "Audit-Log-Rechte sind separat; dieser Check zeigt nur zusätzliche Verwaltungsrechte an.": "Audit Log permissions are separate; this check displays only additional management permissions.",
+    "PRÜFEN": "CHECK",
+    "Änderung": "Change",
+    "Protokollierung aktiviert": "Logging enabled",
+    "Protokollierung deaktiviert": "Logging disabled",
+    "Backup-Funktionen sind ausschließlich für IronWolf-Web-Admins freigeschaltet.": "Backup features are available only to IronWolf website administrators.",
+    "Es sind nur JSON-Sicherungsdateien erlaubt.": "Only JSON backup files are allowed.",
+    "Die Sicherungsdatei darf höchstens 2 MB groß sein.": "The backup file cannot exceed 2 MB.",
+    "Die Datei enthält kein gültiges UTF-8-JSON.": "The file does not contain valid UTF-8 JSON.",
+    "Die Sicherung muss ein JSON-Objekt für einen einzelnen Server enthalten.": "The backup must contain a JSON object for a single server.",
+    "Cursor-Größe": "Cursor size",
+    "Roblox hat keinen gültigen Autorisierungscode zurückgegeben.": "Roblox did not return a valid authorization code.",
+    "Der festgelegte Modul-Ankündigungskanal ist nicht verfügbar.": "The configured module announcement channel is unavailable.",
+    "Discord konnte die Ankündigung nicht senden: ": "Discord could not send the announcement: ",
+    "OAuth-Einrichtung": "OAuth Setup",
+    "Discord OAuth2 fehlt": "Discord OAuth2 is missing",
+    "Bitte konfiguriere ": "Please configure ",
+    " in Railway. Der Redirect muss exakt auf ": " in Railway. The redirect URI must point exactly to ",
+    "Anmeldung fehlgeschlagen": "Sign-in failed",
+    "OAuth-Prüfung fehlgeschlagen": "OAuth verification failed",
+    "Discord konnte nicht erreicht werden": "Could not reach Discord",
+    "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.": "Security check failed. Please reload the page.",
+    "Bitte einen gültigen Kanal und ein gültiges Intervall auswählen.": "Please select a valid channel and interval.",
+    "Bitte einen gültigen Textkanal dieses Servers auswählen.": "Please select a valid text channel on this server.",
+    "Die Nachricht muss zwischen 1 und 1800 Zeichen lang sein.": "The message must be between 1 and 1,800 characters.",
+    "Bitte eine gültige Ausweisfarbe auswählen.": "Please select a valid ID card color.",
+    "Es sind maximal 5 Ausweisfragen erlaubt.": "A maximum of five ID card questions is allowed.",
+    "Ungültige Ausweisrolle.": "Invalid ID card role.",
+    "Ungültige Teamrolle.": "Invalid team role.",
+    "Ungültiger Prüfkanal.": "Invalid review channel.",
+    "Ungültiger Ausweis-Ausgabekanal.": "Invalid ID card output channel.",
+    "Für manuelle Prüfung bitte einen Prüfkanal und eine Teamrolle auswählen oder automatische Ausstellung aktivieren.": "For manual review, select a review channel and a team role, or enable automatic issuing.",
+    "Bitte einen gültigen Textkanal für Geburtstagsgrüße auswählen.": "Please select a valid text channel for birthday greetings.",
+    "Bitte einen gültigen Textkanal für den Eintragen-Button auswählen.": "Please select a valid text channel for the sign-up button.",
+    "Bitte eine gültige Geburtstagsrolle auswählen.": "Please select a valid birthday role.",
+    "Der Bot ist gerade nicht bereit. Einstellungen wurden gespeichert; der Button konnte noch nicht gesendet werden.": "The bot is not ready. Settings were saved, but the button could not be sent.",
+    "Der ausgewählte Kanal ist kein Textkanal.": "The selected channel is not a text channel.",
+    "Einstellungen wurden gespeichert, aber der Geburtstags-Button konnte nicht gesendet werden. Prüfe Bot-Rechte und Railway-Logs.": "Settings were saved, but the birthday button could not be sent. Check bot permissions and Railway logs.",
+    "Ungültige Rolle ausgewählt.": "The selected role is invalid.",
+    "Wähle zuerst einen Zielkanal aus und speichere die Einstellungen.": "Select a destination channel and save the settings first.",
+    "Wähle mindestens eine Rolle aus, um die Teamliste zu senden.": "Select at least one role before sending the team list.",
+    "Bitte wähle einen gültigen Textkanal.": "Please select a valid text channel.",
+    "Bitte wähle nur gültige Rollen aus.": "Please select only valid roles.",
+    "Die Nachricht darf höchstens 1800 Zeichen lang sein.": "The message cannot exceed 1,800 characters.",
+    "Wähle zuerst einen Kanal für das Verifizierungs-Panel.": "Select a channel for the verification panel first.",
+    "Der Discord-Bot ist gerade nicht verbunden. Bitte versuche es später erneut.": "The Discord bot is currently disconnected. Please try again later.",
+    "Der ausgewählte Kanal ist nicht verfügbar.": "The selected channel is unavailable.",
+    "Die Nachricht konnte nicht gesendet werden. Prüfe die Bot-Berechtigung „Nachrichten senden“ und „Links einbetten“.": "The message could not be sent. Check the bot's Send Messages and Embed Links permissions.",
+    "Bitte einen gültigen Textkanal auswählen.": "Please select a valid text channel.",
+    "Frage ": "Question ",
+    ": Bitte gib eine Überschrift ein oder entferne die übrigen Angaben.": ": Please enter a heading or remove the remaining fields.",
+    "Lege mindestens eine Frage für den Ausweis fest.": "Add at least one question for the ID card.",
+    "Bitte wähle einen gültigen Kanal für fertige Ausweisbilder.": "Please select a valid channel for completed ID card images.",
+    "Bitte wähle einen gültigen Kanal für das Ausweis-Panel.": "Please select a valid channel for the ID card panel.",
+    "Der Discord-Bot ist gerade nicht verbunden. Die Fragen wurden gespeichert; bitte speichere erneut, sobald der Bot online ist.": "The Discord bot is currently disconnected. The questions were saved; save again once the bot is online.",
+    "Die Fragen wurden gespeichert, aber das Panel konnte nicht gesendet werden. Prüfe die Bot-Rechte im gewählten Kanal und versuche erneut zu speichern.": "The questions were saved, but the panel could not be sent. Check the bot permissions in the selected channel and save again.",
+    "Bitte einen gültigen Voice-Trigger auswählen.": "Please select a valid voice trigger.",
+    "Bitte eine gültige Zielkategorie auswählen.": "Please select a valid destination category.",
+    "Bitte füge zuerst den Notruf-Hamburg-Discord-Webhook ein.": "Please add the Notruf Hamburg Discord webhook first.",
+    "Bitte füge eine gültige Discord-Webhook-URL ein.": "Please enter a valid Discord webhook URL.",
+    "Bitte wähle den Zielkanal aus.": "Please select the destination channel.",
+    "Der ausgewählte Kanal stimmt nicht mit dem Kanal überein, an den dieser Discord-Webhook gebunden ist. Wähle den zugehörigen Kanal.": "The selected channel does not match the channel linked to this Discord webhook. Select the linked channel.",
+    "Bitte wähle für jede Log-Kategorie einen gültigen Textkanal.": "Please select a valid text channel for each log category.",
+    "Wähle den gemeinsamen Log-Kanal aus.": "Select the shared log channel.",
+    "Bitte eine ganze Zahl eingeben.": "Please enter a whole number.",
+    "Bitte einen gültigen Invite-Tracker-Logkanal auswählen.": "Please select a valid invite tracker log channel.",
+    "Ungültiger Kanal oder ungültige Kategorie ausgewählt.": "The selected channel or category is invalid.",
+    "Ungültigen Sprachkanal ausgewählt.": "The selected voice channel is invalid.",
+    "Änderungen konnten nicht gespeichert werden": "Changes could not be saved",
+    "Die Einstellungen wurden zurückgesetzt. Prüfe die Railway-Logs nach": "The settings were rolled back. Check the Railway logs for",
+    "Bitte wähle einen gültigen Honeypot-Textkanal.": "Please select a valid honeypot text channel.",
+    "Die Honeypot-Nachricht muss zwischen 1 und 1900 Zeichen lang sein.": "The honeypot message must be between 1 and 1,900 characters.",
+    "Dem Bot fehlen erforderliche Kanal- oder Moderationsrechte für die gewählte Aktion.": "The bot is missing the channel or moderation permissions required for the selected action.",
+    "Honeypot-Nachricht konnte nicht veröffentlicht werden: ": "The honeypot message could not be published: ",
+    "Du brauchst Administrator- oder Rollen-verwalten-Rechte.": "You need Administrator or Manage Roles permissions.",
+    "Bitte eine gültige Rolle auswählen.": "Please select a valid role.",
+    "Bitte gib eine Nachricht mit 1 bis 2000 Zeichen ein.": "Please enter a message between 1 and 2,000 characters.",
+    "Der Bot benötigt „Rollen verwalten“ und seine höchste Rolle muss über der ausgewählten Rolle liegen.": "The bot needs Manage Roles, and its highest role must be above the selected role.",
+    "Der Bot darf in diesem Kanal keine Nachricht senden oder darauf reagieren.": "The bot cannot send messages or react in this channel.",
+    "Nachricht oder Emoji konnte nicht verarbeitet werden: ": "The message or emoji could not be processed: ",
+    "Bitte wähle einen gültigen Kanal für eingehendes Feedback.": "Please select a valid channel for incoming feedback.",
+    "Bitte wähle einen gültigen Kanal für das Feedback-Panel.": "Please select a valid channel for the feedback panel.",
+    "Der Bot benötigt in beiden Feedback-Kanälen die Rechte „Nachrichten senden“ und „Links einbetten“.": "The bot needs Send Messages and Embed Links permissions in both feedback channels.",
+    "Der Bot benötigt die Discord-Berechtigung „Rollen verwalten“.": "The bot needs the Discord Manage Roles permission.",
+    "Bitte gib einen Namen für die neue Rolle ein.": "Please enter a name for the new role.",
+    "Bitte wähle eine gültige Role color.": "Please select a valid role color.",
+    "Die Rolle konnte nicht erstellt werden. Prüfe Bot-Rechte und die Rollenposition in Discord.": "The role could not be created. Check bot permissions and role hierarchy in Discord.",
+    "Diese Rolle ist nicht als geschützt eingetragen.": "This role is not registered as protected.",
+    "Ungültige geschützte Rolle ausgewählt.": "The selected protected role is invalid.",
+    "Ungültige geschützte Person ausgewählt. Falls sie fehlt, muss der Bot die Mitgliederliste laden können.": "The selected protected member is invalid. If the member is missing, the bot must be able to load the member list.",
+    "Du kannst maximal 10 Rollen gleichzeitig vor Pings schützen.": "You can protect a maximum of 10 roles from pings at once.",
+    "Bitte für alle Felder gültige HEX-Farben auswählen.": "Please select valid HEX colors for all fields.",
+    "Bitte einen gültigen Kanal auswählen.": "Please select a valid channel.",
+    "Bitte einen Textkanal auswählen.": "Please select a text channel.",
+    "Der Bot darf in diesem Kanal keine Nachrichten senden.": "The bot cannot send messages in this channel.",
+    "Bitte eine gültige Embed-Farbe auswählen.": "Please select a valid embed color.",
+    "Die Nachricht darf höchstens 2000 Zeichen haben.": "The message cannot exceed 2,000 characters.",
+    "Bitte gib Nachrichtentext oder Embed-Inhalt ein.": "Please enter message text or embed content.",
+    "Pro Nachricht sind maximal 5 Buttons erlaubt.": "A maximum of five buttons is allowed per message.",
+    "Bitte wähle eine gültige, normale Discord-Rolle aus.": "Please select a valid, regular Discord role.",
+    "Diese Rolle liegt über der höchsten Bot-Rolle. Verschiebe die Bot-Rolle in den Servereinstellungen höher.": "This role is above the bot's highest role. Move the bot role higher in the server settings.",
+    "Die Bot-Nachricht konnte nicht gesendet werden. Prüfe Bot-Rechte und Railway-Logs.": "The bot message could not be sent. Check bot permissions and Railway logs.",
+    "Bitte wähle einen gültigen Log-Kanal.": "Please select a valid log channel.",
+    "Du kannst höchstens 50 überwachte Kanäle auswählen.": "You can select a maximum of 50 monitored channels.",
+    "Zum Wiederherstellen brauchst du Administrator- oder Server-verwalten-Rechte.": "You need Administrator or Manage Server permissions to restore a backup.",
+    "Type RESTORE to explicitly confirm the import.": "Type RESTORE to explicitly confirm the import.",
+    "Bitte wähle eine zuvor exportierte JSON-Sicherungsdatei.": "Please select a previously exported JSON backup file.",
+    "Die Sicherungsdatei enthält keine wiederherstellbaren Einstellungen.": "The backup file contains no restorable settings.",
+    "Sicherheits-Backup fehlgeschlagen. Die bestehende Konfiguration wurde nicht verändert.": "Security backup failed. The existing configuration was not changed.",
+    "Bitte für jede Statistik einen gültigen Sprachkanal auswählen.": "Please select a valid voice channel for each statistic.",
+    "Jede Statistik benötigt einen eigenen Sprachkanal. Bitte doppelte Auswahl korrigieren.": "Each statistic needs its own voice channel. Please remove duplicate selections.",
+    "Bitte gültige Textkanäle für Panel und Protokoll auswählen.": "Please select valid text channels for the panel and log.",
+    "Das Schicht-Modul ist noch nicht geladen. Bitte versuche es später erneut.": "The shift module is not loaded yet. Please try again later.",
+    "Schicht-Panel nicht gefunden.": "Shift panel not found.",
+    "Die Nachricht darf nicht leer sein und maximal 1500 Zeichen enthalten.": "The message cannot be empty and must contain no more than 1,500 characters.",
+    "Das Panel hat noch aktive Schichten. Beende diese zuerst.": "The panel still has active shifts. End them first.",
+    "Bitte wähle für Counting und jedes Spiel einen eigenen Kanal.": "Please select a separate channel for counting and each game.",
+    "Bitte einen gültigen Kanal und eine Verifizierungsrolle auswählen.": "Please select a valid channel and verification role.",
+    "Ungültiger Verifizierungskanal oder ungültige Rolle.": "The verification channel or role is invalid.",
+    "Die Bot-Rolle muss über der Verifizierungsrolle stehen.": "The bot role must be above the verification role.",
+    "Die Bot-Rolle muss über der zu entfernenden Rolle stehen.": "The bot role must be above the role being removed.",
+    "Die zu vergebende und die zu entfernende Rolle müssen unterschiedlich sein.": "The role to assign and the role to remove must be different.",
+    "Ungültiger Verifizierungsmodus.": "Invalid verification mode.",
+    "Bitte wähle eine gültige Rolle.": "Please select a valid role.",
+    "Ungültige Kanal- oder Rollen-ID.": "Invalid channel or role ID.",
+    "Bitte wähle einen gültigen Quick-Support-Textkanal.": "Please select a valid Quick Support text channel.",
+    "Bitte wähle eine gültige Support-Rolle für Quick Support.": "Please select a valid support role for Quick Support.",
+    "Bitte wähle eine gültige Support-Rolle.": "Please select a valid support role.",
+    "Bitte wähle eine gültige Ticket-Kategorie.": "Please select a valid ticket category.",
+    "Bitte ein Bild im PNG-, JPG-, GIF- oder WEBP-Format hochladen.": "Please upload an image in PNG, JPG, GIF, or WEBP format.",
+    "Bitte gib einen Button-Namen mit 1 bis 80 Zeichen ein.": "Please enter a button name between 1 and 80 characters.",
+    "Bitte eine gültige Auswahl treffen.": "Please make a valid selection.",
+    "Bitte gib einen Titel ein (max. 256 Zeichen) und halte die Description unter 4000 Zeichen.": "Please enter a title (max. 256 characters) and keep the description under 4,000 characters.",
+    "Bitte gib mindestens eine Frage ein; jede Frage darf maximal 200 Zeichen lang sein.": "Please enter at least one question; each question can contain up to 200 characters.",
+    "Das Bewerbungssystem ist gerade nicht verfügbar. Bitte prüfe die Railway-Logs.": "The application system is currently unavailable. Please check the Railway logs.",
+    "Ungültige Kanal- oder Mitglieder-ID.": "Invalid channel or member ID.",
+    "Server öffnen": "Open server",
+})
+
+# Keep these deterministic: no external translation provider is used at request time.
+DASHBOARD_TRANSLATIONS["en"].update({
+    "Steam-Verknüpfung fehlgeschlagen": "Steam connection failed",
+    "Steam-Anmeldung konnte nicht bestätigt werden": "Steam sign-in could not be verified",
+    "Die Rückgabe von Steam war ungültig. Bitte starte den Vorgang erneut über Discord.": "The response from Steam was invalid. Please restart the process through Discord.",
+    "Steam ist gerade nicht erreichbar": "Steam is currently unavailable",
+    "Die Bestätigung konnte nicht geprüft werden. Bitte starte den Vorgang erneut über Discord.": "The confirmation could not be checked. Please restart the process through Discord.",
+    "Steam-Anmeldung ungültig": "Invalid Steam sign-in",
+    "Steam konnte die Anmeldung nicht bestätigen. Bitte starte den Vorgang erneut über Discord.": "Steam could not verify the sign-in. Please restart the process through Discord.",
+    "Steam erfolgreich verknüpft": "Steam account connected",
+    "✅ Steam erfolgreich verknüpft": "✅ Steam account connected",
+    "Dein Discord-Konto ist bereits mit einem anderen Steam-Konto verknüpft. Bitte wende dich an die Serveradministration.": "Your Discord account is already linked to another Steam account. Contact the server administrators.",
+    "Die Verifizierungsrolle ist korrekt. Der Nickname war bereits passend oder die Nickname-Automatik ist deaktiviert.": "The verification role is correct. The nickname was already correct or automatic nicknames are disabled.",
+    "Das Steam-Konto ist gespeichert. Im Dashboard ist für diesen Server noch keine Verifizierungsrolle ausgewählt.": "The Steam account is saved. No verification role has been selected for this server in the dashboard yet.",
+    "Roblox-Verknüpfung fehlgeschlagen": "Roblox connection failed",
+    "Roblox-Anmeldung konnte nicht bestätigt werden": "Roblox sign-in could not be verified",
+    "Prüfe die OAuth-App und die exakt eingetragene Redirect-URI. Bitte starte den Vorgang erneut.": "Check the OAuth app and the exact redirect URI. Please restart the process.",
+    "Roblox erfolgreich verknüpft": "Roblox account connected",
+    "✅ Roblox erfolgreich verknüpft": "✅ Roblox account connected",
+    "Dein Discord-Konto ist bereits mit einem anderen Roblox-Konto verknüpft. Bitte wende dich an die Serveradministration.": "Your Discord account is already linked to another Roblox account. Contact the server administrators.",
+    "Bitte versuche es später erneut oder kontaktiere das Serverteam.": "Please try again later or contact the server team.",
+    "Dein Server. Deine Regeln.": "Your server. Your rules.",
+    "Serverübersicht für Admins": "Admin Server Overview",
+    "Admin · Serverübersicht": "Admin · Server Overview",
+    "🐺 Admin · Serverübersicht": "🐺 Admin · Server Overview",
+    "🐺 Serverübersicht": "🐺 Server Overview",
+    "Serverübersicht": "Server Overview",
+    "Alle Discord-Server, auf denen IronWolf aktuell Mitglied ist.": "All Discord servers IronWolf is currently a member of.",
+    "Der Bot ist aktuell mit keinem Server verbunden oder die Serverliste ist noch nicht verfügbar.": "The bot is not currently connected to any server, or the server list is not available yet.",
+    "Keine Einladung möglich · Rechte fehlen": "Invite unavailable · Missing permissions",
+    "Server-ID:": "Server ID:",
+    "Mitglieder": "Members",
+    "Server insgesamt": "Total servers",
+    "Einladungslinks werden nur erstellt, wenn IronWolf im jeweiligen Server die Berechtigung „Einladungen erstellen“ besitzt. Die Links laufen nicht automatisch ab.": "Invite links are created only when IronWolf has permission to create invites on that server. Links do not expire automatically.",
+    "IronWolf ist derzeit auf keinem Discord-Server.": "IronWolf is not currently on any Discord server.",
+    "ADMIN BEREICH": "ADMIN AREA",
+    "Bitte Titel und Ankündigung ausfüllen.": "Please enter a title and announcement.",
+    "Die gespeicherte Discord-Nachricht hat keine gültigen IDs.": "The saved Discord message does not contain valid IDs.",
+    "Discord-Nachricht konnte nicht bearbeitet werden: ": "Could not edit the Discord message: ",
+    "Discord-Nachricht wurde bearbeitet, aber die Dashboard-Daten konnten nicht gespeichert werden.": "The Discord message was edited, but the dashboard data could not be saved.",
+    "Bitte Titel und Beschreibung ausfüllen.": "Please enter a title and description.",
+    "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ im Ankündigungskanal.": "IronWolf needs Send Messages and Embed Links permissions in the announcement channel.",
+    "Keines der ausgewählten Module konnte vollständig veröffentlicht werden. Bitte Discord-Berechtigungen und Entwürfe prüfen.": "None of the selected modules could be fully published. Check Discord permissions and the drafts.",
+    "Bitte Titel und Kurzbeschreibung angeben.": "Please enter a title and short description.",
+    "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ in diesem Kanal.": "IronWolf needs Send Messages and Embed Links permissions in this channel.",
+    "Discord begrenzt gerade Anfragen. Bitte warte kurz und lade die Seite erneut.": "Discord is currently rate-limiting requests. Wait a moment and reload the page.",
+    "Discord ist momentan nicht erreichbar. Bitte versuche es später erneut.": "Discord is currently unavailable. Please try again later.",
+    "Bitte versuche es später erneut.": "Please try again later.",
+    "Bitte versuche die Anmeldung erneut.": "Please try signing in again.",
+    "Rolle oder Kanal suchen…": "Search roles or channels…",
+    "Keine Einträge vorhanden.": "No entries available.",
+    "Die Einstellungen wurden zurückgesetzt. Prüfe die Railway-Logs nach": "The settings were reset. Check the Railway logs for",
+    "Ungültige Rolle ausgewählt.": "The selected role is invalid.",
+    "Bitte einen gültigen Textkanal für die Teamliste auswählen.": "Please select a valid text channel for the team list.",
+    "Wähle zuerst einen Zielkanal aus und speichere die Einstellungen.": "Select a destination channel and save the settings first.",
+    "Wähle mindestens eine Rolle aus, um die Teamliste zu senden.": "Select at least one role before sending the team list.",
+    "Aktuell wurden keine Mitglieder mit den ausgewählten Rollen gefunden.": "No members were found with the selected roles.",
+    "Gelöschte Rolle": "Deleted role",
+    "Gelöschter Kanal": "Deleted channel",
+    "Ausweis-Einstellungen gespeichert.": "ID card settings saved.",
+    "Keine Rolle vergeben": "No role assigned",
+    "Kein zusätzlicher Kanal": "No additional channel",
+    "Kanal für Ausweisanträge / Teamprüfung": "Channel for ID card applications / team review",
+    "Optionaler Kanal für fertige Ausweise": "Optional channel for completed ID cards",
+    "Server-Beitrittsdatum anzeigen": "Show server join date",
+    "Ausweissystem speichern": "Save ID card system",
+    "Der Ausweis ist ein digitaler Server-Ausweis, kein amtlicher Identitätsnachweis. Der Bot benötigt passende Rollen- und Kanalrechte.": "This is a digital server ID card, not an official identity document. The bot needs the appropriate role and channel permissions.",
+    "Geburtstags-Einstellungen": "Birthday settings",
+    "Kanal auswählen": "Select channel",
+    "Kanal für automatische Geburtstagsgrüße": "Channel for automatic birthday greetings",
+    "Noch keine Geburtstage gespeichert. Mitglieder können den Button unten verwenden oder /geburtstag nutzen.": "No birthdays have been saved yet. Members can use the button below or the /birthday command.",
+    "Teamliste erstellen": "Create team list",
+    "Einstellungen speichern": "Save settings",
+    "Teamliste-Einstellungen gespeichert.": "Team list settings saved.",
+    "Wähle oben mindestens eine Rolle aus und speichere die Auswahl, um die Vorschau zu sehen.": "Select at least one role above and save your selection to view the preview.",
+    "Mitglied(er) mit ausgewählten Rollen gefunden.": "member(s) found with the selected roles.",
+    "Ausgewählte Rolle(n)": "Selected role(s)",
+    "Kein Mitglied besitzt aktuell eine der ausgewählten Rollen.": "No members currently have any of the selected roles.",
+    "Die Mitgliederliste konnte nicht geladen werden. Prüfe, ob der Bot online ist und der privilegierte „Server Members Intent“ im Discord Developer Portal aktiviert ist.": "The member list could not be loaded. Check that the bot is online and the privileged Server Members Intent is enabled in the Discord Developer Portal.",
+    "Kanal für die Teamliste": "Team list channel",
+    "Zurück zur Teamliste": "Back to team list",
+    "Die Verifizierungs-Nachricht wurde in den ausgewählten Kanal gesendet.": "The verification message was sent to the selected channel.",
+    "Welcome-Kanal": "Welcome channel",
+    "Goodbye-Kanal": "Goodbye channel",
+    "Welcome-Einstellungen speichern": "Save welcome settings",
+    "Temporary-Voice-Einstellungen speichern": "Save temporary voice settings",
+    "Ungültige Level-Rolle für Level": "Invalid level role for level",
+    "Bitte einen gültigen Invite-Tracker-Logkanal auswählen.": "Please select a valid invite tracker log channel.",
+    "Speichern fehlgeschlagen": "Save failed",
+    "Die Nachricht darf höchstens 1800 Zeichen lang sein.": "The message cannot exceed 1,800 characters.",
+    "Bitte wähle einen gültigen Textkanal.": "Please select a valid text channel.",
+    "Bitte wähle nur gültige Rollen aus.": "Please select only valid roles.",
+    "Bitte eine gültige Geburtstagsrolle auswählen.": "Please select a valid birthday role.",
+    "Bitte einen gültigen Textkanal für Geburtstagsgrüße auswählen.": "Please select a valid text channel for birthday greetings.",
+    "Bitte einen gültigen Textkanal für den Eintragen-Button auswählen.": "Please select a valid text channel for the sign-up button.",
+    "Einstellungen gespeichert.": "Settings saved.",
+    "Die Nachricht konnte nicht gesendet werden.": "The message could not be sent.",
+    "Der ausgewählte Kanal ist nicht verfügbar.": "The selected channel is unavailable.",
+    "Kanal für automatische Geburtstagsgrüße auswählen": "Select a channel for automatic birthday greetings",
+    "Server-Einstellungen": "Server settings",
+    "Servermodule": "Server modules",
+    "Allgemeine Einstellungen": "General settings",
+    "Zur Serverübersicht": "Back to server overview",
+    "Die Anmeldung erfolgt über Discord. Du kannst nur Server verwalten, auf denen du „Server verwalten“ oder Administrator-Rechte besitzt und auf denen der Bot online ist.": "Sign in through Discord. You can manage only servers where you have Manage Server or Administrator permissions and the bot is online.",
+    "Alle Discord-Server, auf denen IronWolf aktuell Mitglied ist.": "All Discord servers IronWolf is currently a member of.",
+    "Der Bot ist gerade nicht mit Discord verbunden. Bitte lade die Seite später neu.": "The bot is currently disconnected from Discord. Please reload the page later.",
+    "IronWolf ist gerade nicht mit Discord verbunden. Bitte lade die Seite später neu.": "IronWolf is currently disconnected from Discord. Please reload the page later.",
+    "Bitte Titel und Beschreibung angeben.": "Please enter a title and description.",
+    "Die Rolle konnte nicht erstellt werden. Prüfe die Bot-Berechtigungen.": "The role could not be created. Check the bot permissions.",
+    "Die Rolle wurde erfolgreich erstellt.": "The role was created successfully.",
+    "Die Rolle wurde erfolgreich gelöscht.": "The role was deleted successfully.",
+    "Die Nachricht wurde erfolgreich gesendet.": "The message was sent successfully.",
+    "Die Einstellungen konnten nicht gespeichert werden.": "The settings could not be saved.",
+    "Änderungen wurden erfolgreich gespeichert.": "Changes were saved successfully.",
+    "Bitte prüfe deine Eingaben.": "Please check your input.",
+    "Ungültige Eingabe.": "Invalid input.",
+    "Keine Daten verfügbar.": "No data available.",
+    "Noch keine Daten vorhanden.": "No data available yet.",
+    "Keine Ergebnisse gefunden.": "No results found.",
+    "Noch keine Ergebnisse vorhanden.": "No results available yet.",
+    "Wähle eine Option aus.": "Select an option.",
+    "Bitte wähle eine Option aus.": "Please select an option.",
+    "Aktion erfolgreich abgeschlossen.": "Action completed successfully.",
+    "Vorgang erfolgreich abgeschlossen.": "Process completed successfully.",
+    "Aktion fehlgeschlagen.": "Action failed.",
+    "Vorgang fehlgeschlagen.": "Process failed.",
+    "Wird geladen…": "Loading…",
+    "Bitte warten…": "Please wait…",
+    "Zurück": "Back",
+    "Weiter": "Next",
+    "Abbrechen": "Cancel",
+    "Schließen": "Close",
+    "Aktualisieren": "Refresh",
+    "Suchen": "Search",
+    "Filter": "Filter",
+    "Alle": "All",
+    "Aktiv": "Active",
+    "Inaktiv": "Inactive",
+    "Aktiviert": "Enabled",
+    "Deaktiviert": "Disabled",
+    "Optional": "Optional",
+    "Erforderlich": "Required",
+    "Nicht verfügbar": "Unavailable",
+    "Nicht konfiguriert": "Not configured",
+    "Noch nicht konfiguriert": "Not configured yet",
+    "Keine Auswahl": "No selection",
+    "Keine Rolle ausgewählt": "No role selected",
+    "Kein Kanal ausgewählt": "No channel selected",
+    "Bitte auswählen": "Please select",
+    "Jetzt speichern": "Save now",
+    "Änderungen speichern": "Save changes",
+    "Einstellungen zurücksetzen": "Reset settings",
+    "Zurücksetzen": "Reset",
+    "Erstellen": "Create",
+    "Bearbeiten": "Edit",
+    "Entfernen": "Remove",
+    "Hinzufügen": "Add",
+    "Löschen": "Delete",
+    "Anzeigen": "View",
+    "Auswählen": "Select",
+    "Prüfen": "Check",
+    "Übernehmen": "Apply",
+    "Nachricht senden": "Send message",
+    "Nachricht bearbeiten": "Edit message",
+})
+
+# Build a complete local German-to-English catalogue from both legacy maps.
+# Dashboard rendering stays deterministic and never depends on external translation APIs.
+_DASHBOARD_ENGLISH_MAP = dict(DASHBOARD_TRANSLATIONS.get("en", {}))
+_DASHBOARD_ENGLISH_MAP.update({
+    translated: source
+    for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
+    if translated and translated != source
+})
+_DASHBOARD_ENGLISH_MAP.update({
+    "Status direkt aus dem laufenden Bot-Prozess": "Status directly from the running bot process",
+    "Mitglieder über alle Server": "Members across all servers",
+    "Aktive Serververbindungen": "Active server connections",
+    "MENSCHLICHE MITGLIEDER": "HUMAN MEMBERS",
+    "LIVE-RANGLISTE": "LIVE RANKING",
+    "IN DER SERVERWERBUNG": "FEATURED IN PROMOTE",
+    "MIT IRONWOLF VERBUNDEN": "IRONWOLF CONNECTED",
+    "VERFÜGBARE BEFEHLE": "AVAILABLE COMMANDS",
+    "Serverwerbung ansehen": "View server promotion",
+    "Die Top 3 IronWolf-Server": "Top 3 IronWolf Servers",
+    "Größter Server mit Administratorrechten": "Largest Server with Admin Permissions",
+    "Aktuelle Mitgliederzahl": "Current member count",
+    "Der Verlauf wird alle 5 Minuten erfasst": "Trend history measured every 5 minutes",
+    "Wird beim Laden der Seite automatisch aktualisiert": "Automatically refreshed when the page loads",
+    "Mitgliederzahl ist unverändert": "Member count is stable",
+    "So funktioniert es": "How it works",
+    "Wichtige Hinweise": "Important notes",
+    "Gefahr": "Danger",
+    "Fragen oder Nachrichten?": "Questions or messages?",
+    "Tritt unserem Discord bei": "Join our Discord",
+    "Deine Server": "Your servers",
+    "Server auswählen": "Select server",
+    "Serverübersicht": "Server overview",
+    "Einstellungen": "Settings",
+    "Module": "Modules",
+    "Befehle": "Commands",
+    "Aktionen": "Actions",
+    "Server öffnen": "Open server",
+    "Zur Serverübersicht": "Back to server overview",
+    "Speichern": "Save",
+    "Abbrechen": "Cancel",
+    "Löschen": "Delete",
+    "Bearbeiten": "Edit",
+    "Aktiviert": "Enabled",
+    "Deaktiviert": "Disabled",
+    "Keine Daten verfügbar": "No data available",
+    "Noch keine Daten vorhanden": "No data available yet"
+})
+_DASHBOARD_ENGLISH_TRANSLATIONS = tuple(
+    sorted(_DASHBOARD_ENGLISH_MAP.items(), key=lambda item: len(item[0]), reverse=True)
+)
 
 @lru_cache(maxsize=8192)
 def _translate_dashboard_text(value, language):
@@ -2119,100 +3731,186 @@ def _translate_dashboard_text(value, language):
         print(f"[I18N] Dashboard translation unavailable ({type(exc).__name__}); trying fallback provider.", flush=True)
         try:
             from deep_translator import MyMemoryTranslator
-            result = MyMemoryTranslator(source="auto", target=language).translate(value)
+            # MyMemory does not accept Google's "auto" source value. The dashboard
+            # supports English and German, so provide the opposite source explicitly.
+            source_language = "de" if language == "en" else "en"
+            result = MyMemoryTranslator(source=source_language, target=language).translate(value)
             return result if isinstance(result, str) and result.strip() else value
         except Exception as fallback_exc:
             print(f"[I18N] Dashboard fallback failed ({type(fallback_exc).__name__}); showing source text.", flush=True)
             return value
 
 
-@lru_cache(maxsize=512)
+_DASHBOARD_TRANSLATION_CACHE = {}
+_DASHBOARD_TRANSLATION_CACHE_LOCK = threading.Lock()
+
+
 def _translate_dashboard_batch_cached(values, language):
-    """Cache completed page batches and retry small groups to avoid provider rate limits."""
-    from deep_translator import GoogleTranslator
-    from deep_translator import MyMemoryTranslator
-    translated = []
-    for offset in range(0, len(values), 5):
-        chunk = list(values[offset:offset + 5])
-        results = None
-        last_error = None
-        for attempt in range(3):
+    """Translate only unseen strings; reuse cached labels across every dashboard module."""
+    unique_values = list(dict.fromkeys(values))
+    with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+        missing = [value for value in unique_values if (language, value) not in _DASHBOARD_TRANSLATION_CACHE]
+    if missing:
+        from deep_translator import GoogleTranslator
+        translator = GoogleTranslator(source="auto", target=language)
+        translated_values = []
+        for offset in range(0, len(missing), 25):
+            chunk = missing[offset:offset + 25]
             try:
-                results = GoogleTranslator(source="auto", target=language).translate_batch(chunk)
+                results = translator.translate_batch(chunk)
                 if not isinstance(results, list) or len(results) != len(chunk):
                     raise ValueError("Unexpected translation batch response")
+                translated_values.extend(
+                    result if isinstance(result, str) and result.strip() else original
+                    for original, result in zip(chunk, results)
+                )
+            except Exception as exc:
+                print(f"[I18N] Fast translation batch failed ({type(exc).__name__}); trying per-label fallback.", flush=True)
+                for original in chunk:
+                    try:
+                        fallback = _translate_dashboard_text(original, language)
+                    except Exception as fallback_exc:
+                        print(f"[I18N] Per-label fallback failed ({type(fallback_exc).__name__}).", flush=True)
+                        fallback = original
+                    translated_values.append(
+                        fallback if isinstance(fallback, str) and fallback.strip() else original
+                    )
+        with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+            for original, translated in zip(missing, translated_values):
+                _DASHBOARD_TRANSLATION_CACHE[(language, original)] = translated
+            while len(_DASHBOARD_TRANSLATION_CACHE) > 12000:
+                _DASHBOARD_TRANSLATION_CACHE.pop(next(iter(_DASHBOARD_TRANSLATION_CACHE)))
+    with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+        return tuple(_DASHBOARD_TRANSLATION_CACHE.get((language, value), value) for value in values)
+
+def _translate_dashboard_ai_batch(values, language):
+    """Translate uncatalogued UI copy with Gemini; inputs are text nodes, never HTML or URLs."""
+    if not values:
+        return []
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        return [_translate_dashboard_text(value, language) for value in values]
+    output = list(values)
+    missing_indexes = []
+    missing_values = []
+    with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+        for index, value in enumerate(values):
+            cached = _DASHBOARD_TRANSLATION_CACHE.get((language, value))
+            if cached:
+                output[index] = cached
+            else:
+                missing_indexes.append(index)
+                missing_values.append(value)
+    configured_model = (os.getenv("GEMINI_MODEL") or "").strip().removeprefix("models/").strip("/")
+    retired_models = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"}
+    preferred_model = configured_model if configured_model and configured_model not in retired_models else "gemini-3.8-flash"
+    models = list(dict.fromkeys([preferred_model, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    language_name = "German" if language == "de" else "English"
+    for offset in range(0, len(missing_values), 25):
+        chunk = missing_values[offset:offset + 25]
+        translated = None
+        errors = []
+        request_body = {
+            "systemInstruction": {"parts": [{"text":
+                "Translate each string into " + language_name + ". Return only a JSON array with exactly "
+                "the same number and order of strings. Preserve names, numbers, placeholders such as "
+                "{user}, punctuation, emoji, and technical terms. Do not add explanations."}]},
+            "contents": [{"role": "user", "parts": [{"text": json.dumps(chunk, ensure_ascii=False)}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+        }
+        for candidate_model in models:
+            try:
+                response = requests.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/" + candidate_model + ":generateContent",
+                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    json=request_body,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                candidate_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+                candidate = json.loads(candidate_text)
+                if not isinstance(candidate, list) or len(candidate) != len(chunk) or not all(isinstance(item, str) for item in candidate):
+                    raise ValueError("Invalid AI translation response")
+                translated = [
+                    value if value.strip() else original
+                    for original, value in zip(chunk, candidate)
+                ]
                 break
             except Exception as exc:
-                last_error = exc
-                if attempt < 2:
-                    time.sleep((1, 3)[attempt])
-        if isinstance(results, list) and len(results) == len(chunk):
-            translated.extend(
-                result if isinstance(result, str) and result.strip() else original
-                for original, result in zip(chunk, results)
-            )
-            continue
-        print(f"[I18N] Dashboard batch failed ({type(last_error).__name__ if last_error else 'UnknownError'}); trying fallback provider.", flush=True)
-        fallback = MyMemoryTranslator(source="auto", target=language)
-        for original in chunk:
-            try:
-                result = fallback.translate(original)
-                translated.append(result if isinstance(result, str) and result.strip() else original)
-            except Exception as exc:
-                print(f"[I18N] Dashboard fallback failed ({type(exc).__name__}); preserving one text node.", flush=True)
-                translated.append(original)
-            time.sleep(0.35)
-    return tuple(translated)
+                errors.append(candidate_model + ":" + type(exc).__name__)
+        if translated is None:
+            print("[I18N] Dashboard AI translation failed (%s); using provider fallback." % ", ".join(errors), flush=True)
+            translated = []
+            for original in chunk:
+                try:
+                    fallback = _translate_dashboard_text(original, language)
+                except Exception as fallback_exc:
+                    print("[I18N] Dashboard provider fallback failed (%s)." % type(fallback_exc).__name__, flush=True)
+                    fallback = original
+                translated.append(fallback if isinstance(fallback, str) and fallback.strip() else original)
+        start = offset
+        for relative, value in enumerate(translated):
+            original = chunk[relative]
+            output[missing_indexes[start + relative]] = value
+            with _DASHBOARD_TRANSLATION_CACHE_LOCK:
+                _DASHBOARD_TRANSLATION_CACHE[(language, original)] = value
+    return output
 
 
 def _translate_dashboard_batch(values, language):
-    """Translate visible text in small cached batches with retry and provider fallback."""
+    """Use the shared catalogue first, then AI for uncatalogued visible text."""
     if not values:
         return values
-    try:
-        return list(_translate_dashboard_batch_cached(tuple(values), language))
-    except Exception as exc:
-        print(f"[I18N] Dashboard translation unavailable ({type(exc).__name__}); showing source text.", flush=True)
-        return values
+    pattern, replacements = _dashboard_translation_pattern(language)
+    if pattern is None:
+        return list(values)
+    # Translate whole visible text nodes, not just catalogue fragments. This avoids
+    # mixed-language sentences when a label contains both known and new wording.
+    translatable = [value for value in values if isinstance(value, str) and value.strip()]
+    translated_values = _translate_dashboard_ai_batch(translatable, language)
+    iterator = iter(translated_values)
+    result = []
+    for value in values:
+        if isinstance(value, str) and value.strip():
+            result.append(next(iterator))
+        else:
+            result.append(value)
+    return result
 
 
 class _DashboardTextTranslator(HTMLParser):
-    """Translate visible HTML text only; never alter tags, attributes, scripts or styles."""
+    """Translate visible text plus short UI attributes without touching code or behaviour."""
+    TRANSLATABLE_ATTRIBUTES = {"title", "placeholder", "aria-label", "aria-description", "alt", "data-tooltip"}
+
     def __init__(self, language):
         super().__init__(convert_charrefs=False)
         self.language = language
         self.parts = []
         self.text_indexes = []
+        self.attribute_values = []
         self.skip_depth = 0
+
+    def _start_tag(self, tag, attrs, closed=False):
+        rendered = []
+        for name, value in attrs:
+            if name is None:
+                rendered.append(name if name else "")
+                continue
+            if value is not None and name.lower() in self.TRANSLATABLE_ATTRIBUTES and value.strip():
+                index = len(self.attribute_values)
+                self.attribute_values.append(value)
+                value = f"__IW_TRANSLATE_ATTR_{index}__"
+            rendered.append(name if value is None else f'{name}="{html.escape(value, quote=True)}"')
+        suffix = " />" if closed else ">"
+        self.parts.append("<" + tag + ((" " + " ".join(rendered)) if rendered else "") + suffix)
 
     def handle_starttag(self, tag, attrs):
         if tag.lower() in {"script", "style", "code", "pre", "textarea"}:
             self.skip_depth += 1
-        if self.skip_depth:
-            self.parts.append(self.get_starttag_text())
-            return
-        translatable = {"title", "placeholder", "aria-label", "alt", "value"}
-        rebuilt = []
-        for name, value in attrs:
-            if value is None:
-                rebuilt.append(name)
-            elif name.lower() in translatable and value.strip():
-                self.text_indexes.append(len(self.parts))
-                self.parts.append(value)
-                rebuilt.append((name, None))
-            else:
-                rebuilt.append((name, value))
-        # Attribute values are replaced after the shared batch translation completes.
-        start = "<" + tag
-        for name, value in rebuilt:
-            if value is None:
-                start += ' ' + name + '="__IW_TRANSLATE_' + str(self.text_indexes[-1]) + '__"'
-            else:
-                start += ' ' + name + '="' + html.escape(value, quote=True) + '"'
-        self.parts.append(start + ">")
+        self._start_tag(tag, attrs)
 
     def handle_startendtag(self, tag, attrs):
-        self.parts.append(self.get_starttag_text())
+        self._start_tag(tag, attrs, closed=True)
 
     def handle_endtag(self, tag):
         self.parts.append(f"</{tag}>")
@@ -2227,23 +3925,35 @@ class _DashboardTextTranslator(HTMLParser):
             self.parts.append(data)
 
     def translate(self):
-        if self.text_indexes:
-            values = [self.parts[index] for index in self.text_indexes]
+        indexes = list(self.text_indexes)
+        values = [self.parts[index] for index in indexes] + list(self.attribute_values)
+        if values:
             try:
-                translated = _translate_dashboard_batch(values, self.language)
-                for index, value in zip(self.text_indexes, translated):
+                translated = [_translate_dashboard(value, self.language) for value in values]
+                for index, value in zip(indexes, translated):
                     self.parts[index] = value
-                for part_index, part in enumerate(self.parts):
-                    if isinstance(part, str) and "__IW_TRANSLATE_" in part:
-                        part = re.sub(
-                            r'__IW_TRANSLATE_(\d+)__',
-                            lambda match: html.escape(self.parts[int(match.group(1))], quote=True),
-                            part,
-                        )
-                        self.parts[part_index] = part
+                translated_attrs = translated[len(indexes):]
+                for index, value in enumerate(translated_attrs):
+                    self.parts = [
+                        part.replace(f"__IW_TRANSLATE_ATTR_{index}__", html.escape(value, quote=True))
+                        for part in self.parts
+                    ]
             except Exception as exc:
                 print(f"[I18N] Dashboard batch translator unavailable ({type(exc).__name__}); showing source text.", flush=True)
         return "".join(self.parts)
+
+    def feed_and_translate(self, value):
+        self.feed(value)
+        return self.translate()
+
+    def handle_comment(self, data):
+        self.parts.append("<!--" + data + "-->")
+
+    def handle_decl(self, decl):
+        self.parts.append("<!" + decl + ">")
+
+    def handle_pi(self, data):
+        self.parts.append("<?" + data + ">")
 
     def handle_entityref(self, name):
         self.parts.append(f"&{name};")
@@ -2252,31 +3962,167 @@ class _DashboardTextTranslator(HTMLParser):
         self.parts.append(f"&#{name};")
 
 
-def _translate_dashboard(value, language):
-    if not value or language not in {"de", "en"}:
-        return value
-    translations = DASHBOARD_TRANSLATIONS.get(language, {})
-    for source in sorted(translations, key=len, reverse=True):
-        value = value.replace(source, translations[source])
-    parser = _DashboardTextTranslator(language)
-    try:
-        parser.feed(value)
-        parser.close()
-        return parser.translate()
-    except Exception as exc:
-        print(f"[I18N] Dashboard HTML translation skipped ({type(exc).__name__}); showing source HTML.", flush=True)
-        return value
+# Build one shared English -> German catalogue for every dashboard route.
+# The legacy "en" map is German -> English, while the "de" map contains
+# curated English -> German entries. Merge both so older pages are covered too.
+_DASHBOARD_GERMAN_MAP = {
+    translated: source
+    for source, translated in DASHBOARD_TRANSLATIONS.get("en", {}).items()
+    if translated and translated != source
+}
+_DASHBOARD_GERMAN_MAP.update({
+    source: translated
+    for source, translated in DASHBOARD_TRANSLATIONS.get("de", {}).items()
+    if translated and translated != source
+})
+_DASHBOARD_GERMAN_MAP.update({
+    "Servers with more than 10,000 human members (bots excluded) receive 1 year of Premium for free when IronWolf is installed. The member count is verified automatically.":
+        "Server mit mehr als 10.000 menschlichen Mitgliedern (Bots ausgenommen) erhalten bei der Installation von IronWolf ein Jahr Premium kostenlos. Die Mitgliederzahl wird automatisch überprüft.",
+    "How it works": "So funktioniert es",
+    "Select the server you want to manage below.": "Wähle unten den Server aus, den du verwalten möchtest.",
+    "Under Settings, configure channels, roles, and server options.": "Richte unter Einstellungen Kanäle, Rollen und Serveroptionen ein.",
+    "Under Modules, enable or disable features for this server.": "Aktiviere oder deaktiviere unter Module die Funktionen für diesen Server.",
+    "Open Commands to manage prefix and slash commands by category.": "Öffne Befehle, um Prefix- und Slash-Befehle nach Kategorien zu verwalten.",
+    "Use the Action Center for supported moderation actions.": "Nutze das Aktionszentrum für unterstützte Moderationsaktionen.",
+    "Important notes": "Wichtige Hinweise",
+    "You need Administrator or Manage Server permissions.": "Du benötigst Administratorrechte oder die Berechtigung „Server verwalten“.",
+    "The bot must be online on the server.": "Der Bot muss auf dem Server online sein.",
+    "Changes to modules and commands apply only to the selected server.": "Änderungen an Modulen und Befehlen gelten nur für den ausgewählten Server.",
+    "Live system telemetry": "Live-Systemüberwachung",
+    "Status directly from the running bot process": "Status direkt aus dem laufenden Bot-Prozess",
+    "Active server connections": "Aktive Serververbindungen",
+    "Members across all servers": "Mitglieder über alle Server",
+    "AVAILABLE COMMANDS": "VERFÜGBARE BEFEHLE",
+    "Prefix commands": "Prefix-Befehle",
+    "IRONWOLF // SERVER INTELLIGENCE LIVE STATISTICS": "IRONWOLF // LIVE-SERVERSTATISTIKEN",
+    "SERVER RANKING": "SERVER-RANGLISTE",
+    "Largest Server with Admin Permissions": "Größter Server mit Administratorrechten",
+    "The largest Discord server where IronWolf has Administrator permissions. Only human members are counted — bots are excluded.":
+        "Der größte Discord-Server, auf dem IronWolf Administratorrechte besitzt. Es werden nur menschliche Mitglieder gezählt – Bots sind ausgeschlossen.",
+    "Member count is stable": "Mitgliederzahl ist unverändert",
+    "Current member count": "Aktuelle Mitgliederzahl",
+    "Automatically refreshed when the page loads": "Wird beim Laden der Seite automatisch aktualisiert",
+    "Trend history measured every 5 minutes": "Der Verlauf wird alle 5 Minuten erfasst",
+    "IRONWOLF NETWORK // COMMUNITY RANKING": "IRONWOLF-NETZWERK // COMMUNITY-RANGLISTE",
+    "Top 3 IronWolf Servers": "Die Top 3 IronWolf-Server",
+    "The three largest Discord communities connected to IronWolf, ranked by human members. Bots are excluded.":
+        "Die drei größten mit IronWolf verbundenen Discord-Communitys, sortiert nach der Zahl menschlicher Mitglieder. Bots sind ausgeschlossen.",
+    "LIVE RANKING": "LIVE-RANGLISTE",
+    "FEATURED IN PROMOTE": "IN DER SERVERWERBUNG",
+    "HUMAN MEMBERS": "MENSCHLICHE MITGLIEDER",
+    "View server promotion": "Serverwerbung ansehen",
+    "IRONWOLF CONNECTED": "MIT IRONWOLF VERBUNDEN",
+    "Ranking uses complete Discord member data. Only human accounts are counted.":
+        "Das Ranking verwendet die vollständigen Discord-Mitgliederdaten. Es werden ausschließlich menschliche Konten gezählt.",
+    "Danger": "Gefahr",
+})
+_DASHBOARD_GERMAN_MAP.update({
+    "Settings": "Einstellungen",
+    "General settings": "Allgemeine Einstellungen",
+    "Modules": "Module",
+    "Commands": "Befehle",
+    "Action Center": "Aktionszentrum",
+    "Server settings": "Servereinstellungen",
+    "Server overview": "Serverübersicht",
+    "Your servers": "Deine Server",
+    "Select a server": "Server auswählen",
+    "Open server": "Server öffnen",
+    "Open Server Dashboard": "Server-Dashboard öffnen",
+    "Manage settings, commands, and modules": "Einstellungen, Befehle und Module verwalten",
+    "How it works": "So funktioniert es",
+    "Important notes": "Wichtige Hinweise",
+    "Your Control Center": "Dein Kontrollzentrum",
+    "Active server connections": "Aktive Serververbindungen",
+    "Tracked members": "Erfasste Mitglieder",
+    "Members across all servers": "Mitglieder über alle Server",
+    "AVAILABLE COMMANDS": "VERFÜGBARE BEFEHLE",
+    "Prefix commands": "Prefix-Befehle",
+    "Live system telemetry": "Live-Systemüberwachung",
+    "Status directly from the running bot process": "Status direkt aus dem laufenden Bot-Prozess",
+    "Largest Server with Admin Permissions": "Größter Server mit Administratorrechten",
+    "Current member count": "Aktuelle Mitgliederzahl",
+    "Member count is stable": "Mitgliederzahl ist unverändert",
+    "Automatically refreshed when the page loads": "Wird beim Laden der Seite automatisch aktualisiert",
+    "Trend history measured every 5 minutes": "Der Verlauf wird alle 5 Minuten erfasst",
+    "Top 3 IronWolf Servers": "Die Top 3 IronWolf-Server",
+    "LIVE RANKING": "LIVE-RANGLISTE",
+    "FEATURED IN PROMOTE": "IN DER SERVERWERBUNG",
+    "HUMAN MEMBERS": "MENSCHLICHE MITGLIEDER",
+    "IRONWOLF CONNECTED": "MIT IRONWOLF VERBUNDEN",
+    "View server promotion": "Serverwerbung ansehen",
+    "Join our Discord": "Tritt unserem Discord bei",
+    "Questions or messages?": "Fragen oder Nachrichten?",
+    "Select the server you want to manage below.": "Wähle unten den Server aus, den du verwalten möchtest.",
+    "Under Settings, configure channels, roles, and server options.": "Richte unter Einstellungen Kanäle, Rollen und Serveroptionen ein.",
+    "Under Modules, enable or disable features for this server.": "Aktiviere oder deaktiviere unter Module die Funktionen für diesen Server.",
+    "Open Commands to manage prefix and slash commands by category.": "Öffne Befehle, um Prefix- und Slash-Befehle nach Kategorien zu verwalten.",
+    "Use the Action Center for supported moderation actions.": "Nutze das Aktionszentrum für unterstützte Moderationsaktionen.",
+    "You need Administrator or Manage Server permissions.": "Du benötigst Administratorrechte oder die Berechtigung „Server verwalten“.",
+    "The bot must be online on the server.": "Der Bot muss auf dem Server online sein.",
+    "Changes to modules and commands apply only to the selected server.": "Änderungen an Modulen und Befehlen gelten nur für den ausgewählten Server.",
+    "Dangerous actions require additional confirmation and appropriate permissions.": "Gefährliche Aktionen benötigen eine zusätzliche Bestätigung und die entsprechenden Berechtigungen.",
+    "No matching servers found.": "Keine passenden Server gefunden.",
+    "No matching servers found": "Keine passenden Server gefunden",
+    "Promote your Discord server": "Bewirb deinen Discord-Server",
+    "Sign in with Discord": "Mit Discord anmelden",
+    "Sign in again": "Erneut anmelden",
+    "Your server. Your rules.": "Dein Server. Deine Regeln.",
+    "Manage your connected Discord servers from one convenient interface.": "Verwalte deine verbundenen Discord-Server über eine zentrale Oberfläche.",
+    "Danger": "Gefahr"
+})
+_DASHBOARD_GERMAN_TRANSLATIONS = tuple(
+    sorted(_DASHBOARD_GERMAN_MAP.items(), key=lambda item: len(item[0]), reverse=True)
+)
 
-def _dashboard_language():
-    """The dashboard starts in English; only its own language toggle changes it."""
-    override = str(request.cookies.get("iw_dashboard_language", "")).lower()
-    return override if override in {"de", "en"} else "en"
+@lru_cache(maxsize=2)
+def _dashboard_translation_pattern(language):
+    catalogue = _DASHBOARD_ENGLISH_TRANSLATIONS if language == "en" else _DASHBOARD_GERMAN_TRANSLATIONS
+    if not catalogue:
+        return None, {}
+    replacements = dict(catalogue)
+    alternatives = "|".join(re.escape(source) for source, _target in catalogue)
+    pattern = re.compile(r"(?<!\w)(?:" + alternatives + r")(?!\w)")
+    return pattern, replacements
+
+def _translate_dashboard(value, language):
+    if not value:
+        return value
+    if language == "en":
+        # Apply local, deterministic phrase replacements for legacy German labels.
+        for source, translated in _DASHBOARD_ENGLISH_TRANSLATIONS:
+            # Match whole words/phrases only; avoid corrupting German compounds such as
+            # "Mitglieder" when translating the standalone label "Mitglied".
+            value = re.sub(
+                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
+                lambda _match, replacement=translated: replacement,
+                value,
+            )
+        # Keep page rendering fully local: never wait for external translation
+        # providers while serving a dashboard request.
+        return value
+    if language == "de":
+        # Apply the English -> German catalogue in the correct direction first.
+        # The cached provider then handles text not yet covered by the local catalogue.
+        for source, translated in _DASHBOARD_GERMAN_TRANSLATIONS:
+            value = re.sub(
+                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
+                lambda _match, replacement=translated: replacement,
+                value,
+            )
+        # Known labels are translated from the local catalogue. Unknown text is
+        # left untouched rather than blocking page delivery on external APIs.
+        return value
+    return value
+
+
+def _translate_german_html(value):
+    return _DashboardTextTranslator("de").feed_and_translate(value)
 
 
 
 @app.route("/dashboard/translate-dynamic", methods=["POST"])
 def dashboard_translate_dynamic():
-    """Translate text added by client-side widgets after the initial page render."""
+    """Translate text inserted by client-side widgets after the initial page render."""
     if not session.get("access_token"):
         abort(401)
     payload = request.get_json(silent=True)
@@ -2293,25 +4139,49 @@ def dashboard_translate_dynamic():
         if len(value) > 500 or total > 6000:
             abort(413)
         cleaned.append(value)
-    translated = _translate_dashboard_batch(cleaned, _dashboard_language())
-    return {"translations": translated}
-
+    language = session.get("dashboard_language", "en")
+    if language not in {"de", "en"}:
+        language = "en"
+    return {"translations": _translate_dashboard_batch(cleaned, language)}
 
 def _render(title, body, status=200):
-    language = _dashboard_language()
+    language = session.get("dashboard_language", "en")
+    if language not in {"en", "de"}:
+        language = "en"
     team_only_page = request.path.startswith("/team-management/") or request.path.endswith("/team-management")
     body = ("" if team_only_page else _module_navigation()) + body
-    current_path = html.escape(request.path + (("?" + request.query_string.decode("utf-8", "ignore")) if request.query_string else ""), quote=True)
-    # Server pages follow the language selected for that Discord server.
-    rendered_page = _translate_dashboard(_page(title, body), language)
-    rendered_page = re.sub(r'<html lang="[^"]*">', f'<html lang="{language}">', rendered_page, count=1)
+    rendered_page = _page(title, body)
+    rendered_page = _DashboardTextTranslator(language).feed_and_translate(rendered_page)
+    rendered_page = rendered_page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
     response = make_response(rendered_page, status)
     response.headers["Content-Language"] = language
-    response.headers["Vary"] = "Accept-Language, Cookie"
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response
 
+
+@app.after_request
+def _apply_dashboard_language_to_direct_pages(response):
+    """Ensure pages rendered outside _render still follow the one-click dashboard language."""
+    if (
+        session.get("access_token")
+        and response.mimetype == "text/html"
+        and not response.headers.get("Content-Language")
+        and response.status_code < 400
+    ):
+        language = session.get("dashboard_language", "en")
+        if language not in {"en", "de"}:
+            language = "en"
+        try:
+            page = response.get_data(as_text=True)
+            page = _DashboardTextTranslator(language).feed_and_translate(page)
+            page = page.replace('<html lang="en">', '<html lang="' + language + '">', 1)
+            response.set_data(page)
+            response.headers["Content-Language"] = language
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        except Exception as exc:
+            print(f"[I18N] Could not translate direct dashboard page ({type(exc).__name__}).", flush=True)
+    return response
 
 
 @app.route("/admin/website-statistics")
@@ -2350,6 +4220,360 @@ def website_statistics():
         '<p class="muted">Named visit records are created only for users signed in with Discord. Visitors who are not signed in are not identified. Times are UTC.</p></section>'
     )
     return _render("Website Statistics", body)
+
+
+@app.route("/admin/system-modules")
+def admin_system_modules():
+    """Private overview of every Discord server currently using IronWolf."""
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _bot or not _bot.is_ready():
+        return _render("IronWolf · Admin Serverübersicht",
+            '<section class="card"><h1>🐺 Admin · Serverübersicht</h1>'
+            '<p>IronWolf ist gerade nicht mit Discord verbunden. Bitte lade die Seite später neu.</p></section>')
+
+    guilds = sorted(list(_bot.guilds), key=lambda item: item.name.casefold())
+    invite_cache = getattr(admin_system_modules, "_invite_cache", {})
+    setattr(admin_system_modules, "_invite_cache", invite_cache)
+
+    async def invite_for(guild):
+        cached = invite_cache.get(str(guild.id))
+        if cached:
+            return cached
+        me = guild.me
+        if me is None and _bot.user:
+            try:
+                me = await guild.fetch_member(_bot.user.id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                me = None
+        if me is None:
+            return guild.vanity_url
+        channels = list(guild.text_channels)
+        if guild.system_channel in channels:
+            channels.remove(guild.system_channel)
+            channels.insert(0, guild.system_channel)
+        for channel in channels:
+            try:
+                if not channel.permissions_for(me).create_instant_invite:
+                    continue
+                invite = await channel.create_invite(
+                    max_age=0,
+                    max_uses=0,
+                    unique=True,
+                    reason="IronWolf Admin Serverübersicht",
+                )
+                invite_cache[str(guild.id)] = invite.url
+                return invite.url
+            except (discord.Forbidden, discord.HTTPException):
+                continue
+        return guild.vanity_url
+
+    async def collect_invites():
+        return await asyncio.gather(*(invite_for(guild) for guild in guilds), return_exceptions=True)
+
+    try:
+        future = asyncio.run_coroutine_threadsafe(collect_invites(), _bot.loop)
+        invite_results = future.result(timeout=45)
+    except Exception:
+        invite_results = [None] * len(guilds)
+
+    rows = []
+    total_members = 0
+    for guild, invite_result in zip(guilds, invite_results):
+        count = int(getattr(guild, "member_count", 0) or 0)
+        total_members += count
+        invite_url = invite_result if isinstance(invite_result, str) else None
+        icon_url = guild.icon.url if guild.icon else ""
+        icon_html = ('<img class="server-icon" src="' + html.escape(icon_url, quote=True) + '" alt="">') if icon_url else '<span class="server-icon server-icon-fallback">🐺</span>'
+        invite_html = ('<a class="invite-link" href="' + html.escape(invite_url, quote=True) + '" target="_blank" rel="noopener noreferrer">Einladungslink öffnen ↗</a>'
+                       if invite_url else '<span class="invite-unavailable">Keine Einladung möglich · Rechte fehlen</span>')
+        rows.append(
+            '<article class="server-row"><div class="server-identity">' + icon_html
+            + '<div><strong>' + html.escape(guild.name) + '</strong><small>Server-ID: ' + str(guild.id) + '</small></div></div>'
+            + '<div class="server-members"><strong>' + (format(count, ",").replace(",", ".") if count else "—") + '</strong><small>Mitglieder</small></div>'
+            + '<div class="server-invite">' + invite_html + '</div></article>'
+        )
+
+    body = (
+        '<section class="card admin-server-overview">'
+        '<div class="overview-hero"><span>IRONWOLF · ADMIN BEREICH</span><h1>🐺 Serverübersicht</h1>'
+        '<p>Alle Discord-Server, auf denen IronWolf aktuell installiert ist.</p></div>'
+        '<div class="overview-stats"><div><strong>' + str(len(guilds)) + '</strong><span>Server insgesamt</span></div>'
+        '<div><strong>' + (format(total_members, ",").replace(",", ".") if total_members else "0") + '</strong><span>Mitglieder insgesamt</span></div></div>'
+        '<div class="server-list">' + (''.join(rows) if rows else '<p>IronWolf ist derzeit auf keinem Discord-Server.</p>') + '</div>'
+        '<p class="overview-note">Einladungslinks werden nur erstellt, wenn IronWolf im jeweiligen Server die Berechtigung „Einladungen erstellen“ besitzt. Die Links laufen nicht automatisch ab.</p>'
+        '<style>'
+        '.admin-server-overview{max-width:1100px;margin:24px auto;padding:clamp(18px,3vw,32px)}'
+        '.overview-hero{padding:24px;border:1px solid var(--border);border-radius:18px;background:linear-gradient(130deg,rgba(65,125,190,.18),rgba(70,170,145,.08));margin-bottom:20px}'
+        '.overview-hero>span{font-size:11px;letter-spacing:.16em;font-weight:800;color:var(--accent)}'
+        '.overview-hero h1{font-size:clamp(26px,4vw,36px);margin:7px 0}.overview-hero p,.overview-note{color:var(--muted)}'
+        '.overview-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0 22px}'
+        '.overview-stats>div{padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--surface,rgba(127,127,127,.04))}'
+        '.overview-stats strong,.overview-stats span{display:block}.overview-stats strong{font-size:27px}.overview-stats span{font-size:12px;color:var(--muted)}'
+        '.server-list{display:grid;gap:10px}.server-row{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(190px,auto);align-items:center;gap:16px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface,rgba(127,127,127,.035))}'
+        '.server-identity{display:flex;align-items:center;gap:12px;min-width:0}.server-identity>div{min-width:0}.server-identity strong,.server-identity small,.server-members strong,.server-members small{display:block}.server-identity strong{overflow-wrap:anywhere}.server-identity small,.server-members small{font-size:11px;color:var(--muted);margin-top:3px}'
+        '.server-icon{width:44px;height:44px;flex:0 0 44px;border-radius:13px;object-fit:cover}.server-icon-fallback{display:grid;place-items:center;background:rgba(95,150,210,.12)}'
+        '.server-members strong{font-size:19px;font-variant-numeric:tabular-nums}.server-invite{text-align:right}.invite-link{display:inline-block;padding:9px 12px;border:1px solid var(--border);border-radius:10px;text-decoration:none;font-size:12px;font-weight:700}.invite-link:hover{border-color:var(--accent)}.invite-unavailable{font-size:11px;color:var(--muted)}'
+        '.overview-note{font-size:12px;margin-top:18px}'
+        '@media(max-width:680px){.server-row{grid-template-columns:minmax(0,1fr) auto;gap:10px}.server-invite{grid-column:1/-1;text-align:left}.server-invite .invite-link{width:100%;box-sizing:border-box;text-align:center}.overview-stats{gap:8px}}'
+        '</style></section>'
+    )
+    return _render("Admin · Serverübersicht", body)
+
+
+@app.route("/admin/system-modules/<module_id>/edit-announcement", methods=["POST"])
+def admin_edit_system_module_announcement(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    modules = _system_modules_read()
+    module = modules.get(module_id)
+    if not module or module.get("status") != "published":
+        abort(404, "Veröffentlichtes Modul nicht gefunden.")
+    title = request.form.get("title_" + module_id, "").strip()[:180]
+    description = request.form.get("description_" + module_id, "").strip()[:3500]
+    if not title or not description:
+        abort(400, "Bitte Titel und Ankündigung ausfüllen.")
+    try:
+        _, channel_id = str(module.get("target_channel", "")).split(":", 1)
+        message_id = int(module.get("published_message_id", ""))
+        channel_id = int(channel_id)
+    except (TypeError, ValueError):
+        abort(409, "Die gespeicherte Discord-Nachricht hat keine gültigen IDs.")
+    if not _bot or not _bot.loop or _bot.loop.is_closed():
+        abort(503, "IronWolf ist momentan nicht mit Discord verbunden.")
+    async def _edit_existing_announcement():
+        channel = _bot.get_channel(channel_id)
+        if channel is None:
+            channel = await _bot.fetch_channel(channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            raise RuntimeError("Der gespeicherte Ankündigungskanal ist kein Textkanal.")
+        message = await channel.fetch_message(message_id)
+        summary = " ".join(description.split())
+        if len(summary) > 3800:
+            summary = summary[:3797].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+        website_url = "https://ironwolf-bot.up.railway.app"
+        embed = discord.Embed(
+            title="🐺 IronWolf · New Module",
+            description=f"**{title}**\n\n{summary}",
+            url=website_url,
+            color=discord.Color.from_rgb(74, 145, 255),
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=channel.guild.icon.url if channel.guild.icon else None)
+        embed.add_field(name="Module", value=str(module.get("name", "IronWolf module")).replace("_", " ")[:256], inline=False)
+        embed.add_field(name="Explore IronWolf", value=f"[Visit the IronWolf website]({website_url})", inline=False)
+        embed.set_footer(text="Updated module announcement")
+        await message.edit(embed=embed)
+        return message
+    try:
+        future = asyncio.run_coroutine_threadsafe(_edit_existing_announcement(), _bot.loop)
+        message = future.result(timeout=30)
+    except Exception as exc:
+        abort(502, "Discord-Nachricht konnte nicht bearbeitet werden: " + type(exc).__name__)
+    module.update({
+        "title": title,
+        "description": description,
+        "message_url": message.jump_url,
+        "announcement_updated_at": datetime.now(timezone.utc).isoformat(),
+    })
+    modules[module_id] = module
+    try:
+        _system_modules_write(modules)
+    except OSError:
+        abort(500, "Discord-Nachricht wurde bearbeitet, aber die Dashboard-Daten konnten nicht gespeichert werden.")
+    _audit_dashboard_change(message.guild.id, "System Modules", session.get("user_id"), "Edited announcement for " + str(module.get("name", "")))
+    return redirect(url_for("admin_system_modules", edited="1"))
+
+
+@app.route("/admin/system-modules/<module_id>/save-draft", methods=["POST"])
+def admin_save_system_module_draft(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    modules = _system_modules_read()
+    module = modules.get(module_id)
+    if not module or module.get("status") == "published" or module.get("publish_blocked"):
+        abort(404, "Bearbeitbarer Entwurf nicht gefunden.")
+    title = request.form.get("title_" + module_id, "").strip()[:180]
+    description = request.form.get("description_" + module_id, "").strip()[:3500]
+    if not title or not description:
+        abort(400, "Bitte Titel und Beschreibung ausfüllen.")
+    module.update({"title": title, "description": description, "updated_at": datetime.now(timezone.utc).isoformat()})
+    modules[module_id] = module
+    _system_modules_write(modules)
+    _audit_dashboard_change(int(module.get("guild_id") or 0), "System Modules", session.get("user_id"), "Saved draft " + str(module.get("name", "")))
+    return redirect(url_for("admin_system_modules", saved="1"))
+
+
+@app.route("/admin/system-modules/publish-selected", methods=["POST"])
+def admin_publish_selected_system_modules():
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    selected_ids = list(dict.fromkeys(request.form.getlist("selected_modules")))
+    if not selected_ids:
+        return redirect(url_for("admin_system_modules", select="1"))
+    modules = _system_modules_read()
+    channel_id = 1566181537655816303
+    channel = _bot.get_channel(channel_id) if _bot else None
+    if not isinstance(channel, discord.TextChannel):
+        abort(503, "Der festgelegte Modul-Ankündigungskanal ist nicht verfügbar.")
+    member = channel.guild.me
+    perms = channel.permissions_for(member) if member else None
+    if not perms or not (perms.send_messages and perms.embed_links):
+        abort(403, "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ im Ankündigungskanal.")
+    published_count = 0
+    failures = []
+    for module_id in selected_ids:
+        module = modules.get(module_id)
+        if not module or module.get("status") == "published" or module.get("publish_blocked"):
+            failures.append(module_id)
+            continue
+        title = request.form.get("title_" + module_id, "").strip()[:180]
+        description = request.form.get("description_" + module_id, "").strip()[:3500]
+        if not title or not description:
+            failures.append(module_id)
+            continue
+        summary = " ".join(description.split())
+        if len(summary) > 3800:
+            summary = summary[:3797].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+        website_url = "https://ironwolf-bot.up.railway.app"
+        embed = discord.Embed(
+            title="🐺 IronWolf · New Module",
+            description=f"**{title}**\n\n{summary}",
+            url=website_url,
+            color=discord.Color.from_rgb(74, 145, 255),
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=channel.guild.icon.url if channel.guild.icon else None)
+        embed.add_field(name="Module", value=str(module.get("name", "IronWolf module")).replace("_", " ")[:256], inline=False)
+        embed.add_field(name="Explore IronWolf", value=f"[Visit the IronWolf website]({website_url})", inline=False)
+        embed.set_footer(text="New feature · Module overview")
+        future = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), _bot.loop)
+        try:
+            message = future.result(timeout=25)
+        except Exception:
+            failures.append(module_id)
+            continue
+        try:
+            activation_future = asyncio.run_coroutine_threadsafe(
+                _bot.activate_system_module(module_id),
+                _bot.loop,
+            )
+            activation_future.result(timeout=60)
+        except Exception as exc:
+            print(f"[SYSTEM MODULE] Activation failed for {module_id}: {type(exc).__name__}: {exc}", flush=True)
+            try:
+                asyncio.run_coroutine_threadsafe(message.delete(), _bot.loop).result(timeout=15)
+            except Exception:
+                pass
+            failures.append(module_id)
+            continue
+        module.update({
+            "title": title,
+            "description": description,
+            "target_channel": f"{channel.guild.id}:{channel.id}",
+            "status": "published",
+            "published_at": datetime.now(timezone.utc).isoformat(),
+            "published_message_id": str(message.id),
+            "activated_at": datetime.now(timezone.utc).isoformat(),
+            "message_url": message.jump_url,
+        })
+        modules[module_id] = module
+        try:
+            _system_modules_write(modules)
+        except OSError:
+            # Do not silently count a message as published if persistence failed.
+            failures.append(module_id)
+            continue
+        _audit_dashboard_change(channel.guild.id, "System Modules", session.get("user_id"), "Published " + str(module.get("name", "")))
+        published_count += 1
+    if published_count == 0 and failures:
+        abort(502, "Keines der ausgewählten Module konnte vollständig veröffentlicht werden. Bitte Discord-Berechtigungen und Entwürfe prüfen.")
+    return redirect(url_for("admin_system_modules", published=str(published_count)))
+
+@app.route("/admin/system-modules/<module_id>/publish", methods=["POST"])
+def admin_publish_system_module(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    if not _csrf_ok():
+        abort(400, "CSRF-Prüfung fehlgeschlagen.")
+    modules = _system_modules_read()
+    module = modules.get(module_id)
+    if not module:
+        abort(404)
+    if module.get("status") == "published":
+        abort(409, "Dieses Modul wurde bereits veröffentlicht.")
+    if module.get("publish_blocked"):
+        abort(409, "Dieses Modul ist noch in Entwicklung und kann noch nicht veröffentlicht werden.")
+    title = request.form.get("title", "").strip()[:180]
+    description = request.form.get("description", "").strip()[:3500]
+    if not title or not description:
+        abort(400, "Bitte Titel und Kurzbeschreibung angeben.")
+    # All explicit module announcements go to this one channel only.
+    channel_id = 1566181537655816303
+    channel = _bot.get_channel(channel_id) if _bot else None
+    if not isinstance(channel, discord.TextChannel):
+        abort(503, "Der festgelegte Modul-Ankündigungskanal ist nicht verfügbar.")
+    guild = channel.guild
+    target = f"{guild.id}:{channel.id}"
+    member = guild.me
+    perms = channel.permissions_for(member) if member else None
+    if not perms or not (perms.send_messages and perms.embed_links):
+        abort(403, "IronWolf benötigt „Nachrichten senden“ und „Links einbetten“ in diesem Kanal.")
+    module_name = str(module.get("name", "IronWolf module")).replace("_", " ").strip()
+    # English, user-facing overview: explain the module, not its slash command.
+    summary = " ".join(description.split())
+    if len(summary) > 3800:
+        summary = summary[:3797].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
+    website_url = "https://ironwolf-bot.up.railway.app"
+    embed = discord.Embed(
+        title="🐺 IronWolf · New Module",
+        description=f"**{title}**\n\n{summary}",
+        url=website_url,
+        color=discord.Color.from_rgb(74, 145, 255),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(name="IRONWOLF · MODULE RELEASE", icon_url=guild.icon.url if guild.icon else None)
+    embed.add_field(name="Module", value=module_name[:256], inline=False)
+    embed.add_field(name="Explore IronWolf", value=f"[Visit the IronWolf website]({website_url})", inline=False)
+    embed.set_footer(text="New feature · Module overview")
+    future = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), _bot.loop)
+    try:
+        message = future.result(timeout=25)
+    except Exception as exc:
+        abort(502, "Discord konnte die Ankündigung nicht senden: " + type(exc).__name__)
+    module.update({
+        "title": title,
+        "description": description,
+        "target_channel": target,
+        "status": "published",
+        "published_at": datetime.now(timezone.utc).isoformat(),
+        "published_message_id": str(message.id),
+        "message_url": message.jump_url,
+    })
+    modules[module_id] = module
+    _system_modules_write(modules)
+    _audit_dashboard_change(guild.id, "System Modules", session.get("user_id"), "Published " + str(module.get("name", "")))
+    return redirect(url_for("admin_system_modules", published="1"))
+
+
+@app.route("/admin/system-modules/<module_id>/download")
+def admin_download_system_module(module_id):
+    if str(session.get("user_id", "")) != "1493110334280564807":
+        abort(403)
+    module = _system_modules_read().get(module_id)
+    if not module:
+        abort(404)
+    response = make_response(str(module.get("code", "")))
+    response.headers["Content-Type"] = "text/plain; charset=utf-8"
+    response.headers["Content-Disposition"] = 'inline; filename="' + re.sub(r"[^A-Za-z0-9_.-]", "_", str(module.get("name", "module"))) + '.py"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/privacy")
@@ -2423,6 +4647,53 @@ def dashboard_auth_expired(error):
         '<a class="button" href="/login">Sign in with Discord again</a></section>'
     )
     return make_response(_page("Erneut anmelden", body), 401)
+
+def _website_error_response(status, title, message, action_label="Back to IronWolf", action_url="/"):
+    """Render a friendly public error page without exposing infrastructure details."""
+    body = (
+        '<section class="card" style="max-width:760px;margin:8vh auto;text-align:center">'
+        '<div style="font-size:52px;line-height:1.2;margin-bottom:16px" aria-hidden="true">🐺</div>'
+        '<p style="letter-spacing:2px;text-transform:uppercase;font-weight:800;color:var(--accent)">IRONWOLF · WEBSITE</p>'
+        '<h1>' + html.escape(title) + '</h1>'
+        '<p>' + html.escape(message) + '</p>'
+        '<a class="button" href="' + html.escape(action_url, quote=True) + '">' + html.escape(action_label) + '</a>'
+        '<p style="font-size:12px;margin-top:24px">Please try again in a moment.</p>'
+        '</section>'
+    )
+    response = make_response(_page(title, body), status)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.errorhandler(404)
+def website_page_not_found(error):
+    return _website_error_response(
+        404,
+        "Page not found",
+        "This page does not exist or may have moved. You can return to the IronWolf homepage.",
+    )
+
+
+@app.errorhandler(500)
+def website_internal_error(error):
+    return _website_error_response(
+        500,
+        "Something went wrong",
+        "IronWolf is having a temporary technical problem. Please try again shortly.",
+        "Try again",
+        request.path or "/",
+    )
+
+
+@app.errorhandler(503)
+def website_unavailable(error):
+    return _website_error_response(
+        503,
+        "Temporarily unavailable",
+        "IronWolf is temporarily unavailable, for example because of maintenance. Please try again shortly.",
+        "Try again",
+        request.path or "/",
+    )
 
 
 def _require_login():
@@ -2500,7 +4771,7 @@ def _user_guilds():
             return cached["guilds"]
 
     try:
-        guilds = _api_get("/users/@me/guilds")
+        guilds = _api_get("/users/@me/guilds?with_counts=true")
     except requests.HTTPError as exc:
         response = exc.response
         if response is not None and response.status_code == 429:
@@ -2579,8 +4850,9 @@ def _command_records(guild_id):
     disabled_modules = set(cfg.get("disabled_modules", []))
     records = []
     seen = set()
+    hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
-        if command.hidden or command.name == "help":
+        if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
             continue
         qualified_name = command.qualified_name
         key = f"prefix:!{qualified_name}"
@@ -2626,6 +4898,57 @@ def _guild_roles(guild):
     return [(role.id, role.name) for role in guild.roles if not role.is_default() and not role.managed]
 
 
+def _whitelist_picker(field_name, items, selected, label, picker_id):
+    selected = {str(value) for value in (selected or [])}
+    rows = []
+    for item_id, item_label in items:
+        value = str(item_id)
+        checked = " checked" if value in selected else ""
+        safe_label = html.escape(str(item_label))
+        rows.append(
+            '<label class="wl-option" data-search="' + html.escape(str(item_label).lower(), quote=True) + '">'
+            '<input type="checkbox" name="' + html.escape(field_name, quote=True) + '" value="' + value + '"' + checked + '>'
+            '<span>' + safe_label + '</span></label>'
+        )
+    count = len(selected)
+    return (
+        '<div class="wl-picker" id="' + html.escape(picker_id, quote=True) + '">'
+        '<input class="wl-search" type="search" placeholder="🔎 Rolle oder Kanal suchen…" aria-label="' + html.escape(label, quote=True) + ' durchsuchen">'
+        '<details><summary><strong>' + html.escape(label) + '</strong><span class="wl-count">' + str(count) + ' ausgewählt</span></summary>'
+        '<div class="wl-options">' + (''.join(rows) if rows else '<small>Keine Einträge vorhanden.</small>') + '</div>'
+        '</details></div>'
+        '<style>.wl-picker{margin:8px 0 12px}.wl-picker details{border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:rgba(127,127,127,.035)}'
+        '.wl-picker summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;list-style:none}.wl-picker summary::-webkit-details-marker{display:none}'
+        '.wl-count{font-size:12px;color:var(--muted);white-space:nowrap}.wl-search{width:100%;box-sizing:border-box;margin:0 0 8px;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:inherit}'
+        '.wl-options{max-height:180px;overflow:auto;display:grid;gap:3px}.wl-option{display:flex!important;align-items:center;gap:9px;padding:7px 8px;border-radius:7px;cursor:pointer;font-weight:400!important;margin:0!important}'
+        '.wl-option:hover{background:rgba(127,127,127,.10)}.wl-option input{width:auto!important;margin:0}</style>'
+        '<script>(function(){if(window.__iwWhitelistPicker)return;window.__iwWhitelistPicker=true;'
+        'document.addEventListener("input",function(e){if(!e.target.matches(".wl-search"))return;var box=e.target.closest(".wl-picker");var q=e.target.value.toLowerCase();if(q)box.querySelector("details").open=true;box.querySelectorAll(".wl-option").forEach(function(row){row.hidden=!row.dataset.search.includes(q);});});'
+        'document.addEventListener("change",function(e){if(!e.target.matches(".wl-option input"))return;var box=e.target.closest(".wl-picker");var n=box.querySelectorAll(".wl-option input:checked").length;box.querySelector(".wl-count").textContent=n+" ausgewählt";});})();</script>'
+    )
+
+
+_PAGE_VIEWS_SCHEMA_READY = False
+_PAGE_VIEWS_SCHEMA_LOCK = threading.Lock()
+
+
+def _ensure_page_views_schema(conn):
+    global _PAGE_VIEWS_SCHEMA_READY
+    if _PAGE_VIEWS_SCHEMA_READY:
+        return
+    with _PAGE_VIEWS_SCHEMA_LOCK:
+        if _PAGE_VIEWS_SCHEMA_READY:
+            return
+        conn.execute("CREATE TABLE IF NOT EXISTS page_views (day TEXT NOT NULL, path TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,path))")
+        conn.execute("""CREATE TABLE IF NOT EXISTS website_visitor_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            visited_at TEXT NOT NULL,
+            discord_name TEXT NOT NULL,
+            path TEXT NOT NULL
+        )""")
+        _PAGE_VIEWS_SCHEMA_READY = True
+
+
 @app.before_request
 def log_dashboard_navigation():
     """Log module-page requests and count anonymous aggregate website views."""
@@ -2635,18 +4958,13 @@ def log_dashboard_navigation():
         assets = (".js", ".css", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico", ".woff", ".woff2", ".map")
         if not path.startswith(ignored) and path not in {"/favicon.ico", "/robots.txt"} and not path.lower().endswith(assets):
             try:
-                with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=10) as conn:
-                    conn.execute("PRAGMA busy_timeout=10000")
-                    conn.execute("CREATE TABLE IF NOT EXISTS page_views (day TEXT NOT NULL, path TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,path))")
+                with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=0.25) as conn:
+                    # Analytics are best-effort and must never hold up dashboard navigation.
+                    conn.execute("PRAGMA busy_timeout=250")
+                    _ensure_page_views_schema(conn)
                     conn.execute("INSERT INTO page_views(day,path,views) VALUES(date('now'),?,1) ON CONFLICT(day,path) DO UPDATE SET views=views+1", (path[:300],))
                     discord_name = str(session.get("discord_username", "")).strip()
                     if discord_name:
-                        conn.execute("""CREATE TABLE IF NOT EXISTS website_visitor_events (
-                            id INTEGER PRIMARY KEY AUTOINCREMENT,
-                            visited_at TEXT NOT NULL,
-                            discord_name TEXT NOT NULL,
-                            path TEXT NOT NULL
-                        )""")
                         conn.execute(
                             "INSERT INTO website_visitor_events(visited_at,discord_name,path) VALUES(?,?,?)",
                             (datetime.now(timezone.utc).isoformat(timespec="seconds"), discord_name[:100], path[:300]),
@@ -2673,54 +4991,306 @@ def security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
     return response
 
 
+def _largest_server_category_html(guilds, ready):
+    """Render a dedicated homepage department for the largest admin-managed server."""
+    candidates = []
+    if ready:
+        for guild in guilds:
+            bot_member = getattr(guild, "me", None)
+            if bot_member is None and _bot and getattr(_bot, "user", None):
+                bot_member = guild.get_member(_bot.user.id)
+            permissions = getattr(bot_member, "guild_permissions", None)
+            if not getattr(permissions, "administrator", False):
+                continue
+            if not getattr(guild, "chunked", False):
+                continue
+            humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
+            candidates.append((humans, str(getattr(guild, "name", "Discord-Server"))))
+    largest_count, largest_name = max(candidates, default=(0, "No server available yet"))
+
+    trend_arrow = "→"
+    trend_label = "Waiting for comparison data"
+    trend_class = "neutral"
+    try:
+        with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=1.0) as conn:
+            conn.execute("PRAGMA busy_timeout=1000")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS website_largest_admin_server_history "
+                "(recorded_at TEXT NOT NULL, human_count INTEGER NOT NULL)"
+            )
+            latest = conn.execute(
+                "SELECT recorded_at FROM website_largest_admin_server_history ORDER BY recorded_at DESC LIMIT 1"
+            ).fetchone()
+            now_utc = datetime.now(timezone.utc)
+            should_record = not latest
+            if latest:
+                try:
+                    last_at = datetime.fromisoformat(latest[0])
+                    if last_at.tzinfo is None:
+                        last_at = last_at.replace(tzinfo=timezone.utc)
+                    should_record = (now_utc - last_at).total_seconds() >= 300
+                except (TypeError, ValueError):
+                    should_record = True
+            if should_record and ready:
+                conn.execute(
+                    "INSERT INTO website_largest_admin_server_history(recorded_at,human_count) VALUES(?,?)",
+                    (now_utc.isoformat(timespec="seconds"), largest_count),
+                )
+            history = conn.execute(
+                "SELECT human_count FROM website_largest_admin_server_history ORDER BY recorded_at DESC LIMIT 2"
+            ).fetchall()
+        if len(history) >= 2:
+            previous = int(history[1][0] or 0)
+            if largest_count > previous:
+                trend_arrow, trend_label, trend_class = "↗", "Member count is rising", "up"
+            elif largest_count < previous:
+                trend_arrow, trend_label, trend_class = "↘", "Member count is falling", "down"
+            else:
+                trend_arrow, trend_label, trend_class = "→", "Member count is stable", "neutral"
+    except sqlite3.Error as exc:
+        print(f"[WEBSITE STATS] Largest admin server history unavailable: {type(exc).__name__}", flush=True)
+
+    safe_name = html.escape(largest_name)
+    return (
+        '<section id="iw-largest-server-department" aria-labelledby="iw-largest-server-heading">'
+        '<div class="iw-dept-top"><span class="iw-dept-eyebrow">IRONWOLF // SERVER INTELLIGENCE</span>'
+        '<span class="iw-dept-live"><i></i> LIVE STATISTICS</span></div>'
+        '<div class="iw-dept-main"><div class="iw-dept-copy">'
+        '<span class="iw-dept-index">01 / SERVER RANKING</span>'
+        '<h2 id="iw-largest-server-heading">Largest Server with Admin Permissions</h2>'
+        '<p>The largest Discord server where IronWolf has Administrator permissions. Only human members are counted — bots are excluded.</p>'
+        '<div class="iw-dept-server-name">' + safe_name + '</div>'
+        '<div class="iw-dept-trend ' + trend_class + '"><span class="iw-trend-arrow" aria-hidden="true">' + trend_arrow + '</span> ' + trend_label + '</div>'
+        '</div><div class="iw-dept-count-wrap"><span class="iw-dept-count-label"><svg class="iw-dept-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg>HUMAN MEMBERS</span>'
+        '<strong class="iw-dept-count" data-count="' + str(largest_count) + '">' + f'{largest_count:,}' + '</strong>'
+        '<span class="iw-dept-count-foot">Current member count</span></div></div>'
+        '<div class="iw-dept-bottom"><span>Automatically refreshed when the page loads</span>'
+        '<span>Trend history measured every 5 minutes</span></div></section>'
+    )
+
+
+
+def _top_ironwolf_servers_html(guilds, ready):
+    """Show the three largest connected IronWolf servers by exact human-member count."""
+    if not ready:
+        return ""
+    candidates = []
+    for guild in guilds:
+        if not getattr(guild, "chunked", False):
+            continue
+        humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
+        candidates.append((humans, guild))
+    candidates.sort(key=lambda item: (-item[0], str(item[1].name).casefold()))
+    top = candidates[:3]
+    if not top:
+        return ""
+    try:
+        promoted = _server_promotion_read()
+    except Exception:
+        promoted = {}
+    cards = []
+    for rank, (humans, guild) in enumerate(top, start=1):
+        icon_asset = getattr(guild, "icon", None)
+        avatar = (
+            '<img class="iw-top-avatar" src="' + html.escape(icon_asset.url, quote=True) + '" alt="" loading="lazy">'
+            if icon_asset else
+            '<span class="iw-top-avatar iw-top-avatar-fallback">' + html.escape(str(guild.name or "S")[:1].upper()) + '</span>'
+        )
+        is_promoted = isinstance(promoted.get(str(guild.id)), dict)
+        promote_button = (
+            '<a class="iw-top-promote" href="/server-promotion#promotion-server-' + html.escape(str(guild.id), quote=True) + '">View server promotion ↗</a>'
+            if is_promoted else ""
+        )
+        cards.append(
+            '<article class="iw-top-card"><span class="iw-top-rank">#' + str(rank) + '</span>'
+            '<div class="iw-top-server">' + avatar + '<div class="iw-top-name"><h3>' +
+            html.escape(str(guild.name)) + '</h3><span>' +
+            ("FEATURED IN PROMOTE" if is_promoted else "IRONWOLF CONNECTED") +
+            '</span></div></div><div class="iw-top-count"><strong>' + f"{humans:,}" +
+            '</strong><small>HUMAN MEMBERS</small></div>' + promote_button + '</article>'
+        )
+    return (
+        '<style>'
+        '#iw-top-servers{position:relative;overflow:hidden;margin:26px 0;padding:clamp(22px,3.4vw,36px);border-radius:22px;border:1px solid rgba(151,115,255,.4);background:radial-gradient(ellipse at 90% 0%,rgba(151,80,255,.22),transparent 38%),radial-gradient(ellipse at 0% 100%,rgba(41,111,255,.16),transparent 44%),linear-gradient(135deg,#17132e,#10172d 58%,#111d36);box-shadow:0 20px 60px rgba(0,0,0,.32)}'
+        '#iw-top-servers .iw-top-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}'
+        '#iw-top-servers .iw-top-heading span{font-size:10px;font-weight:950;letter-spacing:1.8px;color:#c2aaff}'
+        '#iw-top-servers h2{margin:8px 0;color:#f5f2ff;font-size:clamp(23px,3vw,32px);font-weight:950}'
+        '#iw-top-servers .iw-top-heading p{max-width:680px;margin:0;color:#b1b8d5;font-size:13px;line-height:1.6}'
+        '#iw-top-servers .iw-top-live{color:#70efc0!important}'
+        '#iw-top-servers .iw-top-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}'
+        '#iw-top-servers .iw-top-card{position:relative;display:flex;flex-direction:column;min-width:0;padding:18px;border:1px solid rgba(161,137,255,.25);border-radius:16px;background:linear-gradient(155deg,rgba(37,34,72,.88),rgba(14,24,48,.94));transition:transform .2s,border-color .2s}'
+        '#iw-top-servers .iw-top-card:hover{transform:translateY(-3px);border-color:rgba(166,135,255,.7)}'
+        '#iw-top-servers .iw-top-rank{position:absolute;top:13px;right:14px;padding:5px 9px;border-radius:8px;background:rgba(155,119,255,.16);color:#d2c0ff;font-size:12px;font-weight:950}'
+        '#iw-top-servers .iw-top-server{display:flex;align-items:center;gap:12px;padding-right:42px;min-width:0}'
+        '#iw-top-servers .iw-top-avatar{width:48px;height:48px;flex:0 0 48px;object-fit:cover;border-radius:14px;border:1px solid rgba(180,160,255,.32)}'
+        '#iw-top-servers .iw-top-avatar-fallback{display:grid;place-items:center;background:rgba(145,112,255,.2);color:#e1d6ff;font-size:20px;font-weight:900}'
+        '#iw-top-servers .iw-top-name{min-width:0}#iw-top-servers .iw-top-name h3{margin:0;color:#f6f3ff;font-size:15px;overflow-wrap:anywhere}'
+        '#iw-top-servers .iw-top-name span{display:block;margin-top:5px;color:#9eabcc;font-size:9px;font-weight:850;letter-spacing:1px}'
+        '#iw-top-servers .iw-top-count{display:grid;gap:3px;margin:20px 0 14px;padding-top:14px;border-top:1px solid rgba(173,158,255,.14)}'
+        '#iw-top-servers .iw-top-count strong{color:#fff;font-size:clamp(30px,4vw,40px);font-weight:1000;line-height:1;font-variant-numeric:tabular-nums}'
+        '#iw-top-servers .iw-top-count small{color:#aab7d7;font-size:9px;font-weight:900;letter-spacing:1.5px}'
+        '#iw-top-servers .iw-top-promote{display:flex;justify-content:center;margin-top:auto;padding:10px 12px;border:1px solid rgba(164,132,255,.35);border-radius:10px;background:linear-gradient(110deg,rgba(126,83,225,.28),rgba(46,111,194,.22));color:#e4dcff;font-size:11px;font-weight:850;text-decoration:none}'
+        '#iw-top-servers .iw-top-foot{margin:16px 0 0;color:#8594b8;font-size:10px}'
+        '@media(max-width:720px){#iw-top-servers .iw-top-grid{grid-template-columns:1fr}}'
+        '</style>'
+        '<section id="iw-top-servers" aria-labelledby="iw-top-servers-heading">'
+        '<div class="iw-top-heading"><div><span>IRONWOLF NETWORK // COMMUNITY RANKING</span>'
+        '<h2 id="iw-top-servers-heading">Top 3 IronWolf Servers</h2>'
+        '<p>The three largest Discord communities connected to IronWolf, ranked by human members. Bots are excluded.</p>'
+        '</div><span class="iw-top-live">● LIVE RANKING</span></div>'
+        '<div class="iw-top-grid">' + "".join(cards) + '</div>'
+        '<p class="iw-top-foot">Ranking uses complete Discord member data. Only human accounts are counted.</p></section>'
+    )
+
+
 def _public_status_panel():
-    """Render live bot state and basic public statistics from the running process."""
+    """Render live system status and a visually separate largest-server department."""
     ready = bool(_bot and getattr(_bot, "is_ready", lambda: False)())
     guilds = list(getattr(_bot, "guilds", []) or []) if _bot else []
     guild_count = len(guilds) if ready else 0
     member_count = sum(int(getattr(guild, "member_count", 0) or 0) for guild in guilds) if ready else 0
     prefix_count = sum(1 for command in getattr(_bot, "commands", []) if not getattr(command, "hidden", False)) if ready else 0
     slash_count = sum(1 for command in _bot.tree.walk_commands() if not isinstance(command, app_commands.Group)) if ready else 0
+    command_count = prefix_count + slash_count
+
     status_label = "ONLINE" if ready else "OFFLINE"
-    status_color = "#62e6b4" if ready else "#ff8190"
+    status_class = "is-online" if ready else "is-offline"
     invite_url = "https://discord.com/oauth2/authorize?client_id=1558547445187743804&scope=bot%20applications.commands&permissions=0"
+    largest_department = _largest_server_category_html(guilds, ready)
+    top_servers_department = _top_ironwolf_servers_html(guilds, ready)
     return (
+        '<style>'
+        '#ironwolf-status{padding:clamp(22px,3vw,38px);border:1px solid rgba(89,190,255,.3);'
+        'background:radial-gradient(ellipse at 12% 0%,rgba(0,195,255,.13),transparent 42%),'
+        'radial-gradient(ellipse at 100% 100%,rgba(109,86,255,.13),transparent 42%),'
+        'linear-gradient(145deg,rgba(10,25,43,.98),rgba(8,14,29,.98));'
+        'box-shadow:0 0 0 1px rgba(57,171,255,.06),0 24px 80px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.05)}'
+        '#ironwolf-status .iw-kicker{display:inline-flex;align-items:center;gap:9px;padding:7px 12px;border:1px solid rgba(73,199,255,.32);'
+        'border-radius:999px;background:rgba(20,139,205,.12);color:#9ee8ff;font-size:11px;font-weight:950;letter-spacing:1.6px}'
+        '#ironwolf-status .iw-live{display:inline-flex;align-items:center;gap:10px;font-size:clamp(23px,3vw,30px);font-weight:1000;margin:18px 0 4px}'
+        '#ironwolf-status .iw-dot{width:11px;height:11px;border-radius:50%;background:#ff718b;box-shadow:0 0 15px currentColor}'
+        '#ironwolf-status .is-online .iw-dot{background:#45f0b0;color:#45f0b0;animation:iw-pulse 1.8s infinite}'
+        '#ironwolf-status .is-offline .iw-dot{background:#ff718b;color:#ff718b}'
+        '#ironwolf-status .is-online .iw-live{color:#62f2c0}#ironwolf-status .is-offline .iw-live{color:#ff879b}'
+        '#ironwolf-status .iw-subtitle{margin:0;color:#9eb4ca;font-size:13px}'
+        '#ironwolf-status .iw-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:28px 0 26px}'
+        '#ironwolf-status .iw-metric{position:relative;overflow:hidden;min-height:126px;padding:20px;border-radius:16px;border:1px solid rgba(92,185,235,.25);'
+        'background:linear-gradient(145deg,rgba(21,48,70,.76),rgba(12,25,43,.82));box-shadow:inset 0 1px rgba(255,255,255,.04)}'
+        '#ironwolf-status .iw-metric-label{display:block;color:#a8bed2;font-size:12px;font-weight:750;letter-spacing:.35px}'
+        '#ironwolf-status .iw-number{display:block;margin:8px 0 2px;color:#f1faff;font-size:clamp(29px,3.3vw,38px);font-weight:1000;line-height:1.1;font-variant-numeric:tabular-nums}'
+        '#ironwolf-status .iw-detail{display:block;color:#87a5bd;font-size:11px;margin-top:8px}'
+        '#iw-largest-server-department{position:relative;overflow:hidden;margin:26px 0;padding:clamp(22px,3.4vw,36px);border-radius:22px;'
+        'border:1px solid rgba(64,209,255,.42);background:radial-gradient(ellipse at 85% 15%,rgba(105,83,255,.22),transparent 35%),'
+        'radial-gradient(ellipse at 0% 100%,rgba(0,203,255,.17),transparent 45%),linear-gradient(135deg,#0b2035 0%,#10152c 55%,#111b36 100%);'
+        'box-shadow:0 20px 60px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.09)}'
+        '#iw-largest-server-department:before{content:"";position:absolute;left:0;top:0;width:100%;height:3px;background:linear-gradient(90deg,#35dcff,#8e79ff,#35dcff)}'
+        '#iw-largest-server-department .iw-dept-top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}'
+        '#iw-largest-server-department .iw-dept-eyebrow{font-size:11px;letter-spacing:2px;font-weight:950;color:#91e8ff}'
+        '#iw-largest-server-department .iw-dept-live{font-size:10px;letter-spacing:1px;color:#6df0c0;font-weight:900}'
+        '#iw-largest-server-department .iw-dept-live i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#55efb9;margin-right:7px;box-shadow:0 0 12px #55efb9}'
+        '#iw-largest-server-department .iw-dept-main{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;margin:26px 0}'
+        '#iw-largest-server-department .iw-dept-index{font-size:10px;color:#849db8;letter-spacing:1.5px;font-weight:850}'
+        '#iw-largest-server-department h2{margin:9px 0;color:#f4fbff;font-size:clamp(22px,3vw,31px);font-weight:950;letter-spacing:-.7px}'
+        '#iw-largest-server-department p{max-width:620px;margin:0;color:#a9bfd3;font-size:13px;line-height:1.65}'
+        '#iw-largest-server-department .iw-dept-server-name{margin-top:16px;color:#8ee9ff;font-weight:850;font-size:14px}'
+        '#iw-largest-server-department .iw-dept-trend{margin-top:12px;font-size:12px;font-weight:900}'
+        '#iw-largest-server-department .iw-dept-trend.up{color:#62efb7}#iw-largest-server-department .iw-dept-trend.down{color:#ff879b}#iw-largest-server-department .iw-dept-trend.neutral{color:#a7bad0}'
+        '#iw-largest-server-department .iw-trend-arrow{display:inline-block;font-size:23px;vertical-align:-2px;margin-right:5px}'
+        '#iw-largest-server-department .iw-dept-trend.up .iw-trend-arrow{animation:iw-arrow-rise 1.15s cubic-bezier(.2,.8,.2,1) both}'
+        '#iw-largest-server-department .iw-dept-count-wrap{opacity:.82;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}'
+        '#iw-largest-server-department.is-visible .iw-dept-count-wrap{opacity:1;transform:translateY(0)}'
+        '#iw-largest-server-department .iw-dept-chart{display:inline-block;width:15px;height:15px;margin-right:7px;vertical-align:-3px;color:#75e5ff}'
+        '@keyframes iw-arrow-rise{0%{opacity:0;transform:translateY(12px) scale(.8)}65%{opacity:1;transform:translateY(-5px) scale(1.12)}100%{opacity:1;transform:translateY(0) scale(1)}}'
+        '#iw-largest-server-department .iw-dept-count-wrap{min-width:220px;padding:23px;border:1px solid rgba(103,211,255,.25);border-radius:18px;text-align:center;'
+        'background:rgba(3,13,30,.42);box-shadow:inset 0 1px rgba(255,255,255,.06)}'
+        '#iw-largest-server-department .iw-dept-count-label{display:block;color:#91cce4;font-size:10px;letter-spacing:1.8px;font-weight:950}'
+        '#iw-largest-server-department .iw-dept-count{display:block;margin:10px 0;color:#fff;font-size:clamp(40px,6vw,58px);line-height:1;font-weight:1000;letter-spacing:-2px;text-shadow:0 0 28px rgba(53,214,255,.25);font-variant-numeric:tabular-nums}'
+        '#iw-largest-server-department .iw-dept-count-foot{font-size:11px;color:#8ea8c0}'
+        '#iw-largest-server-department .iw-dept-bottom{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:15px;border-top:1px solid rgba(117,192,226,.16);color:#819bb5;font-size:10px}'
+        '#ironwolf-status .iw-actions{display:flex;gap:10px;flex-wrap:wrap}#ironwolf-status .iw-actions .button{margin-top:0}'
+        '#ironwolf-status .iw-actions .button:first-child{background:linear-gradient(110deg,#16c8f4,#438cff);color:#031421;border:1px solid rgba(131,231,255,.65)}'
+        '#ironwolf-status .iw-note{font-size:11px;margin:17px 0 0;color:#819ab1}'
+        '@keyframes iw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(69,240,176,.45),0 0 14px #45f0b0}50%{box-shadow:0 0 0 7px rgba(69,240,176,0),0 0 20px #45f0b0}}'
+        '@media(max-width:720px){#ironwolf-status .iw-metrics{grid-template-columns:1fr;gap:10px}#iw-largest-server-department .iw-dept-main{grid-template-columns:1fr}#iw-largest-server-department .iw-dept-count-wrap{min-width:0}}'
+        '@media(prefers-reduced-motion:reduce){#ironwolf-status *,#iw-largest-server-department *{animation:none!important;transition:none!important}}'
+        '</style>'
         '<section class="card" id="ironwolf-status">'
-        '<span class="pill">IRONWOLF LIVE STATUS</span>'
-        '<h2 style="margin-top:14px"><span style="color:' + status_color + '">● ' + status_label + '</span></h2>'
-        '<p class="muted">Status wird direkt aus dem laufenden Bot-Prozess ermittelt.</p>'        '<div class="grid">'
-        '<div class="notice"><small>Discord Servers</small><h2>' + str(guild_count) + '</h2></div>'
-        '<div class="notice"><small>Erfasste Mitglieder</small><h2>' + str(member_count) + '</h2></div>'
-        '<div class="notice"><small>Befehle</small><h2>' + str(prefix_count + slash_count) + '</h2><small>' + str(prefix_count) + ' Prefix · ' + str(slash_count) + ' Slash</small></div>'
+        '<span class="iw-kicker">IRONWOLF // LIVE SYSTEM STATUS</span>'
+        '<div class="' + status_class + '"><h2 class="iw-live"><span class="iw-dot"></span>' + status_label + '</h2></div>'
+        '<p class="iw-subtitle">Live system telemetry · Status direkt aus dem laufenden Bot-Prozess</p>'
+        '<div class="iw-metrics">'
+        '<div class="iw-metric"><span class="iw-metric-label">DISCORD SERVERS</span><strong class="iw-number" data-count="' + str(guild_count) + '">' + f'{guild_count:,}' + '</strong><span class="iw-detail">Aktive Serververbindungen</span></div>'
+        '<div class="iw-metric"><span class="iw-metric-label">TRACKED MEMBERS</span><strong class="iw-number" data-count="' + str(member_count) + '">' + f'{member_count:,}' + '</strong><span class="iw-detail">Mitglieder über alle Server</span></div>'
+        '<div class="iw-metric"><span class="iw-metric-label">AVAILABLE COMMANDS</span><strong class="iw-number" data-count="' + str(command_count) + '">' + f'{command_count:,}' + '</strong><span class="iw-detail">' + str(prefix_count) + ' Prefix <span aria-hidden="true">/</span> ' + str(slash_count) + ' Slash</span></div>'
         '</div>'
-        '<p><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a> '
-        '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></p>'
-        '<p class="muted"><small>Hinweis: Die Werte aktualisieren sich beim Neuladen der Seite.</small></p>'
+        + largest_department + top_servers_department +
+        '<div class="iw-actions"><a class="button" href="' + invite_url + '" target="_blank" rel="noopener noreferrer">🐺 IronWolf einladen</a>'
+        '<a class="button secondary" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Support öffnen</a></div>'
+        '<p class="iw-note">SYSTEM INFO · Werte werden live beim Laden der Seite ermittelt.</p>'
+        '<script>(function(){var root=document.getElementById("ironwolf-status");if(!root||root.dataset.counted)return;root.dataset.counted="1";'
+        'var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;'
+        'root.querySelectorAll(".iw-metric [data-count]").forEach(function(el){var target=Number(el.getAttribute("data-count"))||0;'
+        'if(reduce||target===0){el.textContent=target.toLocaleString("en-US");return;}'
+        'var start=performance.now(),duration=1050;function tick(now){var p=Math.min(1,(now-start)/duration);'
+        'var eased=1-Math.pow(1-p,3);el.textContent=Math.round(target*eased).toLocaleString("en-US");'
+        'if(p<1)requestAnimationFrame(tick);}requestAnimationFrame(tick);});'
+        'var dept=document.getElementById("iw-largest-server-department");'
+        'if(dept){var stat=dept.querySelector(".iw-dept-count");var played=false;function reveal(){if(played||!stat)return;played=true;dept.classList.add("is-visible");'
+        'var target=Number(stat.getAttribute("data-count"))||0;if(reduce||target===0){stat.textContent=target.toLocaleString("en-US");return;}'
+        'var start=performance.now(),duration=1500;function rise(now){var p=Math.min(1,(now-start)/duration);var eased=1-Math.pow(1-p,4);'
+        'stat.textContent=Math.floor(target*eased).toLocaleString("en-US");if(p<1)requestAnimationFrame(rise);else stat.textContent=target.toLocaleString("en-US");}requestAnimationFrame(rise);}'
+        'if("IntersectionObserver" in window){var observer=new IntersectionObserver(function(entries){entries.forEach(function(entry){if(entry.isIntersecting){reveal();observer.disconnect();}});},{threshold:.35});observer.observe(dept);}else{reveal();}}})();</script>'
         '</section>'
     )
 
 
 @app.route("/language", methods=["POST"])
-def set_dashboard_language():
+def set_legacy_dashboard_language():
     if not _csrf_ok():
         abort(400, "Security check failed. Please reload the page.")
     # Compatibility endpoint: the dashboard language is fixed to English.
     return redirect(request.referrer or url_for("index"))
 
+@app.route("/copyright", methods=["GET"])
+def copyright_page():
+    body = """
+<section class="card" style="max-width:900px;margin:32px auto;padding:clamp(22px,4vw,42px)">
+  <span class="pill">IRONWOLF STUDIOS</span>
+  <h1 style="margin-top:16px">Copyright &amp; Legal Information</h1>
+  <p><strong>© 2026 IronWolf Studios. All rights reserved.</strong></p>
+  <h2>Ownership and permitted use</h2>
+  <p>Unless otherwise stated, the original IronWolf name and branding, website design and text, and original software and other materials made available by IronWolf Studios are protected by applicable copyright and other intellectual property laws.</p>
+  <p>You may access and use the website and IronWolf services for their intended purposes. You may not copy, republish, redistribute, sell, modify, or commercially exploit IronWolf-owned materials without prior written permission, except where applicable law permits it.</p>
+  <h2>Third-party materials</h2>
+  <p>Discord and other third-party names, logos, trademarks, libraries, and materials belong to their respective owners. Their appearance does not imply endorsement or ownership by IronWolf Studios. Third-party services are governed by their own terms and policies.</p>
+  <h2>Contact and permissions</h2>
+  <p>For permission to use IronWolf-owned materials or to raise a rights-related question, contact the IronWolf team through our Discord server.</p>
+  <a class="button" href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">💬 Join the IronWolf Discord</a>
+  <p style="margin-top:24px"><a href="/">← Back to IronWolf</a></p>
+  <p style="font-size:12px;color:var(--muted);margin-top:22px">This page provides general copyright information and is not legal advice. It does not replace a legally reviewed imprint, privacy policy, or terms of service where those are required.</p>
+</section>
+<style>
+body:has(.iw-site-corner) .iw-site-corner{display:none!important}
+</style>
+"""
+    return _render("Copyright & Legal Information", body)
+
+
 @app.route("/")
 def index():
+    # Keep the language selected by the user when returning to the dashboard home.
     login = _require_login()
     if login:
         body = """<section class="card hero"><span class="pill">CONTROL CENTER</span><h1 style="margin-top:16px">Dein Server. Deine Regeln.</h1>
 <p>Verwalte deine IronWolf-Server an einem Ort: Einstellungen, Befehle und Modulvorlagen.</p>
 <div class="notice">🔐 Die Anmeldung erfolgt über Discord. Du kannst nur Server verwalten, auf denen du „Server verwalten“ oder Administrator-Rechte besitzt und auf denen der Bot online ist.</div>
-<a class="button" href="/login">Sign in with Discord</a> <a class="button secondary" href="https://github.com/kingsnowy14-cloud/the-isle-signin-bot/releases/download/desktop-latest/IronWolf-Setup.exe">⬇️ IronWolf für Windows herunterladen</a>
+<a class="button" href="/login">Sign in with Discord</a> <a class="button secondary" href="/server-promotion">Promote your Discord server</a> <a class="button secondary" href="https://github.com/kingsnowy14-cloud/the-isle-signin-bot/releases/download/desktop-latest/IronWolf-Setup.exe">⬇️ IronWolf für Windows herunterladen</a>
 <div class="notice">Windows-App: Nach der Installation kann IronWolf beim Windows-Anmelden starten. Die Discord-Anmeldung bleibt weiterhin erforderlich.</div>
-<div class="notice">✨ <strong>Premium costs €5 per year.</strong> Fragen oder Nachrichten? <a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord</a>.</div>
+<div class="notice">✨ <strong>Premium costs €5 per year.</strong><br>🎁 Servers with more than <strong>10,000 human members (bots excluded)</strong> receive <strong>1 year of Premium for free</strong> when IronWolf is installed. The member count is verified automatically.<br>Fragen oder Nachrichten? <a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord</a>.</div>
 <h2>Was du hier machen kannst</h2><ul><li>Serverbezogene Einstellungen mit Formularen ändern</li><li>Prefix- und Slash-Befehle einzeln aktivieren/deaktivieren</li><li>Neue Python-Modulvorlagen erstellen und herunterladen</li></ul></section>"""
         if not _oauth_ready():
             body += '<div class="card"><h2>Einmalige Einrichtung nötig</h2><p>Setze in Railway die Variablen <code>DISCORD_CLIENT_ID</code>, <code>DISCORD_CLIENT_SECRET</code>, <code>DASHBOARD_REDIRECT_URI</code> und <code>DASHBOARD_SECRET_KEY</code>. Als Redirect URI muss exakt die öffentliche URL plus <code>/callback</code> in der Discord Developer Portal OAuth2-Einstellung stehen.</p></div>'
@@ -2739,23 +5309,418 @@ def index():
         if not (int(item.get("permissions", "0")) & (MANAGE_GUILD | ADMINISTRATOR)):
             continue
         gid = str(item.get("id"))
+        server_name = html.escape(str(item.get("name", "Server")))
+        icon_hash = str(item.get("icon") or "").strip()
+        icon_url = ""
+        if icon_hash and gid.isdigit():
+            icon_ext = "gif" if icon_hash.startswith("a_") else "png"
+            icon_url = f"https://cdn.discordapp.com/icons/{gid}/{icon_hash}.{icon_ext}?size=128"
+        if icon_url:
+            server_avatar = (
+                '<img src="' + html.escape(icon_url, quote=True) + '" alt="' + server_name +
+                '" loading="eager" referrerpolicy="no-referrer" '
+                'style="width:64px;height:64px;border-radius:18px;object-fit:cover;flex:0 0 64px">'
+            )
+        else:
+            server_avatar = (
+                '<div aria-hidden="true" style="width:64px;height:64px;border-radius:18px;'
+                'display:grid;place-items:center;background:var(--surface-2,#263244);'
+                'font-size:26px;flex:0 0 64px">' + html.escape((str(item.get("name") or "S")[:1]).upper()) + '</div>'
+            )
         bot_guild = _bot.get_guild(int(gid)) if _bot else None
         if not bot_guild:
             invite_query = urlencode({"client_id": bot_client_id, "scope": "bot applications.commands", "permissions": "0", "guild_id": gid, "disable_guild_select": "true"})
             invite_url = "https://discord.com/oauth2/authorize?" + invite_query
-            invite_cards.append('<div class="card server-card"><span class="pill">BOT FEHLT</span><h2 style="margin-top:14px">' + html.escape(item.get("name", "Server")) + '</h2><p class="muted">Lade IronWolf zuerst auf diesen Server ein. Danach kannst du die Module öffnen.</p><a class="button" href="' + html.escape(invite_url, quote=True) + '" target="_blank" rel="noopener noreferrer">🤖 Bot jetzt einladen</a></div>')
+            invite_cards.append(
+                '<div class="card server-card"><div style="display:flex;align-items:center;gap:14px">' +
+                server_avatar + '<div><span class="pill">BOT FEHLT</span><h2 style="margin:8px 0 0">' +
+                server_name + '</h2></div></div><p class="muted">Lade IronWolf zuerst auf diesen Server ein. Danach kannst du die Module öffnen.</p>'
+                '<a class="button" href="' + html.escape(invite_url, quote=True) + '" target="_blank" rel="noopener noreferrer">🤖 Bot jetzt einladen</a></div>'
+            )
             continue
-        cards.append(f'<a class="card server-card" style="display:block;text-decoration:none" href="/guild/{gid}"><span class="pill">● BOT VERBUNDEN</span><h2 style="margin-top:14px">{html.escape(item.get("name","Server"))}</h2><p class="muted">Einstellungen, Befehle und Module verwalten</p><strong>Server öffnen ↗</strong></a>')
+        cards.append(
+            f'<div class="card server-card">'
+            '<div style="display:flex;align-items:center;gap:14px;margin-bottom:12px">' +
+            server_avatar + '<div style="min-width:0"><span class="pill">● BOT VERBUNDEN</span>'
+            '<h2 style="margin:8px 0 0;overflow-wrap:anywhere">' + server_name + '</h2></div></div>'
+            '<p class="muted">Manage settings, commands, and modules</p>'
+            '<a class="button secondary" href="/guild/' + gid + '">Open Server Dashboard ↗</a></div>'
+        )
     if not cards:
         invite_content = ''.join(invite_cards) or '<div class="notice">Du hast keinen Server mit Administrator- oder „Server verwalten“-Rechten gefunden. Bitte wähle beim Einladen einen Server aus, auf dem du diese Rechte besitzt.</div>'
         body = '<section class="card hero"><span class="pill">ERSTER SCHRITT</span><h1 style="margin-top:14px">IronWolf zuerst einladen</h1><p>Bevor du das Dashboard nutzen kannst, muss der Bot auf mindestens einem Server sein, den du verwalten darfst.</p><div class="notice">1. Wähle unten deinen Server. 2. Lade IronWolf ein. 3. Kehre hierher zurück und öffne anschließend das Dashboard.</div></section><h2>Server auswählen</h2><div class="grid">' + invite_content + '</div>'
         return _render("Bot einladen", body)
-    body = '<section class="card hero"><span class="pill">WELCOME TO IRONWOLF</span><h1 style="margin-top:14px">Your Control Center 🐺</h1><p>Manage your connected Discord servers from one convenient interface.</p><div class="notice">✨ <strong>Premium costs €5 per year.</strong> <a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord ↗</a></div><div class="grid"><div><h2>How it works</h2><ol><li>Select the server you want to manage below.</li><li>Under <strong>Settings</strong>, configure channels, roles, and server options.</li><li>Under <strong>Modules</strong>, enable or disable features for this server.</li><li>Open <strong>Commands</strong> to manage prefix and slash commands by category.</li><li>Use the <strong>Action Center</strong> for supported moderation actions.</li></ol></div><div><h2>Important notes</h2><ul><li>You need Administrator or Manage Server permissions.</li><li>The bot must be online on the server.</li><li>Changes to modules and commands apply only to the selected server.</li><li>Dangerous actions require additional confirmation and appropriate permissions.</li></ul></div></div></section><h2>Your servers</h2><p class="muted">Select a server to open its settings.</p>'
+    body = '<section class="card hero"><span class="pill">WELCOME TO IRONWOLF</span><h1 style="margin-top:14px">Your Control Center 🐺</h1><p>Manage your connected Discord servers from one convenient interface.</p><div class="notice">✨ <strong>Premium costs €5 per year.</strong><br>🎁 Servers with more than <strong>10,000 human members (bots excluded)</strong> receive <strong>1 year of Premium for free</strong> when IronWolf is installed. The member count is verified automatically.<br><a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord ↗</a></div><div class="grid"><div><h2>How it works</h2><ol><li>Select the server you want to manage below.</li><li>Under <strong>Settings</strong>, configure channels, roles, and server options.</li><li>Under <strong>Modules</strong>, enable or disable features for this server.</li><li>Open <strong>Commands</strong> to manage prefix and slash commands by category.</li><li>Use the <strong>Action Center</strong> for supported moderation actions.</li></ol></div><div><h2>Important notes</h2><ul><li>You need Administrator or Manage Server permissions.</li><li>The bot must be online on the server.</li><li>Changes to modules and commands apply only to the selected server.</li><li>Dangerous actions require additional confirmation and appropriate permissions.</li></ul></div></div></section><p><a class="button secondary" href="/server-promotion">📣 Promote your Discord server</a></p><h2 id="your-servers">Your servers</h2><p class="muted">Select a server to open its settings.</p>'
     body += _public_status_panel()
     if str(session.get("user_id", "")) == PREMIUM_ADMIN_ID:
         body += '<p><a class="button" href="/premium">✨ Manage Premium →</a></p>'
     body += '<div class="grid">' + ("".join(cards) or '<div class="card">No matching servers found. Prüfe deine Discord-Rechte und ob IronWolf auf dem Server ist.</div>') + '</div>'
     return _render("Deine Server", body)
+
+
+
+
+_SERVER_PROMOTION_LOCK = threading.Lock()
+_SERVER_PROMOTION_PINNED_GUILD = "1558583861519056979"
+
+
+def _server_promotion_read():
+    store = data_path("server_promotions.json")
+    try:
+        payload = json.loads(store.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _server_promotion_write(records):
+    store = data_path("server_promotions.json")
+    temp = store.with_suffix(".tmp")
+    temp.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, store)
+
+
+def _server_promotion_discord_profile(guild_id, guild, oauth_profile=None, invite_url=""):
+    """Build a directory snapshot, preferring Discord's canonical profile data."""
+    oauth_profile = oauth_profile if isinstance(oauth_profile, dict) else {}
+    api_profile = {}
+    token = getattr(getattr(_bot, "http", None), "token", None) if _bot else None
+
+    # First try the authenticated guild endpoint.
+    if token:
+        try:
+            response = requests.get(
+                "https://discord.com/api/v10/guilds/" + str(guild_id) + "?with_counts=true",
+                headers={"Authorization": "Bot " + str(token)},
+                timeout=5,
+            )
+            if response.status_code == 200:
+                payload = response.json()
+                if isinstance(payload, dict):
+                    api_profile = payload
+            else:
+                print("[SERVER PROMOTION] Discord guild profile returned HTTP %s for %s" % (response.status_code, guild_id), flush=True)
+        except (requests.RequestException, ValueError) as exc:
+            print("[SERVER PROMOTION] Discord guild profile request failed for %s: %s" % (guild_id, exc), flush=True)
+
+    # The invite preview endpoint also exposes the public guild profile and works
+    # without bot authorization. This is especially useful for older listings.
+    if invite_url and not (api_profile.get("icon") and api_profile.get("description")):
+        try:
+            parsed = urlparse(str(invite_url))
+            invite_code = (parsed.path or "").strip("/").split("/")[-1]
+            if invite_code and re.fullmatch(r"[A-Za-z0-9-]{2,100}", invite_code):
+                response = requests.get(
+                    "https://discord.com/api/v10/invites/" + invite_code + "?with_counts=true&with_expiration=true",
+                    timeout=5,
+                )
+                if response.status_code == 200:
+                    invite_payload = response.json()
+                    invite_guild = invite_payload.get("guild") if isinstance(invite_payload, dict) else None
+                    if isinstance(invite_guild, dict) and str(invite_guild.get("id", guild_id)) == str(guild_id):
+                        for key, value in invite_guild.items():
+                            if value not in (None, "", [], 0) and not api_profile.get(key):
+                                api_profile[key] = value
+                else:
+                    print("[SERVER PROMOTION] Discord invite profile returned HTTP %s for %s" % (response.status_code, guild_id), flush=True)
+        except (requests.RequestException, ValueError) as exc:
+            print("[SERVER PROMOTION] Discord invite profile request failed for %s: %s" % (guild_id, exc), flush=True)
+
+    icon_hash = str(api_profile.get("icon") or oauth_profile.get("icon") or getattr(getattr(guild, "icon", None), "key", "") or "")
+    banner_hash = str(api_profile.get("banner") or oauth_profile.get("banner") or "")
+    icon_ext = "gif" if icon_hash.startswith("a_") else "png"
+    banner_ext = "gif" if banner_hash.startswith("a_") else "png"
+    icon_url = ("https://cdn.discordapp.com/icons/" + str(guild_id) + "/" + icon_hash + "." + icon_ext + "?size=256") if re.fullmatch(r"[A-Za-z0-9_]+", icon_hash) else ""
+    banner_url = ("https://cdn.discordapp.com/banners/" + str(guild_id) + "/" + banner_hash + "." + banner_ext + "?size=1024") if re.fullmatch(r"[A-Za-z0-9_]+", banner_hash) else ""
+    if not icon_url and getattr(guild, "icon", None):
+        icon_url = guild.icon.url
+    if not banner_url:
+        banner_asset = getattr(guild, "banner", None) or getattr(guild, "splash", None)
+        banner_url = banner_asset.url if banner_asset else ""
+    features = api_profile.get("features") or oauth_profile.get("features") or getattr(guild, "features", []) or []
+    member_count = api_profile.get("approximate_member_count") or oauth_profile.get("approximate_member_count") or getattr(guild, "member_count", 0) or 0
+    return {
+        "icon_url": icon_url,
+        "icon_hash": icon_hash,
+        "banner_url": banner_url,
+        "description": str(api_profile.get("description") or oauth_profile.get("description") or getattr(guild, "description", "") or "")[:4096],
+        "features": list(features)[:50],
+        "member_count": int(member_count),
+    }
+
+
+@app.route("/server-promotion", methods=["GET", "POST"])
+def server_promotion_directory():
+    login = _require_login()
+    if login:
+        return login
+
+    if request.method == "POST":
+        if not _csrf_ok():
+            abort(400, "Security check failed. Please reload the page.")
+        action = str(request.form.get("action", "add")).strip().lower()
+        guild_id = str(request.form.get("guild_id", "")).strip()
+        if action == "delete":
+            if not re.fullmatch(r"\d{17,20}", guild_id):
+                abort(400, "Please select a valid Discord server.")
+            actor_id = str(session.get("user_id", ""))
+            is_website_admin = actor_id == "1493110334280564807"
+            with _SERVER_PROMOTION_LOCK:
+                records = _server_promotion_read()
+                record = records.get(guild_id)
+                if not isinstance(record, dict):
+                    abort(404, "This server is not registered in the directory.")
+                is_submitter = str(record.get("owner_id", "")) == actor_id and bool(actor_id)
+                if not (is_website_admin or is_submitter):
+                    abort(403, "Only the website administrator or the user who added this server can remove it.")
+                records.pop(guild_id, None)
+                _server_promotion_write(records)
+            return redirect(url_for("server_promotion_directory", deleted="1"))
+        if action != "add":
+            abort(400, "Invalid action.")
+        invite_url = str(request.form.get("invite_url", "")).strip()
+        advert_text = str(request.form.get("advert_text", "")).strip()[:1200]
+        category = str(request.form.get("category", "Other")).strip()
+        allowed_categories = {"Gaming", "Community", "Roleplay", "Social", "Support", "Other"}
+        if category not in allowed_categories:
+            category = "Other"
+        if not re.fullmatch(r"\d{17,20}", guild_id):
+            abort(400, "Please select a valid Discord server.")
+        parsed = urlparse(invite_url)
+        valid_host = (parsed.hostname or "").lower() in {"discord.gg", "discord.com", "www.discord.com", "discordapp.com", "www.discordapp.com"}
+        valid_path = bool(re.fullmatch(r"/(?:invite/)?[A-Za-z0-9-]{2,100}/?", parsed.path or ""))
+        if parsed.scheme != "https" or not valid_host or not valid_path or parsed.username or parsed.password:
+            abort(400, "Enter a valid HTTPS Discord invite link.")
+        try:
+            oauth_guild = next((item for item in _user_guilds() if str(item.get("id")) == guild_id), {})
+            permitted = bool(int(oauth_guild.get("permissions", "0")) & (MANAGE_GUILD | ADMINISTRATOR))
+        except (TypeError, ValueError):
+            oauth_guild = {}
+            permitted = False
+        guild = _bot.get_guild(int(guild_id)) if permitted and _bot else None
+        if not permitted or guild is None:
+            abort(403, "You need Manage Server permission, and IronWolf must already be on that server.")
+        # Pull the canonical Discord guild profile; OAuth and gateway data are fallbacks.
+        with _SERVER_PROMOTION_LOCK:
+            records = _server_promotion_read()
+            if isinstance(records.get(guild_id), dict):
+                return redirect(url_for("server_promotion_directory", duplicate="1"))
+        profile_snapshot = _server_promotion_discord_profile(guild_id, guild, oauth_guild, invite_url)
+        with _SERVER_PROMOTION_LOCK:
+            records = _server_promotion_read()
+            # Re-check while holding the write lock so simultaneous submissions cannot overwrite each other.
+            if isinstance(records.get(guild_id), dict):
+                return redirect(url_for("server_promotion_directory", duplicate="1"))
+            existing = {}
+            records[guild_id] = {
+                "guild_id": guild_id, "guild_name": guild.name, "invite_url": invite_url,
+                "advert_text": advert_text, "category": category, "profile": profile_snapshot,
+                "profile_synced_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "profile_source_version": 2,
+                "owner_id": str(existing.get("owner_id") or session.get("user_id", "")),
+                "registered_at": existing.get("registered_at") or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+            _server_promotion_write(records)
+        return redirect(url_for("server_promotion_directory", saved="1"))
+
+    try:
+        user_guilds = _user_guilds()
+    except (requests.RequestException, ValueError, KeyError):
+        user_guilds = []
+    manageable = []
+    for item in user_guilds:
+        try:
+            allowed = int(item.get("permissions", "0")) & (MANAGE_GUILD | ADMINISTRATOR)
+            guild_id = str(item.get("id", ""))
+            guild = _bot.get_guild(int(guild_id)) if _bot and allowed and guild_id.isdigit() else None
+        except (TypeError, ValueError):
+            continue
+        if allowed and guild is not None:
+            manageable.append((guild_id, guild.name))
+
+    with _SERVER_PROMOTION_LOCK:
+        records = _server_promotion_read()
+    listed = []
+    for guild_id, record in records.items():
+        guild = _bot.get_guild(int(guild_id)) if _bot and str(guild_id).isdigit() else None
+        if guild is None:
+            continue
+        listed.append((str(guild_id), record, guild))
+
+    # Refresh every advertised server from Discord's canonical guild endpoint.
+    # Cache snapshots for ten minutes to avoid repeated API calls per page view.
+    oauth_by_id = {str(item.get("id")): item for item in user_guilds if isinstance(item, dict)}
+    profiles_changed = False
+    now = datetime.now(timezone.utc)
+    for existing_id, existing_record, existing_guild in listed:
+        synced_at = str(existing_record.get("profile_synced_at") or "")
+        # Force one refresh after profile-source changes, then keep the ten-minute cache.
+        saved_profile = existing_record.get("profile") if isinstance(existing_record.get("profile"), dict) else {}
+        # Keep retrying older listings that still have no imported Discord icon.
+        needs_source_refresh = existing_record.get("profile_source_version") != 3 or not saved_profile.get("icon_hash") or not saved_profile.get("icon_url")
+        try:
+            last_sync = datetime.fromisoformat(synced_at.replace("Z", "+00:00"))
+            is_stale = (now - last_sync).total_seconds() >= 600
+        except (TypeError, ValueError):
+            is_stale = True
+        if not (needs_source_refresh or is_stale):
+            continue
+        existing_record["profile"] = _server_promotion_discord_profile(
+            existing_id, existing_guild, oauth_by_id.get(existing_id, {}), existing_record.get("invite_url", "")
+        )
+        existing_record["profile_synced_at"] = now.isoformat(timespec="seconds")
+        existing_record["profile_source_version"] = 3
+        profiles_changed = True
+    if profiles_changed:
+        with _SERVER_PROMOTION_LOCK:
+            _server_promotion_write(records)
+
+    def _promotion_member_total(entry):
+        record = entry[1]
+        guild = entry[2]
+        profile = record.get("profile") if isinstance(record.get("profile"), dict) else {}
+        try:
+            return int(profile.get("member_count") or getattr(guild, "member_count", 0) or 0)
+        except (TypeError, ValueError):
+            return int(getattr(guild, "member_count", 0) or 0)
+
+    # Keep the requested server pinned; rank every other listing by member count.
+    listed.sort(key=lambda entry: (0 if entry[0] == _SERVER_PROMOTION_PINNED_GUILD else 1, -_promotion_member_total(entry)))
+
+    cards = []
+    for guild_id, record, guild in listed:
+        profile = record.get("profile") if isinstance(record.get("profile"), dict) else {}
+        # Prefer the refreshed canonical profile; use gateway and OAuth data as fallbacks.
+        # The connected Discord guild object is the freshest source for the icon.
+        # Older saved snapshots can contain an outdated CDN URL, so never let them
+        # override the current gateway asset for any advertised server.
+        live_guild_icon = getattr(guild, "icon", None)
+        live_icon = live_guild_icon.url if live_guild_icon else ""
+        live_icon_hash = str(getattr(live_guild_icon, "key", "") or "").strip()
+        oauth_profile = oauth_by_id.get(guild_id, {})
+        oauth_icon_hash = str(oauth_profile.get("icon") or "").strip()
+        profile_icon_hash = str(profile.get("icon_hash") or "").strip()
+        icon_hash = live_icon_hash or profile_icon_hash or oauth_icon_hash
+        icon_ext = "gif" if icon_hash.startswith("a_") else "png"
+        hash_icon_url = (
+            "https://cdn.discordapp.com/icons/" + guild_id + "/" + icon_hash + "." + icon_ext + "?size=256"
+            if re.fullmatch(r"[A-Za-z0-9_]+", icon_hash) else ""
+        )
+        # Prefer the live Asset URL (discord.py chooses the correct CDN format),
+        # then fall back to the refreshed snapshot/hash for older Discord data.
+        icon = str(live_icon or profile.get("icon_url") or hash_icon_url or "")
+        icon_fallback = (
+            "https://media.discordapp.net/icons/" + guild_id + "/" + icon_hash + "." + icon_ext + "?size=256"
+            if re.fullmatch(r"[A-Za-z0-9_]+", icon_hash) else ""
+        )
+        banner_asset = getattr(guild, "banner", None) or getattr(guild, "splash", None)
+        banner = str(profile.get("banner_url") or (banner_asset.url if banner_asset else ""))
+        icon_html = (
+            '<img class="promotion-avatar" src="' + html.escape(icon, quote=True) +
+            '" data-fallback-src="' + html.escape(icon_fallback, quote=True) + '" alt="' + html.escape(guild.name, quote=True) + ' icon" loading="eager" decoding="async" onerror="if(this.dataset.fallbackSrc&&this.src!==this.dataset.fallbackSrc){this.src=this.dataset.fallbackSrc;this.dataset.fallbackSrc=\'\';}else{this.outerHTML=\'<div class=&quot;promotion-avatar promotion-avatar-fallback&quot;>🐺</div>\'}">'
+            if icon else '<div class="promotion-avatar promotion-avatar-fallback">🐺</div>'
+        )
+        banner_html = (
+            '<img class="promotion-banner" src="' + html.escape(banner, quote=True) + '" alt="" loading="lazy" decoding="async">'
+            if banner else '<div class="promotion-banner promotion-banner-fallback"></div>'
+        )
+        profile_icon_html = (
+            '<img class="promotion-profile-avatar" src="' + html.escape(icon, quote=True) + '" data-fallback-src="' + html.escape(icon_fallback, quote=True) + '" alt="' + html.escape(guild.name, quote=True) + ' server icon" loading="eager" decoding="async" onerror="if(this.dataset.fallbackSrc&&this.src!==this.dataset.fallbackSrc){this.src=this.dataset.fallbackSrc;this.dataset.fallbackSrc=\'\';}else{this.outerHTML=\'<div class=&quot;promotion-profile-avatar promotion-avatar-fallback&quot;>🐺</div>\'}">'
+            if icon else '<div class="promotion-profile-avatar promotion-avatar-fallback" aria-hidden="true">🐺</div>'
+        )
+        profile_banner_html = (
+            '<img class="promotion-profile-banner" src="' + html.escape(banner, quote=True) + '" alt="" loading="lazy" decoding="async">'
+            if banner else '<div class="promotion-profile-banner promotion-banner-fallback" aria-hidden="true"></div>'
+        )
+        pinned = '<span class="promotion-featured">⭐ FEATURED</span>' if guild_id == _SERVER_PROMOTION_PINNED_GUILD else ""
+        profile_description = str(profile.get("description") or getattr(guild, "description", "") or "")
+        description = html.escape(profile_description or "This server has not added a public Discord description yet.")
+        advert = html.escape(str(record.get("advert_text", "") or ""))
+        category = str(record.get("category", "Other"))
+        if category not in {"Gaming", "Community", "Roleplay", "Social", "Support", "Other"}:
+            category = "Other"
+        profile_features = profile.get("features") or getattr(guild, "features", []) or []
+        features = ", ".join(str(value).replace("_", " ").title() for value in profile_features[:8]) or "No public server features"
+        searchable = html.escape(" ".join((guild.name, profile_description, str(record.get("advert_text", "") or ""), category, features)).casefold(), quote=True)
+        created = getattr(guild, "created_at", None)
+        created_label = created.strftime("%B %d, %Y") if created else "Not available"
+        member_count = str(int(profile.get("member_count") or getattr(guild, "member_count", 0) or 0))
+        is_owner = str(session.get("user_id", "")) == "1493110334280564807" or str(record.get("owner_id", "")) == str(session.get("user_id", ""))
+        delete_form = (
+            '<form class="promotion-delete-form" method="post" onsubmit="return confirm(&quot;Remove this server from the directory?&quot;)">' +
+            _csrf_field() + '<input type="hidden" name="action" value="delete">' +
+            '<input type="hidden" name="guild_id" value="' + html.escape(guild_id, quote=True) +
+            '"><button class="promotion-delete" type="submit">Remove listing</button></form>'
+            if is_owner else ""
+        )
+        cards.append(
+            '<article class="promotion-card" id="promotion-server-' + html.escape(guild_id, quote=True) + '" data-search="' + searchable + '" data-category="' + html.escape(category, quote=True) + '"><details class="promotion-details">'
+            '<summary class="promotion-summary">'
+            + banner_html + '<div class="promotion-card-main">' + icon_html +
+            '<div class="promotion-card-heading"><div class="promotion-badges">' + pinned +
+            '<span class="promotion-connected">● IRONWOLF</span><span class="promotion-category">' + html.escape(category) + '</span></div><h2>' +
+            html.escape(guild.name) + '</h2><p class="promotion-members">👥 ' + member_count +
+            ' members</p></div></div><span class="promotion-open">View server <span aria-hidden="true">⌄</span></span>'
+            '</summary><div class="promotion-expanded">'
+            '<div class="promotion-profile">' + profile_banner_html + '<div class="promotion-profile-head">' + profile_icon_html + '<div class="promotion-profile-title"><div class="promotion-badges">' + pinned + '<span class="promotion-category">' + html.escape(category) + '</span></div><h3>' + html.escape(guild.name) + '</h3><span>' + member_count + ' members</span></div></div></div>'
+            '<div class="promotion-about"><strong>About this server</strong><p>' + description + '</p></div>'
+            + ('<div class="promotion-ad"><strong>📣 Server advertisement</strong><p>' + advert + '</p></div>' if advert else '<p class="promotion-no-ad">This server has not added an advertisement yet.</p>')
+            + '<div class="promotion-meta"><span><small>CREATED</small><strong>' + html.escape(created_label) +
+            '</strong></span><span><small>MEMBERS</small><strong>' + member_count +
+            '</strong></span></div>'
+            + ('<div class="promotion-features"><strong>Server features</strong><p>' + html.escape(features) + '</p></div>' if features != "No public server features" else '')
+            + '<div class="promotion-card-actions"><a class="button promotion-join" href="' +
+            html.escape(record.get("invite_url", ""), quote=True) +
+            '" target="_blank" rel="noopener noreferrer">Join Discord <span aria-hidden="true">↗</span></a>'
+            + delete_form + '</div></div></details></article>'
+        )
+
+    options = ['<option value="">Choose a server…</option>']
+    for guild_id, guild_name in sorted(manageable, key=lambda item: item[1].casefold()):
+        options.append('<option value="' + html.escape(guild_id, quote=True) + '">' + html.escape(guild_name) + '</option>')
+    notice = ('<div class="notice">This server is already published. Remove its listing first before publishing it again.</div>' if request.args.get("duplicate") == "1" else ('<div class="notice">Your server has been added to the directory.</div>' if request.args.get("saved") == "1" else ('<div class="notice">Your server has been removed from the directory. You can publish it again now.</div>' if request.args.get("deleted") == "1" else "")))
+    if manageable:
+        add_form = (
+            '<section class="card promotion-add"><div class="promotion-form-heading"><span class="promotion-form-icon">✦</span><div><span class="promotion-kicker">SERVER SUBMISSION</span><h2>List your community</h2><p class="muted">Your real Discord profile, icon and banner are imported automatically.</p></div></div>'
+            + '<form method="post" class="promotion-submit-form">' + _csrf_field()
+            + '<div class="promotion-form-section"><h3>01 · Server details</h3><div class="promotion-form-grid"><div class="promotion-field promotion-field-wide"><label for="promotion-guild">Discord server</label><select id="promotion-guild" name="guild_id" required>' + "".join(options) + '</select></div>'
+            + '<div class="promotion-field"><label for="promotion-category">Category</label><select id="promotion-category" name="category"><option>Gaming</option><option>Community</option><option>Roleplay</option><option>Social</option><option>Support</option><option selected>Other</option></select></div>'
+            + '<div class="promotion-field"><label for="promotion-invite">Discord invite link</label><input id="promotion-invite" name="invite_url" type="url" placeholder="https://discord.gg/your-invite" required maxlength="300"></div></div></div>'
+            + '<div class="promotion-form-section"><h3>02 · Your advertisement</h3><p class="muted">This text appears on your public server profile.</p><div class="promotion-field"><label for="promotion-advert">Advertisement <span class="muted">· optional · max. 1,200 characters</span></label><textarea id="promotion-advert" name="advert_text" rows="5" maxlength="1200" placeholder="What can members do here? What makes your community special?"></textarea><div class="promotion-char-hint">Keep it clear, welcoming and easy to scan.</div></div></div>'
+            + '<div class="promotion-submit-footer"><span class="muted">Your server is published only after submission.</span><button type="submit">Publish server listing →</button></div></form></section>'
+        )
+    else:
+        add_form = '<div class="notice">No eligible servers found. Invite IronWolf to your server first, then return here with Manage Server or Administrator permission.</div>'
+    directory = (
+        '<style>'
+        '.promotion-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin:22px 0;align-items:start}'
+        '.promotion-add{padding:24px!important;margin:22px 0!important;border:1px solid rgba(100,145,230,.3)!important;background:linear-gradient(145deg,rgba(65,105,170,.10),rgba(40,55,80,.04))!important}.promotion-form-heading{display:flex;gap:14px;padding-bottom:18px;border-bottom:1px solid var(--border,#334155)}.promotion-form-icon{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:12px;background:rgba(95,145,230,.17);color:#8fb4ff;font-size:23px}.promotion-kicker{font-size:10px;font-weight:800;letter-spacing:.13em;color:#82aaff}.promotion-form-heading h2{margin:4px 0;font-size:22px}.promotion-form-heading p{margin:0}.promotion-submit-form{display:grid;gap:18px;margin-top:18px}.promotion-form-section{display:grid;gap:8px}.promotion-form-section h3{margin:0;font-size:14px}.promotion-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.promotion-field{display:grid;gap:6px;min-width:0}.promotion-field-wide{grid-column:1/-1}.promotion-field label{font-size:12px;font-weight:700}.promotion-field input,.promotion-field select,.promotion-field textarea{width:100%;min-width:0;box-sizing:border-box}.promotion-field textarea{min-height:120px;resize:vertical}.promotion-char-hint{font-size:11px;color:var(--muted,#aab4c3)}.promotion-submit-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--border,#334155)}.promotion-submit-footer button{min-height:42px;padding:10px 18px;border-radius:10px;font-weight:750;background:linear-gradient(135deg,#477fe8,#315fc0)!important;color:#fff!important}'
+        '.promotion-card{min-width:0;overflow:hidden;border:1px solid var(--border,#334155);border-radius:16px;background:var(--surface,rgba(30,40,58,.92));box-shadow:0 8px 24px rgba(0,0,0,.13);transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}'
+        '.promotion-card:hover{transform:translateY(-3px);border-color:rgba(100,145,230,.65);box-shadow:0 14px 30px rgba(0,0,0,.2)}'
+        '.promotion-details{min-width:0}.promotion-summary{position:relative;display:block;cursor:pointer;list-style:none;padding-bottom:15px}.promotion-summary::-webkit-details-marker{display:none}.promotion-summary:focus-visible{outline:2px solid #6d9cff;outline-offset:-3px;border-radius:14px}'
+        '.promotion-banner{display:block;width:100%;height:104px;object-fit:cover;object-position:center 40%;background:linear-gradient(120deg,#263a5c,#45618b 55%,#202c42)}.promotion-banner-fallback{background:radial-gradient(circle at 75% 20%,rgba(115,155,230,.55),transparent 40%),linear-gradient(120deg,#18243a,#354c70)}.promotion-profile{overflow:hidden;border:1px solid var(--border,#334155);border-radius:13px;background:rgba(127,127,127,.035)}.promotion-profile-banner{display:block;width:100%;height:190px;object-fit:cover;object-position:center 40%;background:linear-gradient(120deg,#263a5c,#45618b 55%,#202c42)}.promotion-profile-head{display:flex;align-items:flex-end;gap:13px;position:relative;margin:-42px 15px 13px}.promotion-profile-avatar{flex:0 0 88px;width:88px;height:88px;box-sizing:border-box;object-fit:cover;border-radius:22px;border:5px solid var(--surface,#202938);background:#263449}.promotion-profile-title{min-width:0;padding-bottom:5px}.promotion-profile-title h3{font-size:19px;line-height:1.2;margin:5px 0 3px;overflow-wrap:anywhere}.promotion-profile-title>span{font-size:12px;color:var(--muted,#aab4c3)}'
+        '.promotion-card-main{display:flex;align-items:flex-end;gap:10px;padding:0 12px;margin-top:-30px;position:relative}.promotion-avatar{flex:0 0 62px;width:62px;height:62px;box-sizing:border-box;object-fit:cover;border-radius:18px;border:4px solid var(--surface,#202938);background:#263449}.promotion-avatar-fallback{display:grid;place-items:center;font-size:27px;color:#fff}'
+        '.promotion-card-heading{min-width:0;flex:1;padding-bottom:3px}.promotion-card-heading h2{font-size:16px;line-height:1.25;margin:7px 0 3px;overflow-wrap:anywhere}.promotion-badges{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.promotion-featured,.promotion-connected{font-size:9px;line-height:1.5;font-weight:750;letter-spacing:.04em;border-radius:5px;padding:3px 6px;background:rgba(100,145,230,.15);color:var(--text,#dbe7ff)}.promotion-featured{background:rgba(242,190,90,.16);color:#e8bd68}.promotion-category{font-size:9px;padding:3px 6px;border-radius:5px;background:rgba(90,190,160,.13);color:#78cdb5}.promotion-members{font-size:11px;color:var(--muted,#aab4c3);margin:0}.promotion-open{display:flex;justify-content:space-between;align-items:center;margin:12px 12px 0;padding-top:10px;border-top:1px solid var(--border,#334155);font-size:12px;font-weight:650;color:var(--muted,#aab4c3)}.promotion-details[open] .promotion-open span{transform:rotate(180deg)}'
+        '.promotion-expanded{padding:0 12px 13px;display:grid;gap:11px;line-height:1.5}.promotion-about,.promotion-features{font-size:12px}.promotion-about p,.promotion-features p{margin:4px 0 0;color:var(--muted,#aab4c3);overflow-wrap:anywhere}.promotion-ad{padding:11px;border-radius:10px;background:rgba(90,130,190,.12);border:1px solid rgba(120,160,220,.2);font-size:12px}.promotion-ad p{white-space:pre-wrap;margin:5px 0 0;overflow-wrap:anywhere}.promotion-no-ad{font-size:11px;color:var(--muted,#aab4c3);margin:0}'
+        '.promotion-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:9px;border:1px solid var(--border,#334155);border-radius:10px;background:rgba(127,127,127,.05)}.promotion-meta span{display:grid;gap:3px;min-width:0}.promotion-meta small{font-size:9px;letter-spacing:.07em;color:var(--muted,#aab4c3)}.promotion-meta strong{font-size:11px;overflow-wrap:anywhere}'
+        '.promotion-card-actions{display:grid;grid-template-columns:1fr;gap:8px;padding-top:10px;border-top:1px solid var(--border,#334155)}.promotion-card-actions form{margin:0!important}.promotion-card-actions .button,.promotion-card-actions button{width:100%;min-height:38px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:7px;margin:0!important;padding:8px 10px;border-radius:9px;font-size:12px;font-weight:700;text-decoration:none;line-height:1.2}.promotion-join{background:linear-gradient(135deg,#477fe8,#315fc0)!important;color:#fff!important;border:1px solid rgba(255,255,255,.14)!important}.promotion-join:hover{filter:brightness(1.1)}.promotion-delete{background:rgba(239,119,119,.07)!important;color:#ef7777!important;border:1px solid rgba(239,119,119,.4)!important;cursor:pointer}.promotion-delete:hover{background:rgba(239,119,119,.16)!important}.promotion-add textarea{min-height:110px}.promotion-filters{display:grid;grid-template-columns:minmax(220px,2fr) minmax(160px,1fr);gap:10px;margin:18px 0}.promotion-filters input,.promotion-filters select{width:100%;min-width:0;box-sizing:border-box}.promotion-empty{display:none;margin:12px 0}@media(max-width:520px){.promotion-filters{grid-template-columns:1fr}}'
+        '.promotion-directory{margin-top:30px}.promotion-directory-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}.promotion-directory-heading h2{font-size:24px;margin:5px 0}.promotion-directory-heading p{margin:0;max-width:680px}.promotion-filters{padding:12px;border:1px solid var(--border,#334155);border-radius:13px;background:rgba(127,127,127,.035)}'
+        '@media(max-width:760px){.promotion-form-grid{grid-template-columns:1fr}.promotion-field-wide{grid-column:auto}.promotion-add{padding:17px!important}.promotion-submit-footer{align-items:stretch}.promotion-submit-footer button{width:100%}}'
+        '@media(max-width:1500px){.promotion-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}'
+        '@media(max-width:1150px){.promotion-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}'
+        '@media(max-width:820px){.promotion-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}'
+        '@media(max-width:520px){.promotion-grid{grid-template-columns:1fr}.promotion-banner{height:125px}.promotion-profile-banner{height:145px}.promotion-profile-avatar{flex-basis:72px;width:72px;height:72px;border-radius:18px}.promotion-profile-head{margin-top:-34px;gap:10px}.promotion-profile-title h3{font-size:16px}}'
+        '.promotion-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:24px 0}.promotion-card{background:linear-gradient(160deg,#17182b 0%,#101322 100%);border:1px solid rgba(139,92,246,.22);border-radius:18px;box-shadow:0 12px 30px rgba(0,0,0,.24)}.promotion-card:hover{border-color:rgba(139,92,246,.72);box-shadow:0 18px 38px rgba(56,25,120,.28)}.promotion-banner{height:132px;background:linear-gradient(135deg,#25134d,#171e3c 55%,#111827)}.promotion-avatar,.promotion-profile-avatar{background:#21143f;border-color:#17182b}.promotion-profile{background:#111426;border-color:rgba(139,92,246,.3);border-radius:16px}.promotion-profile-banner{height:220px;background:linear-gradient(135deg,#35156c,#18254d 55%,#101322)}.promotion-profile-avatar{border-color:#111426;box-shadow:0 0 0 2px rgba(139,92,246,.65)}.promotion-category{background:rgba(139,92,246,.18);color:#c4b5fd}.promotion-connected{background:rgba(34,197,94,.12);color:#86efac}.promotion-featured{background:rgba(245,158,11,.16);color:#fcd34d}.promotion-open{color:#c4b5fd}.promotion-join{background:linear-gradient(135deg,#6d28d9,#4f1fb8)!important;border-color:rgba(196,181,253,.28)!important}.promotion-add{background:linear-gradient(145deg,rgba(76,29,149,.22),rgba(17,19,37,.9))!important;border:1px solid rgba(139,92,246,.35)!important;border-radius:18px}.promotion-form-icon{background:rgba(139,92,246,.2);color:#c4b5fd}.promotion-kicker{color:#c4b5fd}.promotion-submit-footer button{background:linear-gradient(135deg,#6d28d9,#4f1fb8)!important}.promotion-filters{background:rgba(17,19,37,.82);border-color:rgba(139,92,246,.22);border-radius:15px;padding:14px}.promotion-directory-heading h2{font-size:28px;letter-spacing:-.03em}.promotion-directory{color:#eef0ff}.promotion-directory-heading{align-items:center;padding:22px 24px;border:1px solid rgba(139,92,246,.24);border-radius:20px;background:radial-gradient(ellipse at 8% 0%,rgba(124,58,237,.25),transparent 58%),linear-gradient(120deg,#17152b,#101322);}.promotion-directory-heading h2{font-size:clamp(27px,3vw,38px);letter-spacing:-.04em;margin:8px 0}.promotion-directory-heading p{max-width:650px;line-height:1.6}.promotion-filters{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:12px;margin:18px 0 24px;padding:14px;border:1px solid rgba(139,92,246,.28);border-radius:16px;background:linear-gradient(120deg,rgba(30,25,55,.96),rgba(17,19,37,.96));box-shadow:0 12px 30px rgba(0,0,0,.18)}.promotion-search-wrap{display:flex;align-items:center;gap:10px;min-width:0;padding:0 14px;border:1px solid rgba(167,139,250,.25);border-radius:11px;background:#0d1020;color:#c4b5fd;font-size:23px}.promotion-search-wrap input{width:100%;min-width:0;border:0!important;outline:0!important;background:transparent!important;color:#f4f2ff!important;box-shadow:none!important;padding:13px 0!important;font-size:14px}.promotion-search-wrap:focus-within{border-color:#9b7afa;box-shadow:0 0 0 3px rgba(139,92,246,.14)}.promotion-filters select{border:1px solid rgba(167,139,250,.25)!important;border-radius:11px!important;background:#0d1020!important;color:#f4f2ff!important;padding:12px!important}.promotion-members{color:#b8bdd5}.promotion-about p,.promotion-features p{color:#c5c9df}@media(max-width:1500px){.promotion-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:1050px){.promotion-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:620px){.promotion-grid{grid-template-columns:1fr}.promotion-banner{height:145px}.promotion-profile-banner{height:165px}.promotion-directory-heading{padding:18px!important}.promotion-filters{grid-template-columns:1fr}.promotion-filters select{width:100%}}'
+        '.promotion-details[open]>.promotion-summary{display:none}'
+        '</style>'
+        '<section class="promotion-directory"><div class="promotion-directory-heading"><div><span class="promotion-kicker">FIND YOUR PEOPLE</span><h2>Discover your next community</h2><p class="muted">Search by server name, interests, description or advertisement. Open any community to explore its full Discord profile.</p></div><span class="pill">' + str(len(cards)) + ' REGISTERED SERVERS</span></div>'
+        + ('<div class="promotion-filters"><label class="promotion-search-wrap"><span aria-hidden="true">⌕</span><input id="promotion-search" type="search" placeholder="Search communities, games, topics…" aria-label="Search communities"></label><select id="promotion-category-filter" aria-label="Filter by category"><option value="">All categories</option>' + ''.join('<option value="' + value + '">' + value + '</option>' for value in ("Gaming", "Community", "Roleplay", "Social", "Support", "Other")) + '</select></div><div class="promotion-grid" id="promotion-grid">' + "".join(cards) + '</div><p class="muted promotion-empty" id="promotion-empty">No servers match your search.</p>' if cards else '<div class="card">No servers have registered yet. Be the first to add yours.</div>')
+        + ('<script>(function(){const q=document.getElementById("promotion-search"),f=document.getElementById("promotion-category-filter"),grid=document.getElementById("promotion-grid"),empty=document.getElementById("promotion-empty");if(!q||!f||!grid)return;function filter(){const term=q.value.trim().toLocaleLowerCase();const category=f.value;let visible=0;grid.querySelectorAll(".promotion-card").forEach(card=>{const show=(!term||card.dataset.search.includes(term))&&(!category||card.dataset.category===category);card.hidden=!show;if(show)visible++;});if(empty)empty.style.display=visible?"none":"block";}q.addEventListener("input",filter);f.addEventListener("change",filter);})();</script>' if cards else '')
+        + '</section>'
+    )
+    body = '<section class="card hero"><span class="pill">IRONWOLF COMMUNITY</span><h1 style="margin-top:14px">Promote your Discord server</h1><p>Add your community to the IronWolf server directory. You choose the invite link and advertisement text, and your server is listed only with your approval.</p>' + notice + '</section>' + add_form + directory
+    return _render("Discord Server Directory", body)
 
 
 @app.route("/feedback", methods=["GET", "POST"])
@@ -3090,6 +6055,7 @@ def callback():
     next_path = session.pop("oauth_next", "")
     session.clear()
     session.permanent = True
+    session["dashboard_language"] = "en"
     session["access_token"] = token
     if token_data.get("refresh_token"):
         session["refresh_token"] = token_data["refresh_token"]
@@ -3154,7 +6120,27 @@ def premium_page():
         for guild in sorted(_bot.guilds, key=lambda item: item.name.casefold()):
             cfg = _config.setdefault(str(guild.id), {}) if _config is not None else {}
             enabled = cfg.get("premium_server_override") in {"premium", "premium_plus"}
-            status = '<span style="color:#62e6b4;font-weight:800">● PREMIUM AKTIV</span>' if enabled else '<span class="muted">● FREE</span>'
+            effective_premium = guild_plan(cfg) == "premium"
+            trial_active = guild_trial_active(cfg)
+            christmas_premium_active = False
+            if cfg.get("ironwolf_december_2026_premium"):
+                try:
+                    christmas_expiry = datetime.fromisoformat(str(cfg.get("ironwolf_december_2026_premium_expires_at") or "").replace("Z", "+00:00"))
+                    if christmas_expiry.tzinfo is None:
+                        christmas_expiry = christmas_expiry.replace(tzinfo=timezone.utc)
+                    christmas_premium_active = christmas_expiry > datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    christmas_premium_active = False
+            if enabled:
+                status = '<span style="color:#62e6b4;font-weight:800">● PREMIUM AKTIV · MANUELL</span>'
+            elif christmas_premium_active and effective_premium:
+                status = '<span style="color:#f6c76b;font-weight:800">🎄 WEIHNACHTS-PREMIUM AKTIV</span>'
+            elif effective_premium and trial_active:
+                status = '<span style="color:#7dd3fc;font-weight:800">● PREMIUM AKTIV · TESTPHASE</span>'
+            elif effective_premium:
+                status = '<span style="color:#f6c76b;font-weight:800">● FREE PREMIUM AKTIV</span>'
+            else:
+                status = '<span class="muted">● FREE</span>'
             action = "disable" if enabled else "enable"
             button = "Premium deaktivieren" if enabled else "Premium aktivieren"
             guild_rows.append(
@@ -3171,8 +6157,8 @@ def premium_page():
     body = (
         '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · ADMIN CENTER</span>'
         '<h1>🛡️ Server-Premium verwalten</h1>'
-        '<p>Premium wird direkt einem Discord-Server zugewiesen – nicht einem Benutzerkonto. '
-        'Suche nach Servername oder ID und aktiviere oder deaktiviere Premium mit einem Klick.</p>'
+        '<p>Hier siehst du den tatsächlichen Premium-Status jedes Servers – einschließlich kostenlosem Aktions-Premium, Großserver-Premium und Testphasen. '
+        'Manuelles Premium kannst du weiterhin pro Server aktivieren oder deaktivieren.</p>'
         '</section>' + notice
         + '<section class="card"><h2>Discord-Server auswählen</h2>'
         '<input id="premium-server-search" type="search" placeholder="Servername oder Discord-ID suchen" '
@@ -3204,11 +6190,12 @@ def guild_premium(guild_id):
     gid = str(guild.id)
     cfg = _guild_config(guild.id)
     user_id = str(session.get("user_id", ""))
-    # Server Premium is controlled centrally by the website administrator.
-    account_level = "free"
-    server_override = cfg.get("premium_server_override")
-    plan = server_override if server_override in PLAN_FEATURES and server_override != "free" else "free"
     actor = guild.get_member(int(user_id)) if user_id.isdigit() else None
+    # Always derive the displayed plan from the same entitlement check used by
+    # feature gates, including temporary free-Premium campaigns and rewards.
+    plan = guild_plan(cfg)
+    trial_active = guild_trial_active(cfg)
+    trial_used = bool(cfg.get("premium_trial_used"))
     if request.method == "POST":
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
@@ -3226,28 +6213,34 @@ def guild_premium(guild_id):
             return redirect(url_for("guild_premium", guild_id=gid))
         abort(403, "Premium kann nur zentral im Website-Admin-Menü einem Discord-Server zugewiesen werden.")
 
-    owner_id = ""
-    owner_matches = False
-    trial_active = guild_trial_active(cfg)
-    trial_used = bool(cfg.get("premium_trial_used"))
+    free_premium_expiry = (
+        cfg.get("ironwolf_december_2026_premium_expires_at")
+        if cfg.get("ironwolf_december_2026_premium")
+        else cfg.get("ironwolf_large_server_premium_expires_at")
+    )
+    free_premium_active = plan == "premium" and not trial_active and cfg.get("premium_server_override") not in {"premium", "premium_plus"}
+    if not free_premium_active:
+        free_premium_expiry = None
+
     labels = {"free": "Free", "premium": "Premium", "premium_plus": "Premium"}
     rows = []
     for feature, label in PREMIUM_FEATURES.items():
         if feature == "branding":
             continue
-        manual_server_premium = server_override in PLAN_FEATURES and server_override != "free"
-        entitled = trial_active or (feature in PLAN_FEATURES.get(plan, frozenset()) and (owner_matches or manual_server_premium))
+        entitled = guild_has_feature(cfg, feature)
         if trial_active:
             status = "Enabled · 15-Tage-Testphase"
+        elif entitled and free_premium_active:
+            status = "Enabled · kostenloses Premium"
         else:
-            status = "Enabled für diesen Server" if entitled else ("Konto berechtigt, Server noch nicht verknüpft" if feature in PLAN_FEATURES.get(plan, frozenset()) and not owner_matches else "Nicht im Kontoplan enthalten")
+            status = "Enabled für diesen Server" if entitled else "Nicht im Server-Premium enthalten"
         feature_links = {
             "ticket": ("/guild/" + gid + "/tickets", "Ticket-System verwalten"),
             "branding": ("/guild/" + gid + "/tickets", "Ticket-Branding einstellen"),
             "custom_bot": ("/guild/" + gid + "/custom-bot", "Customize server bot profile"),
             "security": ("/guild/" + gid + "/commands", "Security-Befehle verwalten"),
             "automation": ("/guild/" + gid + "/automation", "Automation einstellen"),
-            "invite_tracker": ("/guild/" + gid + "?section=invite_tracker", "Invite Tracker einstellen"),
+            "invite_tracker": ("/guild/" + gid + "?section=general", "Invite Tracker einstellen"),
         }
         link_url, link_label = feature_links.get(feature, ("/guild/" + gid, "Serververwaltung öffnen"))
         rows.append('<div class="card"><h2>' + html.escape(label) + '</h2><p>' + html.escape(status) + '</p><p><a class="button" href="' + html.escape(link_url) + '">' + html.escape(link_label) + ' →</a></p></div>')
@@ -3255,32 +6248,35 @@ def guild_premium(guild_id):
     if trial_active:
         plan_display = "Premium-Testphase"
         expiry_display = str(cfg.get("premium_trial_expires_at", ""))[:10]
+    elif free_premium_active and cfg.get("ironwolf_december_2026_premium"):
+        plan_display = "🎄 Weihnachts-Premium · aktiv"
+        expiry_display = str(free_premium_expiry or "")[:10]
+    elif free_premium_active:
+        plan_display = "Free Premium · aktiv"
+        expiry_display = str(free_premium_expiry or "")[:10]
     else:
-        plan_display = labels[plan]
+        plan_display = labels.get(plan, "Free")
         expiry_display = ""
 
     body = (
         '<section class="card hero"><span class="pill">SERVER PREMIUM</span><h1 style="margin-top:14px">Premium für ' + html.escape(guild.name) + '</h1>'
-        '<p>Premium wird direkt diesem Discord-Server zugewiesen. Benutzerkonten schalten keine Serverfunktionen mehr frei. Die kostenlose 15-Tage-Testphase kann weiterhin einmalig gestartet werden.</p>'
+        '<p>Premium wird direkt diesem Discord-Server zugewiesen. Benutzerkonten schalten keine Serverfunktionen mehr frei.</p>'
         '<div class="notice">Aktueller Plan: <strong>' + html.escape(plan_display) + '</strong></div>'
     )
     if trial_active:
         body += '<p>Premium ist auf diesem Server bis einschließlich <strong>' + html.escape(expiry_display) + '</strong> aktiv. Danach endet die Testphase automatisch.</p>'
-    if owner_matches:
-        body += '<p>Dieser Server ist mit deinem Premium-Konto verknüpft. Dein Kontoplan wird automatisch angezeigt.</p>'
-    elif trial_active:
-        body += '<p>Die kostenlose Testphase ist für diesen Server aktiv. Es ist keine weitere Aktion nötig.</p>'
-    elif owner_id:
-        body += '<p class="notice">Dieser Server ist bereits mit einem anderen Discord-Konto verknüpft. Die Verknüpfung wird nicht automatisch überschrieben.</p>'
-    elif plan != "free" and account_level == "free":
-        body += '<p>Dieser Server wurde manuell für Premium freigeschaltet. Alle Premium-Module sind verfügbar.</p>'
-    elif plan != "free":
-        body += '<form method="post">' + _csrf_field() + '<button type="submit">Mein Premium-Konto mit diesem Server verknüpfen</button></form>'
+    elif free_premium_active:
+        body += '<p>🎁 Dieser Server hat aktuell kostenloses Premium. Alle Premium-Module sind während des Aktionszeitraums freigeschaltet.'
+        if expiry_display:
+            body += ' Das kostenlose Premium läuft bis einschließlich <strong>' + html.escape(expiry_display) + '</strong>.'
+        body += '</p>'
+    elif plan == "premium":
+        body += '<p>Dieser Server hat Premium. Alle Premium-Module sind verfügbar.</p>'
     elif not trial_used:
-        body += '<p>Alle Premium-Module sind gesperrt, bis du Premium verknüpfst oder die kostenlose Testphase startest. Die 15 Tage beginnen erst nach deinem Klick.</p>'
-        body += '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="start_trial"><button type="submit" >🎁 15 Tage Premium kostenlos starten</button></form>'
+        body += '<p>Alle Premium-Module sind gesperrt, bis der Server zentral freigeschaltet wird oder du die kostenlose Testphase startest.</p>'
+        body += '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="start_trial"><button type="submit">🎁 15 Tage Premium kostenlos starten</button></form>'
     else:
-        body += '<p>Die kostenlose 15-Tage-Testphase wurde bereits verwendet und ist abgelaufen. Alle Premium-Module sind gesperrt. Wende dich an den Support für Premium.</p>'
+        body += '<p>Die kostenlose Testphase wurde bereits verwendet und ist abgelaufen. Alle Premium-Module sind gesperrt. Wende dich an den Support für Premium.</p>'
     body += '</section><div class="grid">' + "".join(rows) + '</div><p><a class="button secondary" href="/guild/' + gid + '">Zur Serververwaltung</a></p>'
     return _render(guild.name + " · Premium", body)
 
@@ -3558,7 +6554,7 @@ def birthday_dashboard(guild_id):
                 panel_message = await panel_channel.send(embed=embed, view=_bot.BirthdayRegisterView(), allowed_mentions=discord.AllowedMentions.none())
                 cfg["birthday_signup_message_id"] = panel_message.id
                 calendar_message = await panel_channel.send(
-                    embed=discord.Embed(title="🎂 Birthday calendar", description="Die Liste wird automatisch aktualisiert, sobald Mitglieder ihren Geburtstag eintragen.", color=discord.Color.from_rgb(83, 160, 255)),
+                    embed=discord.Embed(title="🎂 Geburtstagskalender", description="Die Liste wird automatisch aktualisiert, sobald Mitglieder ihren Geburtstag eintragen.", color=discord.Color.from_rgb(83, 160, 255)),
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
                 cfg["birthday_calendar_message_id"] = calendar_message.id
@@ -3640,9 +6636,7 @@ def auto_nickname_dashboard(guild_id):
         return response
     cfg = _guild_config(guild.id)
     roles = [r for r in guild.roles if not r.is_default() and not r.managed]
-    from bot import guild_config
-    premium = guild_has_feature(guild_config(guild.id), "auto_nickname")
-    limit = 50 if premium else 5
+    limit = 50
 
     rules = cfg.get("auto_nickname_rules")
     if not isinstance(rules, list):
@@ -3723,7 +6717,7 @@ def auto_nickname_dashboard(guild_id):
             seen_roles.add(role_id)
             submitted.append({"role_id": int(role_id), "nickname": nickname})
         if len(submitted) > limit:
-            abort(403, f"The {'Premium' if premium else 'Free'} AutoNickname limit is {limit} rules.")
+            abort(403, f"The AutoNickname limit is {limit} rules.")
         cfg["auto_nickname_rules"] = submitted
         # Keep legacy keys in sync for older bot versions during rolling deploys.
         cfg["auto_nickname_role_id"] = submitted[0]["role_id"] if submitted else None
@@ -3740,7 +6734,7 @@ def auto_nickname_dashboard(guild_id):
     if request.args.get("sync_error"):
         body += '<div class="notice">Rule deleted, but nickname synchronization could not finish. Check that the bot is online and has Manage Nicknames permission.</div>'
     remaining_rules = max(0, limit - len(rules))
-    body += '<p><strong>' + str(len(rules)) + ' / ' + str(limit) + ' rules used</strong> · ' + str(remaining_rules) + ' more available · ' + ('Premium' if premium else 'Free') + ' plan</p>'
+    body += '<p><strong>' + str(len(rules)) + ' / ' + str(limit) + ' rules used</strong> · ' + str(remaining_rules) + ' more available · Free</p>'
     body += '<form method="post"><div style="display:flex;flex-direction:column;gap:12px;width:100%;">' + _csrf_field()
     role_list = sorted(roles, key=lambda item: item.position, reverse=True)
     # Show all saved rules plus only the next available empty rule.
@@ -4006,9 +7000,7 @@ def auto_role_dashboard(guild_id):
     if response:
         return response
     cfg = _guild_config(guild.id)
-    from bot import guild_config
-    premium = guild_has_feature(guild_config(guild.id), "auto_role")
-    limit = 10 if premium else 1
+    limit = 10
     roles = sorted(
         [role for role in guild.roles if not role.is_default() and not role.managed],
         key=lambda role: role.position,
@@ -4049,7 +7041,7 @@ def auto_role_dashboard(guild_id):
                 if value not in cleaned:
                     cleaned.append(value)
             if len(cleaned) > limit:
-                abort(403, f"The {'Premium' if premium else 'Free'} AutoRole limit is {limit} role(s) for {label.lower()} accounts.")
+                abort(403, f"The AutoRole limit is {limit} role(s) for {label.lower()} accounts.")
             submitted[config_key] = [int(value) for value in cleaned]
 
         cfg.update(submitted)
@@ -4091,14 +7083,14 @@ def auto_role_dashboard(guild_id):
         '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">'
         '<div class="card"><strong>Member roles</strong><h2>' + str(len(member_ids)) + ' / ' + str(limit) + '</h2><small>Selected</small></div>'
         '<div class="card"><strong>Bot roles</strong><h2>' + str(len(bot_ids)) + ' / ' + str(limit) + '</h2><small>Selected</small></div>'
-        '<div class="card"><strong>' + ('Premium' if premium else 'Free') + ' plan</strong><h2>' + str(limit) + '</h2><small>Maximum per group</small></div>'
+        '<div class="card"><strong>Free plan</strong><h2>' + str(limit) + '</h2><small>Maximum per group</small></div>'
         '</div>'
     )
     body += '<form method="post">' + _csrf_field()
     body += role_picker("member_role_ids", member_ids, "👤 Roles for human members", "These roles are assigned to regular members when they join.", "member")
     body += role_picker("bot_role_ids", bot_ids, "🤖 Roles for bot accounts", "These roles are assigned only to bot accounts when they join.", "bots")
     body += '<button type="submit" style="margin-top:18px">Save AutoRole Settings</button></form>'
-    body += '<p class="muted">Free: 1 role per group. Premium: up to 10 roles per group. IronWolf needs Manage Roles, and its highest role must be above every selected role.</p>'
+    body += '<p class="muted">Free: up to 10 roles per group. IronWolf needs Manage Roles, and its highest role must be above every selected role.</p>'
     body += '<p><a href="/guild/' + str(guild.id) + '">← Back to server overview</a></p></section>'
     return _render("AutoRole · IronWolf", body)
 
@@ -4517,7 +7509,7 @@ def _build_teamlist_embeds(guild, matching, cfg):
         discord.Status.offline: ("⚫", "Offline"),
     }
     lines = [
-        "Automatically updated every 10 seconds. Member online statuses are shown.",
+        "Automatically updated every 2 minutes. Live Discord presence is shown.",
         "",
     ]
     unique_members = {member.id: member for member, _ in matching}
@@ -4538,7 +7530,7 @@ def _build_teamlist_embeds(guild, matching, cfg):
                 lines.append(f"{emoji} **{label}** {member.mention}")
         lines.append("")
 
-    lines.append(f"**{len(unique_members)} unique team members** • BloodFang Bot • Powered by KingSnowy")
+    lines.append(f"**{len(unique_members)} unique team members** • {guild.name}")
 
     # Split only between lines so every Discord embed stays within the description limit.
     chunks = []
@@ -4556,21 +7548,20 @@ def _build_teamlist_embeds(guild, matching, cfg):
     embeds = []
     for page_index, description in enumerate(chunks, start=1):
         embed = discord.Embed(
-            title="👥 🔺 BLOODFANG 🔺 • Team List" if page_index == 1 else f"👥 BLOODFANG • Team List · {page_index}",
+            title=f"👥 {guild.name} • Team List" if page_index == 1 else f"👥 {guild.name} • Team List · {page_index}",
             description=description,
             color=discord.Color.blurple(),
             timestamp=datetime.now(timezone.utc),
         )
-        footer = (guild.name + " · Team List · Page " if premium_server else "BloodFang Bot · Team List · Page ")
+        footer = guild.name + " · Team List · Page "
         embed.set_footer(text=(footer + str(page_index) + "/" + str(len(chunks)))[:2048])
         embeds.append(embed)
     return embeds
 
 async def _teamlist_refresh_loop():
-    """Keep published team-list embeds synchronized with Discord roles every 10 seconds."""
+    """Keep the existing published team-list messages synchronized every two minutes."""
     await _bot.wait_until_ready()
     while not _bot.is_closed():
-        await asyncio.sleep(10)
         for guild in list(_bot.guilds):
             try:
                 cfg = _guild_config(guild.id)
@@ -4594,7 +7585,7 @@ async def _teamlist_refresh_loop():
                                 continue
                             if any(
                                 embed.title and "team list" in embed.title.casefold()
-                                and "bloodfang" in embed.title.casefold()
+                                
                                 for embed in old_message.embeds
                             ):
                                 legacy_messages.append(old_message)
@@ -4614,7 +7605,17 @@ async def _teamlist_refresh_loop():
                             f"in guild {guild.id}; applying the current layout.",
                             flush=True,
                         )
-                members = [member async for member in guild.fetch_members(limit=None)]
+                # A background refresh must ONLY edit messages that already exist.
+                # If no previous list can be identified, wait for an explicit publish action.
+                if not message_ids:
+                    continue
+
+                # REST fetch_members() omits live presence data. Use the gateway cache instead.
+                # It is populated with presence updates when Discord's privileged
+                # Members and Presence intents are enabled.
+                if not guild.chunked:
+                    await guild.chunk(cache=True)
+                members = list(guild.members)
                 matching = []
                 for member in members:
                     member_roles = [role for role in member.roles if str(role.id) in role_ids]
@@ -4624,26 +7625,39 @@ async def _teamlist_refresh_loop():
                 embeds = _build_teamlist_embeds(guild, matching, cfg)
                 updated_ids = []
                 for index, embed in enumerate(embeds):
+                    # Never create a new Discord post from the timer. Publishing is
+                    # an explicit dashboard action; the timer only edits saved IDs.
                     if index >= len(message_ids):
-                        message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-                    else:
-                        try:
-                            message = await channel.fetch_message(int(message_ids[index]))
-                            await message.edit(embed=embed, content=None, allowed_mentions=discord.AllowedMentions.none())
-                        except discord.NotFound:
-                            message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-                    updated_ids.append(message.id)
-                for stale_id in message_ids[len(embeds):]:
+                        print(
+                            f"[TEAMLIST] Skipping extra page {index + 1} in guild {guild.id}; "
+                            "no previously published message ID exists for it.",
+                            flush=True,
+                        )
+                        continue
                     try:
-                        stale = await channel.fetch_message(int(stale_id))
-                        await stale.edit(content="Diese Teamlisten-Seite wird nicht mehr benötigt.", embed=None)
-                    except (discord.NotFound, ValueError, TypeError):
-                        pass
-                if updated_ids != message_ids:
-                    cfg["teamlist_message_ids"] = updated_ids
+                        message = await channel.fetch_message(int(message_ids[index]))
+                        await message.edit(embed=embed, content=None, allowed_mentions=discord.AllowedMentions.none())
+                        updated_ids.append(message.id)
+                    except discord.NotFound:
+                        print(
+                            f"[TEAMLIST] Saved message {message_ids[index]} is missing in guild {guild.id}; "
+                            "not posting a replacement automatically.",
+                            flush=True,
+                        )
+                    except (ValueError, TypeError):
+                        print(
+                            f"[TEAMLIST] Invalid saved message ID {message_ids[index]} in guild {guild.id}; "
+                            "not posting a replacement automatically.",
+                            flush=True,
+                        )
+                # Keep the stored IDs stable, including any extra existing pages.
+                # This prevents later refreshes from mistaking the list as unpublished.
+                if updated_ids:
+                    cfg["teamlist_message_ids"] = message_ids
                     _save_json(data_path("config.json"), _config)
             except Exception as exc:
                 print("[TEAMLIST] Auto-refresh failed for guild {}: {}: {}".format(guild.id, type(exc).__name__, exc), flush=True)
+        await asyncio.sleep(120)
 
 async def _ensure_teamlist_refresh_task():
     global _teamlist_refresh_task
@@ -4742,7 +7756,7 @@ def teamlist_dashboard(guild_id):
         chosen = " selected" if str(channel.id) == selected_channel else ""
         channel_options.append(f'<option value="{channel.id}"{chosen}>#{html.escape(channel.name)}</option>')
     form += '<label for="teamlist_channel_id">Kanal für die Teamliste</label><select id="teamlist_channel_id" name="teamlist_channel_id">' + "".join(channel_options) + '</select>'
-    form += '<label for="teamlist_role_search">Teamrollen auswählen</label><div data-role-picker><div class="select-search-wrap"><input id="teamlist_role_search" data-role-search type="search" placeholder="Rolle suchen …" autocomplete="off" aria-label="Teamrollen durchsuchen"></div><div class="role-picker-tools"><button type="button" class="secondary" data-role-select-visible>Alle sichtbaren auswählen</button><button type="button" class="secondary" data-role-clear>Auswahl leeren</button><span class="selection-summary" data-role-summary>0 ausgewählt</span></div><small data-role-count class="select-search-count"></small><div class="role-picker">'
+    form += '<label for="teamlist_role_search">Teamrollen auswählen</label><div data-role-picker><div class="select-search-wrap"><input id="teamlist_role_search" data-role-search type="search" placeholder="Search roles…" autocomplete="off" aria-label="Teamrollen durchsuchen"></div><div class="role-picker-tools"><button type="button" class="secondary" data-role-select-visible>Alle sichtbaren auswählen</button><button type="button" class="secondary" data-role-clear>Auswahl leeren</button><span class="selection-summary" data-role-summary>0 selected</span></div><small data-role-count class="select-search-count"></small><div class="role-picker">'
     for role_id, role in sorted(valid_roles.items(), key=lambda item: item[1].position, reverse=True):
         chosen = " checked" if role_id in selected_roles else ""
         role_label = html.escape(role.name)
@@ -4772,12 +7786,19 @@ def teamlist_dashboard(guild_id):
             matching.sort(key=lambda item: (item[0].display_name or item[0].name).casefold())
             members_html += f'<p class="muted">{len(matching)} Mitglied(er) mit ausgewählten Rollen gefunden.</p>'
             if matching:
-                members_html += '<div class="table-wrap"><table><thead><tr><th>Mitglied</th><th>Discord-ID</th><th>Ausgewählte Rolle(n)</th></tr></thead><tbody>'
+                members_html += '<div class="table-wrap"><table><thead><tr><th>Mitglied</th><th>Status</th><th>Discord-ID</th><th>Ausgewählte Rolle(n)</th></tr></thead><tbody>'
+                status_labels = {
+                    discord.Status.online: ("🟢", "Online"),
+                    discord.Status.idle: ("🌙", "Abwesend"),
+                    discord.Status.dnd: ("⛔", "Bitte nicht stören"),
+                    discord.Status.offline: ("⚫", "Offline"),
+                }
                 for member, member_roles in matching[:1000]:
                     display = html.escape(member.display_name or member.name)
                     username = html.escape(str(member))
+                    status_emoji, status_label = status_labels.get(getattr(member, "status", discord.Status.offline), ("⚫", "Offline"))
                     role_names = ", ".join(html.escape(role.name) for role in member_roles)
-                    members_html += f'<tr><td>{display}<br><small class="muted">@{username}</small></td><td><code>{member.id}</code></td><td>{role_names}</td></tr>'
+                    members_html += f'<tr><td>{display}<br><small class="muted">@{username}</small></td><td>{status_emoji} {status_label}</td><td><code>{member.id}</code></td><td>{role_names}</td></tr>'
                 members_html += '</tbody></table></div>'
                 if len(matching) > 1000:
                     members_html += '<p class="muted">Aus Gründen der Ladezeit werden maximal 1.000 Einträge angezeigt.</p>'
@@ -4787,7 +7808,7 @@ def teamlist_dashboard(guild_id):
             print(f"[DASHBOARD] Teamliste konnte Mitglieder für Guild {gid} nicht abrufen: {type(exc).__name__}: {exc}", flush=True)
             members_html += '<div class="notice">Die Mitgliederliste konnte nicht geladen werden. Prüfe, ob der Bot online ist und der privilegierte „Server Members Intent“ im Discord Developer Portal aktiviert ist.</div>'
     members_html += '</section>'
-    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und kann in einen Kanal gesendet werden.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html
+    body = f'<span class="pill">IRONWOLF · TEAMLISTE</span><h1 style="margin-top:12px">👥 Teamliste · {html.escape(guild.name)}</h1><p class="muted">Die Teamliste nutzt die aktuellen Discord-Rollen und zeigt Online-, Abwesend-, Bitte-nicht-stören- und Offline-Status. Die Seite aktualisiert sich automatisch alle 2 Minuten.</p><div class="section-nav"><a href="/guild/{gid}">🏠 Übersicht</a><a href="/guild/{gid}/teamlist">👥 Teamliste</a><a href="/guild/{gid}/isle-roster">🦖 The Isle Spieler</a></div>' + form + members_html + '<script>window.setTimeout(function(){ window.location.reload(); }, 120000);</script>'
     return _render("Teamliste", body)
 
 @app.route("/guild/<guild_id>/verified-accounts", methods=["GET", "POST"])
@@ -4801,7 +7822,6 @@ def guild_verified_accounts(guild_id):
     platforms = {
         "steam": ("🚂", "Steam"),
         "roblox": ("🟥", "Roblox"),
-        "twitch": ("🟣", "Twitch"),
     }
     if request.method == "POST":
         if not _csrf_ok():
@@ -5263,26 +8283,88 @@ def guild_page(guild_id):
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         action = request.form.get("action", "")
+        if action in {"notruf_hamburg_save", "notruf_hamburg_test"}:
+            actor = guild.get_member(int(session.get("user_id", "0")))
+            if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
+                abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
+            notruf_cfg = cfg.get("notruf_hamburg") if isinstance(cfg.get("notruf_hamburg"), dict) else {}
+            if action == "notruf_hamburg_test":
+                webhook_url = str(notruf_cfg.get("webhook_url", "")).strip()
+                selected_channel = str(notruf_cfg.get("channel_id") or "")
+            else:
+                webhook_url = request.form.get("notruf_webhook_url", "").strip()
+                selected_channel = request.form.get("notruf_channel_id", "").strip()
+                if request.form.get("remove_notruf_webhook") == "on":
+                    cfg.pop("notruf_hamburg", None)
+                    _save_json(data_path("config.json"), _config)
+                    _audit_dashboard_change(guild.id, "Notruf Hamburg", session.get("user_id"), "Webhook-Konfiguration entfernt")
+                    return redirect(url_for("guild_page", guild_id=gid, section="channels", saved="notruf_removed") + "#notruf-hamburg")
+                if not webhook_url:
+                    webhook_url = str(notruf_cfg.get("webhook_url", "")).strip()
+            if not webhook_url:
+                abort(400, "Bitte füge zuerst den Notruf-Hamburg-Discord-Webhook ein.")
+            parsed_webhook = urlparse(webhook_url)
+            if (parsed_webhook.scheme != "https" or parsed_webhook.hostname not in {"discord.com", "www.discord.com", "discordapp.com", "www.discordapp.com"}
+                    or not re.fullmatch(r"/api/webhooks/\d+/[A-Za-z0-9._-]+", parsed_webhook.path)
+                    or parsed_webhook.query or parsed_webhook.fragment):
+                abort(400, "Bitte füge eine gültige Discord-Webhook-URL ein.")
+            if not selected_channel:
+                abort(400, "Bitte wähle den Zielkanal aus.")
+            target_channel = guild.get_channel(int(selected_channel)) if selected_channel.isdigit() else None
+            if not isinstance(target_channel, discord.TextChannel):
+                abort(400, "Bitte wähle einen gültigen Textkanal dieses Servers.")
+            try:
+                webhook_response = requests.get(webhook_url, timeout=8)
+                webhook_response.raise_for_status()
+                webhook_data = webhook_response.json()
+            except (requests.RequestException, ValueError):
+                abort(400, "Der Discord-Webhook ist ungültig oder momentan nicht erreichbar.")
+            if str(webhook_data.get("guild_id") or "") != gid:
+                abort(400, "Dieser Webhook gehört nicht zu diesem Discord-Server.")
+            if str(webhook_data.get("channel_id") or "") != str(target_channel.id):
+                abort(400, "Der ausgewählte Kanal stimmt nicht mit dem Kanal überein, an den dieser Discord-Webhook gebunden ist. Wähle den zugehörigen Kanal.")
+            if action == "notruf_hamburg_test":
+                try:
+                    test_response = requests.post(webhook_url, json={"content": "✅ **IronWolf · Notruf Hamburg** – Webhook-Verbindung erfolgreich getestet.", "allowed_mentions": {"parse": []}}, timeout=8)
+                    test_response.raise_for_status()
+                except requests.RequestException:
+                    abort(502, "Der Test konnte nicht über den Discord-Webhook gesendet werden.")
+                return redirect(url_for("guild_page", guild_id=gid, section="channels", saved="notruf_test") + "#notruf-hamburg")
+            cfg["notruf_hamburg"] = {"enabled": True, "webhook_url": webhook_url, "channel_id": target_channel.id, "webhook_name": str(webhook_data.get("name") or "Notruf Hamburg")[:100]}
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(guild.id, "Notruf Hamburg", session.get("user_id"), "Discord-Webhook und Zielkanal gespeichert")
+            return redirect(url_for("guild_page", guild_id=gid, section="channels", saved="notruf_saved") + "#notruf-hamburg")
         if action == "server_logs_simple":
             actor = guild.get_member(int(session.get("user_id", "0")))
             if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
                 abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
             enabled = request.form.get("enabled") == "on"
+            all_in_one = request.form.get("all_in_one") == "on"
             channel_raw = request.form.get("channel_id", "").strip()
             valid_text_ids = {str(channel.id) for channel in guild.text_channels}
             if channel_raw and channel_raw not in valid_text_ids:
                 abort(400, "Bitte wähle einen gültigen Textkanal.")
-            if enabled and not channel_raw:
-                abort(400, "Wähle zuerst den Log-Kanal aus.")
+            category_keys = ("messages", "members", "roles", "voice", "channels", "invites", "emojis", "threads", "webhooks", "integrations", "server")
+            category_channels = {}
+            for key in category_keys:
+                raw_channel = request.form.get("log_channel:" + key, "").strip()
+                if raw_channel and raw_channel not in valid_text_ids:
+                    abort(400, "Bitte wähle für jede Log-Kategorie einen gültigen Textkanal.")
+                category_channels[key] = int(raw_channel) if raw_channel.isdigit() else None
+            if enabled and all_in_one and not channel_raw:
+                abort(400, "Wähle den gemeinsamen Log-Kanal aus.")
             log_path = data_path("server_logs.json")
             try:
                 log_db = json.loads(log_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 log_db = {}
+            categories = {key: request.form.get("log_category:" + key) == "on" for key in category_keys}
             log_db[gid] = {
                 "enabled": enabled,
-                "all_in_one": True,
+                "all_in_one": all_in_one,
                 "channel_id": int(channel_raw) if channel_raw.isdigit() else None,
+                "channels": category_channels,
+                "categories": categories,
             }
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log_path.write_text(json.dumps(log_db, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -5310,10 +8392,10 @@ def guild_page(guild_id):
                 if settings_section == "general":
                     # Missing flag is treated as enabled for legacy servers; new servers explicitly start disabled.
                     cfg["bot_enabled"] = request.form.get("bot_enabled") == "on"
-                    selected_language = request.form.get("bot_language", cfg.get("bot_language", "en")).lower()
-                    if selected_language not in {"de", "en"}:
-                        abort(400, "Unsupported bot language.")
-                    cfg["bot_language"] = selected_language
+                    selected_bot_language = request.form.get("bot_language", "auto").strip().lower()
+                    if selected_bot_language not in {"auto", "en", "de"}:
+                        abort(400, "Please select a supported bot language.")
+                    cfg["bot_language"] = selected_bot_language
                     # Welcome and goodbye destinations are configured in the Welcome module.
                     text_channel_ids = {str(item.id) for item in guild.text_channels}
                     for key, label in (("welcome_channel", "Welcome channel"), ("goodbye_channel", "Goodbye channel")):
@@ -5342,17 +8424,15 @@ def guild_page(guild_id):
                         if not minimum <= value <= maximum:
                             abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
                         cfg[key] = value
-                channel_ids = {str(item.id) for item in guild.text_channels}
-                category_ids = {str(item.id) for item in guild.categories}
-                if settings_section == "invite_tracker":
                     requested_invite_tracker = request.form.get("invite_tracker_enabled") == "on"
-                    if requested_invite_tracker and not guild_has_feature(cfg, "invite_tracker"):
-                        abort(403, "Der Invite-Tracker benötigt ein aktives Premium-Modul.")
                     cfg["invite_tracker_enabled"] = requested_invite_tracker
                     invite_channel_raw = request.form.get("invite_log_channel", "").strip()
-                    if invite_channel_raw and invite_channel_raw not in channel_ids:
+                    valid_text_channel_ids = {str(item.id) for item in guild.text_channels}
+                    if invite_channel_raw and invite_channel_raw not in valid_text_channel_ids:
                         abort(400, "Bitte einen gültigen Invite-Tracker-Logkanal auswählen.")
                     cfg["invite_log_channel"] = int(invite_channel_raw) if invite_channel_raw else None
+                channel_ids = {str(item.id) for item in guild.text_channels}
+                category_ids = {str(item.id) for item in guild.categories}
                 role_ids = {str(item.id) for item in guild.roles}
                 if settings_section == "timezone":
                     selected_timezone = request.form.get("bot_timezone", "UTC").strip()
@@ -5361,10 +8441,10 @@ def guild_page(guild_id):
                         abort(400, "Ungültige Zeitzone ausgewählt.")
                     ZoneInfo(selected_timezone)
                     cfg["bot_timezone"] = selected_timezone
-                    selected_language = request.form.get("bot_language", cfg.get("bot_language", "auto")).lower()
-                    if selected_language not in {"de", "en"}:
-                        abort(400, "Unsupported bot language.")
-                    cfg["bot_language"] = selected_language
+                    selected_bot_language = request.form.get("bot_language", cfg.get("bot_language", "auto")).strip().lower()
+                    if selected_bot_language not in {"auto", "en", "de"}:
+                        abort(400, "Please select a supported bot language.")
+                    cfg["bot_language"] = selected_bot_language
                 if settings_section == "channels":
                     for key in CHANNEL_SETTINGS:
                         if key not in request.form:
@@ -5375,40 +8455,106 @@ def guild_page(guild_id):
                             abort(400, "Ungültiger Kanal oder ungültige Kategorie ausgewählt.")
                         cfg[key] = int(raw) if raw else None
                 if settings_section == "security":
-                    cfg["automod_enabled"] = request.form.get("automod_enabled") == "on"
-                    cfg["protection_logs_enabled"] = request.form.get("protection_logs_enabled") == "on"
-                    protection_channel = request.form.get("protection_log_channel_id", "").strip()
-                    protection_role = request.form.get("protection_alert_role_id", "").strip()
-                    if protection_channel and protection_channel not in channel_ids:
-                        abort(400, "Select a valid Protection Logs text channel.")
-                    if protection_role and protection_role not in role_ids:
-                        abort(400, "Select a valid Protection alert role.")
-                    cfg["protection_log_channel_id"] = int(protection_channel) if protection_channel else None
-                    cfg["protection_alert_role_id"] = int(protection_role) if protection_role else None
-                    protection_systems = ("automod", "ping", "link", "anti_nuke", "anti_raid", "account_alerts")
-                    protection_log_channels = {}
-                    for system in protection_systems:
-                        raw_channel = request.form.get(f"protection_log_{system}", "").strip()
-                        if raw_channel and raw_channel not in channel_ids:
-                            abort(400, f"Select a valid log channel for {system}.")
-                        if raw_channel:
-                            protection_log_channels[system] = int(raw_channel)
-                    cfg["protection_log_channels"] = protection_log_channels
-                    for key, (minimum, maximum, default) in {
-                        "automod_threshold": (3, 20, 6),
-                        "automod_window_seconds": (3, 30, 8),
-                        "automod_timeout_minutes": (1, 60, 2),
-                    }.items():
-                        try:
-                            value = int(request.form.get(key, str(cfg.get(key, default))).strip())
-                        except (TypeError, ValueError):
-                            abort(400, f"{key}: Please enter a whole number.")
-                        if not minimum <= value <= maximum:
-                            abort(400, f"{key} must be between {minimum} and {maximum}.")
-                        cfg[key] = value
+                    if "protection_logs_enabled" in request.form:
+                        cfg["protection_logs_enabled"] = request.form.get("protection_logs_enabled") == "on"
+                    if "protection_log_channel_id" in request.form:
+                        raw_global_log = request.form.get("protection_log_channel_id", "").strip()
+                        if raw_global_log and raw_global_log not in channel_ids:
+                            abort(400, "Select a valid global protection log channel.")
+                        cfg["protection_log_channel_id"] = int(raw_global_log) if raw_global_log else None
+                    if "protection_alert_role_id" in request.form:
+                        raw_alert_role = request.form.get("protection_alert_role_id", "").strip()
+                        if raw_alert_role and raw_alert_role not in role_ids:
+                            abort(400, "Select a valid protection alert role.")
+                        cfg["protection_alert_role_id"] = int(raw_alert_role) if raw_alert_role else None
+                    log_systems = ("automod", "anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "verification", "lockdown", "backup")
+                    if not isinstance(cfg.get("protection_log_channels"), dict):
+                        cfg["protection_log_channels"] = {}
+                    for log_system in log_systems:
+                        field = f"protection_log_{log_system}"
+                        if field in request.form:
+                            raw_log = request.form.get(field, "").strip()
+                            if raw_log and raw_log not in channel_ids:
+                                abort(400, f"Select a valid log channel for {log_system}.")
+                            if raw_log:
+                                cfg["protection_log_channels"][log_system] = int(raw_log)
+                            else:
+                                cfg["protection_log_channels"].pop(log_system, None)
+                    protection_module = request.form.get("protection_module", "").strip()
+                    valid_protection_modules = {"automod", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "security_log"}
+                    if protection_module and protection_module not in valid_protection_modules:
+                        abort(400, "Ungültiges Schutzmodul.")
+                    if protection_module == "automod":
+                        cfg["automod_enabled"] = request.form.get("automod_enabled") == "on"
+                        for key, minimum, maximum, default in (("automod_threshold", 3, 20, 6), ("automod_window_seconds", 3, 30, 8), ("automod_timeout_minutes", 1, 60, 2)):
+                            try:
+                                value = int(request.form.get(key, str(cfg.get(key, default))).strip())
+                            except (TypeError, ValueError):
+                                abort(400, f"{key}: Bitte eine ganze Zahl eingeben.")
+                            if not minimum <= value <= maximum:
+                                abort(400, f"{key} muss zwischen {minimum} und {maximum} liegen.")
+                            cfg[key] = value
+                    if protection_module == "anti_invite":
+                        cfg["invite_link_protection_enabled"] = request.form.get("invite_link_protection_enabled") == "on"
+                    if protection_module == "anti_scam":
+                        cfg["scam_link_protection_enabled"] = request.form.get("scam_link_protection_enabled") == "on"
+                        domains = []
+                        for domain in request.form.get("link_blocked_domains", "").splitlines():
+                            domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
+                            if domain and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain) and domain not in domains:
+                                domains.append(domain)
+                        if len(domains) > 100:
+                            abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
+                        cfg["link_blocked_domains"] = domains
+                    if protection_module == "anti_link":
+                        cfg["link_protection_enabled"] = request.form.get("link_protection_enabled") == "on"
+                        cfg["webhook_link_protection_enabled"] = request.form.get("webhook_link_protection_enabled") == "on"
                     for key in ("anti_nuke_enabled", "anti_raid_enabled"):
-                        cfg[key] = request.form.get(key) == "on"
+                        if key in request.form:
+                            cfg[key] = request.form.get(key) == "on"
+                    action_settings = {
+                        "anti_spam_action": "timeout",
+                        "anti_flood_action": "timeout",
+                        "anti_scam_action": "warn",
+                        "anti_invite_action": "warn",
+                        "anti_link_action": "warn",
+                        "anti_ping_action": "warn",
+                        "anti_alt_action": "warn",
+                        "raid_action": "timeout",
+                        "anti_nuke_action": "kick",
+                    }
+                    valid_actions = {"warn", "timeout", "kick", "ban"}
+                    for key, default_action in action_settings.items():
+                        if key not in request.form:
+                            continue
+                        selected_action = request.form.get(key, default_action).strip().lower()
+                        if selected_action not in valid_actions:
+                            abort(400, f"Ungültige Schutzaktion für {key}.")
+                        cfg[key] = selected_action
+                    timeout_settings = {
+                        "anti_spam_timeout_minutes": 2,
+                        "anti_flood_timeout_minutes": 2,
+                        "anti_scam_timeout_minutes": 5,
+                        "anti_invite_timeout_minutes": 5,
+                        "anti_link_timeout_minutes": 5,
+                        "anti_ping_timeout_minutes": 5,
+                        "anti_alt_timeout_minutes": 5,
+                        "raid_timeout_minutes": 10,
+                        "anti_nuke_timeout_minutes": 5,
+                    }
+                    for key, default_minutes in timeout_settings.items():
+                        if key not in request.form:
+                            continue
+                        try:
+                            minutes = int(request.form.get(key, str(cfg.get(key, default_minutes))).strip())
+                        except (TypeError, ValueError):
+                            abort(400, f"{key}: Bitte eine ganze Zahl eingeben.")
+                        if not 1 <= minutes <= 1440:
+                            abort(400, f"{key} muss zwischen 1 und 1440 Minuten liegen.")
+                        cfg[key] = minutes
                     for key, meta in NUMBER_SETTINGS.items():
+                        if key not in request.form:
+                            continue
                         raw = request.form.get(key, str(meta["default"])).strip()
                         try:
                             value = int(raw)
@@ -5422,38 +8568,46 @@ def guild_page(guild_id):
                     secure_cfg["protection_logs_enabled"] = cfg.get("protection_logs_enabled", False)
                     secure_cfg["global_log_channel_id"] = cfg.get("protection_log_channel_id")
                     secure_cfg["alert_role_id"] = cfg.get("protection_alert_role_id")
-                    suite_log_channels = {}
-                    for system in ("verification", "lockdown", "backup", "scam_filter"):
-                        raw_channel = request.form.get(f"secure_log_{system}", "").strip()
-                        if raw_channel and raw_channel not in channel_ids:
-                            abort(400, f"Select a valid {system} log channel.")
-                        if raw_channel:
-                            suite_log_channels[system] = int(raw_channel)
-                    secure_cfg["log_channels"] = suite_log_channels
-                    secure_cfg["alt_alerts_enabled"] = request.form.get("secure_alt_alerts_enabled") == "on"
+                    secure_cfg["log_channels"] = {key: value for key, value in cfg.get("protection_log_channels", {}).items() if key in ("verification", "lockdown", "backup", "anti_alt", "anti_scam")}
+                    if "secure_alt_alerts_enabled" in request.form:
+                        secure_cfg["alt_alerts_enabled"] = request.form.get("secure_alt_alerts_enabled") == "on"
                     try:
                         alt_days = int(request.form.get("secure_alt_min_days", str(secure_cfg.get("alt_min_days", 7))).strip())
                     except (TypeError, ValueError):
-                        abort(400, "Mindestalter für neue Accounts muss eine ganze Zahl sein.")
+                        abort(400, "Minimum account age must be a whole number.")
                     if not 1 <= alt_days <= 365:
-                        abort(400, "Mindestalter muss zwischen 1 und 365 Tagen liegen.")
-                    secure_cfg["alt_min_days"] = alt_days
-                    secure_cfg["scam_enabled"] = request.form.get("secure_scam_enabled") == "on"
-                    secure_cfg["log_channel_id"] = secure_cfg.get("log_channel_id")
-                    secure_cfg["verify_channel_id"] = int(request.form["secure_verify_channel"]) if request.form.get("secure_verify_channel") else None
-                    secure_cfg["verified_role_id"] = int(request.form["secure_verified_role"]) if request.form.get("secure_verified_role") else None
-                    secure_cfg["unverified_role_id"] = int(request.form["secure_unverified_role"]) if request.form.get("secure_unverified_role") else None
-                    raw_domains = request.form.get("secure_blocked_domains", "")
+                        abort(400, "Minimum account age must be between 1 and 365 days.")
+                    if "secure_alt_min_days" in request.form:
+                        secure_cfg["alt_min_days"] = alt_days
+                    if "secure_scam_enabled" in request.form:
+                        secure_cfg["scam_enabled"] = request.form.get("secure_scam_enabled") == "on"
+                    for field, config_key in (("secure_log_channel", "log_channel_id"), ("secure_verify_channel", "verify_channel_id"), ("secure_verified_role", "verified_role_id"), ("secure_unverified_role", "unverified_role_id")):
+                        if field in request.form:
+                            secure_cfg[config_key] = int(request.form[field]) if request.form[field] else None
+                    raw_domains = request.form.get("secure_blocked_domains") if "secure_blocked_domains" in request.form else None
                     domains = []
-                    for domain in raw_domains.splitlines():
+                    for domain in (raw_domains or "").splitlines():
                         domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
                         if domain and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain):
                             if domain not in domains:
                                 domains.append(domain)
                     if len(domains) > 100:
                         abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
-                    secure_cfg["blocked_domains"] = domains
-                    save_security_guild_state(guild.id, secure_cfg)
+                    if raw_domains is not None:
+                        secure_cfg["blocked_domains"] = domains
+                    if any(key in request.form for key in ("secure_alt_alerts_enabled", "secure_alt_min_days", "secure_scam_enabled", "secure_log_channel", "secure_verify_channel", "secure_verified_role", "secure_unverified_role", "secure_blocked_domains", "protection_logs_enabled", "protection_log_channel_id", "protection_alert_role_id")) or any(key.startswith("protection_log_") for key in request.form):
+                        save_security_guild_state(guild.id, secure_cfg)
+                    whitelist_modules = (protection_module,) if protection_module else ("anti_spam", "anti_flood", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "automod")
+                    for module in whitelist_modules:
+                        for kind, allowed_ids in (("role", role_ids), ("channel", channel_ids)):
+                            field = f"protection_whitelist:{module}:{kind}s"
+                            if protection_module and module == protection_module or not protection_module:
+                                selected = request.form.getlist(field)
+                            else:
+                                continue
+                            if any(value not in allowed_ids for value in selected):
+                                abort(400, f"Ungültige Whitelist-Auswahl für {module}.")
+                            cfg[f"protection_{module}_whitelist_{kind}_ids"] = sorted({int(value) for value in selected if value.isdigit()})
                 if settings_section == "voice":
                     voice_ids = {str(item.id) for item in guild.voice_channels}
                     raw = request.form.get("tempvoice_trigger", "").strip()
@@ -5485,7 +8639,7 @@ def guild_page(guild_id):
                 return _render("Speichern fehlgeschlagen", '<div class="card"><h1>Änderungen konnten nicht gespeichert werden</h1><p>Die Einstellungen wurden zurückgesetzt. Prüfe die Railway-Logs nach <code>[DASHBOARD] Failed to save settings</code>, um den genauen technischen Fehler zu sehen.</p><a class="button secondary" href="/guild/' + gid + '">Back to settings</a></div>', 500)
         else:
             abort(400, "Unbekannte Aktion.")
-        return redirect(url_for("guild_page", guild_id=gid, section=settings_section if action == "settings" else "overview", saved="1"))
+        return redirect(url_for("guild_page", guild_id=gid, section=settings_section if action == "settings" else "overview", module=request.form.get("protection_module", "") if action == "settings" else "", saved="1"))
     channels = _guild_channels(guild)
     roles = _guild_roles(guild)
     def options(items, current):
@@ -5496,20 +8650,33 @@ def guild_page(guild_id):
         return "".join(out)
     section = request.args.get("section", "overview")
     settings_html = ""
-    if section in ("general", "channels", "roles", "voice", "security", "timezone", "invite_tracker"):
-        settings_html = '<section class="card" id="settings-panel"><h2>⚙️ ' + {"general":"General settings","channels":"Channels & logs","roles":"Roles","voice":"Temporary voice channels","security":"Protection & moderation","timezone":"Bot time zone","invite_tracker":"Invite Tracker"}[section] + '</h2><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="settings"><input type="hidden" name="settings_section" value="' + section + '">'
+    if section in ("general", "channels", "roles", "voice", "security", "timezone"):
+        settings_html = '<section class="card" id="settings-panel"><h2>⚙️ ' + {"general":"General settings","channels":"Channels & logs","roles":"Roles","voice":"Temporary voice channels","security":"Protection & moderation","timezone":"Bot time zone"}[section] + '</h2><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="settings"><input type="hidden" name="settings_section" value="' + section + '">'
         if section == "timezone":
             timezone_choices = ("UTC", "Europe/Vienna", "Europe/Berlin", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney")
             selected_timezone = str(cfg.get("bot_timezone", "UTC"))
             settings_html += '<p class="muted">Lege fest, in welcher Zeitzone der Bot Zeiten für diesen Server anzeigen und verwenden soll. Diese Einstellung betrifft nur die Bot-Konfiguration.</p><label for="bot_timezone">Zeitzone</label><select id="bot_timezone" name="bot_timezone">'
             settings_html += ''.join('<option value="' + zone + '"' + (' selected' if selected_timezone == zone else '') + '>' + zone.replace("_", " ") + '</option>' for zone in timezone_choices)
             settings_html += '</select><div class="notice">Aktuelle Bot-Zeit: <strong>' + html.escape(datetime.now(ZoneInfo(selected_timezone if selected_timezone in timezone_choices else "UTC")).strftime("%d.%m.%Y · %H:%M")) + '</strong></div>'
-            selected_language_ui = "en"
-            language_choices = (("en", "English"))
-            settings_html += '<h3>🌐 Bot Language</h3><p class="muted">Choose the language IronWolf uses on this Discord server. The website dashboard always stays in English.</p><label for="bot_language">Bot language</label><select id="bot_language" name="bot_language">' + ''.join('<option value="' + lang + '"' + (' selected' if selected_language_ui == lang else '') + '>' + label + '</option>' for lang, label in language_choices) + '</select>'
+            selected_bot_language = str(cfg.get("bot_language", "auto")).lower()
+            if selected_bot_language not in {"auto", "en", "de"}:
+                selected_bot_language = "auto"
+            settings_html += '<h3>🌐 Bot language</h3><p class="muted">Choose the language used for bot messages on this server. This is the same setting as in General settings.</p><label for="bot_language">Language</label><select id="bot_language" name="bot_language">'
+            for language_value, language_label in (("auto", "Automatic (Discord server language)"), ("en", "English"), ("de", "Deutsch")):
+                selected = " selected" if selected_bot_language == language_value else ""
+                settings_html += f'<option value="{language_value}"{selected}>{language_label}</option>'
+            settings_html += '</select>'
         elif section == "general":
             bot_enabled_checked = " checked" if cfg.get("bot_enabled", True) else ""
             settings_html += '<div class="check"><input type="checkbox" id="bot_enabled" name="bot_enabled"' + bot_enabled_checked + '><label for="bot_enabled">🐺 Enable IronWolf on this server</label></div><p class="muted">When disabled, the bot will not respond on this server. New servers start disabled; existing servers keep their current behavior.</p>'
+            selected_bot_language = str(cfg.get("bot_language", "auto")).lower()
+            if selected_bot_language not in {"auto", "en", "de"}:
+                selected_bot_language = "auto"
+            settings_html += '<h3>🌐 Bot language</h3><p class="muted">Choose the language used for bot replies, embeds, buttons, menus, and other bot-generated text. Automatic follows this Discord server preferred language (English fallback).</p><label for="bot_language">Language</label><select id="bot_language" name="bot_language">'
+            for language_value, language_label in (("auto", "Automatic (Discord server language)"), ("en", "English"), ("de", "Deutsch")):
+                selected = " selected" if selected_bot_language == language_value else ""
+                settings_html += f'<option value="{language_value}"{selected}>{language_label}</option>'
+            settings_html += '</select>'
             settings_html += '<h3>👋 Welcome module · Channels</h3><p class="muted">Choose where IronWolf welcomes new members and where goodbye messages are posted.</p>'
             settings_html += '<label for="welcome_channel">Public welcome channel</label><select id="welcome_channel" name="welcome_channel">' + options(channels, cfg.get("welcome_channel")) + '</select>'
             settings_html += '<label for="goodbye_channel">Goodbye channel</label><select id="goodbye_channel" name="goodbye_channel">' + options(channels, cfg.get("goodbye_channel")) + '</select>'
@@ -5518,18 +8685,13 @@ def guild_page(guild_id):
             for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed"):
                 label = {"welcome_embed": "Send welcome message as an embed", "leave_enabled": "Enable goodbye messages", "leave_embed": "Send goodbye message as an embed"}.get(key, BOOL_SETTINGS.get(key, key))
                 checked = " checked" if cfg.get(key, False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
-        elif section == "invite_tracker":
-            settings_html += '<p class="muted">Configure only the Invite Tracker here. Choose whether tracking is enabled and where invite join/leave logs are posted.</p>'
-            if guild_has_feature(cfg, "invite_tracker"):
-                checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
-            else:
-                settings_html += '<div class="check"><input type="checkbox" id="invite_tracker_locked" disabled><label for="invite_tracker_locked">🔒 Invite-Tracker aktivieren (Premium erforderlich)</label></div><p class="muted">The Invite Tracker remains locked until this server has an active premium subscription. <a href="/guild/' + gid + '/premium">Manage Premium →</a></p>'
-            settings_html += '<label for="invite_log_channel">Invite tracker log channel</label><select id="invite_log_channel" name="invite_log_channel">' + options(channels, cfg.get("invite_log_channel")) + '</select>'
+                settings_html += f'<div class="check" id="protection-{key}"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+
+            checked = " checked" if cfg.get("invite_tracker_enabled", False) else ""
+            settings_html += f'<div class="check"><input type="checkbox" id="invite_tracker_enabled" name="invite_tracker_enabled"{checked}><label for="invite_tracker_enabled">{html.escape(BOOL_SETTINGS["invite_tracker_enabled"])}</label></div>'
         if section == "channels":
             for key, label in CHANNEL_SETTINGS.items():
-                if key in {"ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
+                if key in {"birthday_channel", "verify_channel", "registration_channel", "suggestion_channel", "ticket_category", "welcome_channel", "goodbye_channel", "invite_log_channel", "security_log_channel", "analytics_log_channel", "ticket_log_channel", "activity_log_channel", "log_channel_id"}:
                     continue
                 settings_html += f'<label for="{key}">{html.escape(label)}</label><select id="{key}" name="{key}">{options(channels, cfg.get(key))}</select>'
         if section == "roles":
@@ -5544,49 +8706,153 @@ def guild_page(guild_id):
             settings_html += f'<label for="tempvoice_trigger">{VOICE_CHANNEL_SETTINGS["tempvoice_trigger"]}</label><select id="tempvoice_trigger" name="tempvoice_trigger">{voice_options}</select>'
             settings_html += f'<label for="tempvoice_category">{CATEGORY_SETTINGS["tempvoice_category"]}</label><select id="tempvoice_category" name="tempvoice_category">{category_options}</select>'
         if section == "security":
-            automod_checked = " checked" if cfg.get("automod_enabled", False) else ""
-            logs_checked = " checked" if cfg.get("protection_logs_enabled", False) else ""
-            settings_html += '<h3>🛡️ AutoMod · Flood & Spam Protection</h3><p class="muted">One unified protection switch controls Discord AutoMod, flood detection, repeated-message detection and mass-mention protection.</p>'
-            settings_html += '<div class="check"><input type="checkbox" id="automod_enabled" name="automod_enabled"' + automod_checked + '><label for="automod_enabled">Enable unified AutoMod protection</label></div>'
-            for key in ("anti_nuke_enabled", "anti_raid_enabled"):
-                label = BOOL_SETTINGS[key]
-                checked = " checked" if cfg.get(key, False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
-            for key, label, minimum, maximum, default in [("automod_threshold", "Flood threshold (messages)", 3, 20, 6), ("automod_window_seconds", "Flood time window (seconds)", 3, 30, 8), ("automod_timeout_minutes", "AutoMod timeout (minutes)", 1, 60, 2)]:
-                value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
-                settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
-            for key, meta in NUMBER_SETTINGS.items():
-                value = int(cfg.get(key, meta["default"]) or meta["default"])
-                value = max(meta["min"], min(meta["max"], value))
-                settings_html += f'<label for="{key}">{html.escape(meta["label"])}</label><small>{html.escape(meta["help"])}</small><input id="{key}" name="{key}" type="number" min="{meta["min"]}" max="{meta["max"]}" step="1" value="{value}" required>'
-            from security_suite import guild_state as security_guild_state
-            secure_cfg = security_guild_state(guild.id)
-            settings_html += '<h3>📋 Protection Logs · Centralized logging</h3><p class="muted">A single dedicated log destination for all AutoMod, flood and spam incidents. Optionally ping one role whenever a protection is triggered. This is separate from other modules’ log channels.</p>'
-            settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_checked + '><label for="protection_logs_enabled">Enable Protection Logs</label></div>'
-            settings_html += '<label for="protection_log_channel_id">Protection log channel</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select>'
-            settings_html += '<label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select>'
-            settings_html += '<h4>Per-system log channels</h4><p class="muted">Each event is sent to its selected system channel and also to the global channel, if configured. The alert role is pinged once per incident.</p>'
-            for system, label in [("automod", "AutoMod · Flood & Spam"), ("ping", "Ping Protection"), ("link", "Link & Scam Protection"), ("anti_nuke", "Anti-Nuke"), ("anti_raid", "Anti-Raid"), ("account_alerts", "New Account Alerts")]:
-                current = cfg.get("protection_log_channels", {}).get(system)
-                settings_html += f'<label for="protection_log_{system}">{label}</label><select id="protection_log_{system}" name="protection_log_{system}">{options(channels, current)}</select>'
-            settings_html += '<h3>🔐 Advanced security features</h3><p class="muted">These options are saved per server. The link and scam filter only works when enabled.</p>'
-            for key, label in [("secure_alt_alerts_enabled", "Enable alerts for very new accounts"), ("secure_scam_enabled", "Enable link and scam filter")]:
-                source_key = "alt_alerts_enabled" if key == "secure_alt_alerts_enabled" else "scam_enabled"
-                checked = " checked" if secure_cfg.get(source_key, False) else ""
-                settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{label}</label></div>'
-            alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
-            settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
-            settings_html += '<h4>Security Suite · Per-system log channels</h4>'
-            for system, label in [("verification", "Verification Logs"), ("lockdown", "Lockdown Logs"), ("backup", "Backup Logs"), ("scam_filter", "Scam Filter Logs")]:
-                current = secure_cfg.get("log_channels", {}).get(system)
-                settings_html += f'<label for="secure_log_{system}">{label}</label><select id="secure_log_{system}" name="secure_log_{system}">{options(channels, current)}</select>'
-            settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
-            settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
-            settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
-            blocked_domains = secure_cfg.get("blocked_domains", [])
-            settings_html += '<label for="secure_blocked_domains">Blocked domains (one per line)</label><small>Hostnames only, e.g. example.invalid. Maximum 100 entries.</small><textarea id="secure_blocked_domains" name="secure_blocked_domains" maxlength="10000">' + html.escape("\n".join(blocked_domains)) + '</textarea>'
-        if section == "channels":
-            settings_html += f'<label for="ticket_category">{CHANNEL_SETTINGS["ticket_category"]}</label><select id="ticket_category" name="ticket_category">{options([(category.id, category.name) for category in guild.categories], cfg.get("ticket_category"))}</select>'
+            protection_module = request.args.get("module", "").strip()
+            if protection_module not in {"automod", "anti_scam", "anti_invite", "anti_link", "ping", "anti_alt", "anti_raid", "anti_nuke", "security_log"}:
+                protection_module = ""
+            if protection_module == "security_log":
+                logs_enabled = " checked" if cfg.get("protection_logs_enabled", False) else ""
+                settings_html += '<h3>📋 Security Log</h3><p class="muted">Choose where security events should be sent. The shared channel receives events from every enabled protection system. You can optionally override the destination for individual systems below.</p>'
+                settings_html += '<div class="check"><input type="checkbox" id="protection_logs_enabled" name="protection_logs_enabled"' + logs_enabled + '><label for="protection_logs_enabled">Enable Security Logs</label></div>'
+                settings_html += '<section class="protection-group"><h4>📥 One channel for all security logs</h4><p class="muted">Select one channel to collect every security event in the same place. Leave individual destinations empty to keep all events here.</p>'
+                settings_html += '<label for="protection_log_channel_id">Shared security log channel</label><select id="protection_log_channel_id" name="protection_log_channel_id">' + options(channels, cfg.get("protection_log_channel_id")) + '</select></section>'
+                settings_html += '<section class="protection-group"><h4>🎯 Individual channel overrides</h4><p class="muted">Optional: choose a different channel for a specific protection system. Leave it unselected to use the shared channel above.</p><div class="protection-grid">'
+                settings_html += '<article class="protection-card"><label for="protection_alert_role_id">Alert role to ping (optional)</label><select id="protection_alert_role_id" name="protection_alert_role_id">' + options(roles, cfg.get("protection_alert_role_id")) + '</select></article>'
+                log_labels = [("automod","Spam & Flood Protection"),("anti_scam","Anti-Scam"),("anti_invite","Anti-Invite"),("anti_link","Anti-Link / Webhook"),("ping","Ping Protection"),("anti_alt","Anti-Alt / New Accounts"),("anti_raid","Anti-Raid"),("anti_nuke","Anti-Nuke")]
+                for log_system, log_label in log_labels:
+                    current_log = cfg.get("protection_log_channels", {}).get(log_system)
+                    settings_html += f'<article class="protection-card"><label for="protection_log_{log_system}">{log_label}</label><select id="protection_log_{log_system}" name="protection_log_{log_system}">{options(channels, current_log)}</select></article>'
+                settings_html += '</div></section>'
+            if protection_module:
+                settings_html += '<input type="hidden" name="protection_module" value="' + protection_module + '">'
+                settings_html += '<p class="muted">Du bearbeitest ausschließlich dieses Schutzmodul. AutoMod, Anti-Spam und Anti-Flood sind hier zu einem gemeinsamen Modul zusammengefasst.</p>'
+            if protection_module == "automod":
+                settings_html += '<h3>🛡️ Spam & Flood Protection</h3><p class="muted">Ein gemeinsames Schutzmodul: AutoMod, Anti-Spam und Anti-Flood arbeiten zusammen und werden über einen einzigen Schalter gesteuert.</p>'
+                checked = " checked" if cfg.get("automod_enabled", False) else ""
+                settings_html += f'<div class="check"><input type="checkbox" id="automod_enabled" name="automod_enabled"{checked}><label for="automod_enabled">AutoMod aktivieren</label></div>'
+                for key, label, minimum, maximum, default in (("automod_threshold", "Nachrichten bis zur Spam-Erkennung", 3, 20, 6), ("automod_window_seconds", "Erkennungszeitraum (Sekunden)", 3, 30, 8), ("automod_timeout_minutes", "Timeout-Dauer (Minuten)", 1, 60, 2)):
+                    value = max(minimum, min(maximum, int(cfg.get(key, default) or default)))
+                    settings_html += f'<label for="{key}">{label}</label><input id="{key}" name="{key}" type="number" min="{minimum}" max="{maximum}" value="{value}" required>'
+                settings_html += '<h4>Gemeinsame Schutz-Ausnahmen</h4>'
+                settings_html += _whitelist_picker("protection_whitelist:automod:roles", roles, cfg.get("protection_automod_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-automod-roles")
+                settings_html += _whitelist_picker("protection_whitelist:automod:channels", channels, cfg.get("protection_automod_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-automod-channels")
+            if protection_module == "anti_invite":
+                checked = " checked" if cfg.get("invite_link_protection_enabled", False) else ""
+                settings_html += '<h3>🔗 Anti-Invite</h3><div class="check"><input type="checkbox" id="invite_link_protection_enabled" name="invite_link_protection_enabled"' + checked + '><label for="invite_link_protection_enabled">Discord-Einladungslinks erkennen und blockieren</label></div>'
+            if protection_module == "anti_scam":
+                checked = " checked" if cfg.get("scam_link_protection_enabled", False) else ""
+                settings_html += '<h3>🎣 Anti-Scam</h3><div class="check"><input type="checkbox" id="scam_link_protection_enabled" name="scam_link_protection_enabled"' + checked + '><label for="scam_link_protection_enabled">Scam-Links und verdächtige Domains erkennen</label></div>'
+                settings_html += '<label for="link_blocked_domains">Gesperrte Domains (eine pro Zeile)</label><small>Zum Beispiel: example.invalid · Maximal 100 Domains</small><textarea id="link_blocked_domains" name="link_blocked_domains" maxlength="10000">' + html.escape("\n".join(cfg.get("link_blocked_domains", []) or [])) + '</textarea>'
+            if protection_module == "anti_link":
+                checked = " checked" if cfg.get("link_protection_enabled", False) else ""
+                settings_html += '<h3>🧱 Anti-Link</h3><div class="check"><input type="checkbox" id="link_protection_enabled" name="link_protection_enabled"' + checked + '><label for="link_protection_enabled">Link-Schutz aktivieren</label></div>'
+                checked = " checked" if cfg.get("webhook_link_protection_enabled", False) else ""
+                settings_html += '<div class="check"><input type="checkbox" id="webhook_link_protection_enabled" name="webhook_link_protection_enabled"' + checked + '><label for="webhook_link_protection_enabled">Links in Webhook-Nachrichten erkennen</label></div>'
+            if protection_module != "automod":
+                settings_html += (
+                    '<div class="notice" style="margin-bottom:18px"><strong>One control panel for your server protection.</strong> '
+                    'Enable the protections you need, choose one response per system, and set a timeout only when Timeout is selected. '
+                    'All settings are saved for this Discord server.</div>'
+                    '<style>'
+                    '.protection-group{margin:18px 0;padding:16px;border:1px solid var(--border);border-radius:16px;background:rgba(127,127,127,.035)}'
+                    '.protection-group h3{margin:0 0 6px}.protection-group>p{margin:0 0 14px}'
+                    '.protection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}'
+                    '.protection-card{padding:14px;border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.045);min-width:0}'
+                    '.protection-card h4{margin:0 0 5px;font-size:15px}.protection-card p{font-size:12px;color:var(--muted);margin:0 0 12px;min-height:32px}'
+                    '.protection-card label{display:block;font-size:12px;font-weight:700;margin:8px 0 5px}'
+                    '.protection-card select,.protection-card input[type=number]{width:100%;box-sizing:border-box}'
+                    '.protection-timeout[hidden]{display:none}'
+                    '</style>'
+                )
+                for key in ("anti_nuke_enabled", "anti_raid_enabled"):
+                    if protection_module and key != ("anti_nuke_enabled" if protection_module == "anti_nuke" else "anti_raid_enabled"):
+                        continue
+                    if protection_module and protection_module not in {"anti_nuke", "anti_raid"}:
+                        continue
+                    label = BOOL_SETTINGS[key]
+                    checked = " checked" if cfg.get(key, False) else ""
+                    settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">{html.escape(label)}</label></div>'
+                protection_groups = [
+                    ("💬 Message protection", "Detects disruptive message patterns and suspicious content.", [
+                        ("anti_spam_action", "Anti-Spam", "Detects repeated or unsolicited messages.", "timeout", "anti_spam_timeout_minutes", 2),
+                        ("anti_flood_action", "Anti-Flood", "Detects rapid message bursts in a short period.", "timeout", "anti_flood_timeout_minutes", 2),
+                        ("anti_scam_action", "Anti-Scam", "Detects suspicious scam content and malicious links.", "warn", "anti_scam_timeout_minutes", 5),
+                    ]),
+                    ("🔗 Link & invite protection", "Control how suspicious links and unauthorized invites are handled.", [
+                        ("anti_invite_action", "Anti-Invite", "Detects Discord invite links that are not allowed.", "warn", "anti_invite_timeout_minutes", 5),
+                        ("anti_link_action", "Anti-Link / Webhook", "Checks links posted by members and webhooks.", "warn", "anti_link_timeout_minutes", 5),
+                    ]),
+                    ("🛡️ Member & server protection", "Protect members, roles, and the server during suspicious activity.", [
+                        ("anti_ping_action", "Ping Protection", "Detects mentions of protected users or roles.", "warn", "anti_ping_timeout_minutes", 5),
+                        ("anti_alt_action", "Anti-Alt", "Responds to newly created accounts based on your configured checks.", "warn", "anti_alt_timeout_minutes", 5),
+                        ("raid_action", "Anti-Raid", "Responds to bursts of new members during a raid event.", "timeout", "raid_timeout_minutes", 10),
+                        ("anti_nuke_action", "Anti-Nuke", "Responds to suspicious destructive server actions.", "kick", "anti_nuke_timeout_minutes", 5),
+                    ]),
+                ]
+                for group_title, group_help, systems in protection_groups:
+                    if protection_module:
+                        systems = [item for item in systems if {"anti_spam_action":"anti_spam","anti_flood_action":"anti_flood","anti_scam_action":"anti_scam","anti_invite_action":"anti_invite","anti_link_action":"anti_link","anti_ping_action":"ping","anti_alt_action":"anti_alt","raid_action":"anti_raid","anti_nuke_action":"anti_nuke"}.get(item[0]) == protection_module]
+                        if not systems:
+                            continue
+                    settings_html += f'<section class="protection-group"><h3>{group_title}</h3><p class="muted">{group_help}</p><div class="protection-grid">'
+                    for key, label, description, default_action, timeout_key, default_minutes in systems:
+                        selected_action = str(cfg.get(key, default_action)).lower()
+                        if selected_action not in {"warn", "timeout", "kick", "ban"}:
+                            selected_action = default_action
+                        try:
+                            minutes = max(1, min(1440, int(cfg.get(timeout_key, default_minutes) or default_minutes)))
+                        except (TypeError, ValueError):
+                            minutes = default_minutes
+                        settings_html += (
+                            f'<article class="protection-card" id="protection-{key}"><h4>{label}</h4><p>{description}</p>'
+                            f'<label for="{key}">When detected</label><select class="protection-action" id="{key}" name="{key}" data-timeout="{timeout_key}">'
+                        )
+                        for action_value, action_label in (("warn", "Warn"), ("timeout", "Timeout"), ("kick", "Kick"), ("ban", "Ban")):
+                            selected = " selected" if selected_action == action_value else ""
+                            settings_html += f'<option value="{action_value}"{selected}>{action_label}</option>'
+                        timeout_hidden = "" if selected_action == "timeout" else " hidden"
+                        settings_html += (
+                            f'</select><div class="protection-timeout"{timeout_hidden}>'
+                            f'<label for="{timeout_key}">Timeout duration (minutes)</label>'
+                            f'<input id="{timeout_key}" name="{timeout_key}" type="number" min="1" max="1440" value="{minutes}" required>'
+                            '</div>'
+                        )
+                        threshold_key = {"raid_action": "raid_threshold", "anti_nuke_action": "anti_nuke_threshold"}.get(key)
+                        if threshold_key:
+                            threshold_meta = NUMBER_SETTINGS[threshold_key]
+                            threshold_value = max(threshold_meta["min"], min(threshold_meta["max"], int(cfg.get(threshold_key, threshold_meta["default"]) or threshold_meta["default"])))
+                            settings_html += f'<label for="{threshold_key}">{html.escape(threshold_meta["label"])}</label><input id="{threshold_key}" name="{threshold_key}" type="number" min="{threshold_meta["min"]}" max="{threshold_meta["max"]}" value="{threshold_value}" required><small>{html.escape(threshold_meta["help"])}</small>'
+                        whitelist_slug = {"raid_action": "anti_raid", "anti_ping_action": "ping"}.get(key, key.removesuffix("_action"))
+                        settings_html += '<h5>Whitelist – nur ' + label + '</h5>'
+                        settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":roles", roles, cfg.get(f"protection_{whitelist_slug}_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-" + whitelist_slug + "-roles")
+                        settings_html += _whitelist_picker("protection_whitelist:" + whitelist_slug + ":channels", channels, cfg.get(f"protection_{whitelist_slug}_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-" + whitelist_slug + "-channels")
+                        settings_html += '</article>'
+                    settings_html += '</div></section>'
+                settings_html += (
+                    '<script>'
+                    'document.querySelectorAll(".protection-action").forEach(select=>{'
+                    'const update=()=>{const box=select.parentElement.querySelector(".protection-timeout");'
+                    'if(box){box.hidden=select.value!=="timeout";}};'
+                    'select.addEventListener("change",update);update();});'
+                    '</script>'
+                )
+                if not protection_module or protection_module == "anti_alt":
+                    from security_suite import guild_state as security_guild_state
+                    secure_cfg = security_guild_state(guild.id)
+                    settings_html += '<section class="protection-group"><h3>⚙️ Advanced security settings</h3><p class="muted">Additional checks, verification roles, logging, and custom blocked domains.</p>'
+                    if not protection_module or protection_module == "anti_alt":
+                        key = "secure_alt_alerts_enabled"
+                        checked = " checked" if secure_cfg.get("alt_alerts_enabled", False) else ""
+                        settings_html += f'<div class="check"><input type="checkbox" id="{key}" name="{key}"{checked}><label for="{key}">Enable alerts for very new accounts</label></div>'
+                        alt_days = max(1, min(365, int(secure_cfg.get("alt_min_days", 7) or 7)))
+                        settings_html += f'<label for="secure_alt_min_days">Minimum account age for alerts (days)</label><input id="secure_alt_min_days" name="secure_alt_min_days" type="number" min="1" max="365" value="{alt_days}" required>'
+
+                    if not protection_module:
+                        settings_html += '<label for="secure_verify_channel">Verification channel (Secure Verify)</label><select id="secure_verify_channel" name="secure_verify_channel">' + options(channels, secure_cfg.get("verify_channel_id")) + '</select>'
+                        settings_html += '<label for="secure_verified_role">Verified role</label><select id="secure_verified_role" name="secure_verified_role">' + options(roles, secure_cfg.get("verified_role_id")) + '</select>'
+                        settings_html += '<label for="secure_unverified_role">Unverified role</label><select id="secure_unverified_role" name="secure_unverified_role">' + options(roles, secure_cfg.get("unverified_role_id")) + '</select>'
+
+                    settings_html += '</section>'
+
         if request.args.get("saved") == "1":
             settings_html += '<div class="notice">✅ Changes saved successfully.</div>'
         settings_html += '<div style="display:flex;justify-content:flex-end;margin-top:18px"><button type="submit">💾 Save changes</button></div>'
@@ -5599,27 +8865,77 @@ def guild_page(guild_id):
                 log_db = {}
             log_cfg = log_db.get(gid, {})
             log_enabled = " checked" if log_cfg.get("enabled", False) else ""
+            all_in_one = bool(log_cfg.get("all_in_one", True))
+            all_in_one_checked = " checked" if all_in_one else ""
             log_channel = options(channels, log_cfg.get("channel_id"))
+            saved_log_channels = log_cfg.get("channels") if isinstance(log_cfg.get("channels"), dict) else {}
+            category_defs = [
+                ("messages", "💬 Nachrichten", "Nachrichten bearbeitet/gelöscht, Reaktionen und Pins"),
+                ("members", "👥 Mitglieder", "Beitritte, Austritte, Kicks, Bans, Nicknames, Timeouts und Rollen"),
+                ("roles", "🎭 Rollen", "Rollen erstellt, gelöscht und geändert"),
+                ("channels", "📁 Kanäle", "Kanäle erstellt, gelöscht, umbenannt und Berechtigungen"),
+                ("voice", "🔊 Voice & Stage", "Voice-Beitritte, Wechsel, Verlassen und Statusänderungen"),
+                ("invites", "🔗 Einladungen", "Einladungen erstellt und gelöscht"),
+                ("emojis", "😀 Emojis & Sticker", "Emojis und Sticker erstellt, gelöscht und geändert"),
+                ("threads", "🧵 Threads", "Threads erstellt, gelöscht und aktualisiert"),
+                ("webhooks", "🪝 Webhooks", "Webhook-Konfiguration geändert"),
+                ("integrations", "⚙️ Integrationen & Events", "Integrationen, AutoMod-Regeln und geplante Events"),
+                ("server", "🏠 Server", "Servereinstellungen und sonstige Serverereignisse"),
+            ]
+            saved_categories = log_cfg.get("categories") if isinstance(log_cfg.get("categories"), dict) else {}
+            category_html = ""
+            for key, label, description in category_defs:
+                checked = " checked" if saved_categories.get(key, True) else ""
+                selected_log_channel = saved_log_channels.get(key)
+                category_channel_options = options(channels, selected_log_channel)
+                category_html += (
+                    '<details class="protection-group" style="margin-top:9px"><summary style="cursor:pointer;font-weight:700">'
+                    + html.escape(label) + '</summary><p class="muted">' + html.escape(description) + '</p>'
+                    + '<div class="check"><input type="checkbox" id="log-category-' + key + '" name="log_category:' + key + '"' + checked + '>'
+                    + '<label for="log-category-' + key + '">Diese Kategorie protokollieren</label></div>'
+                    + '<label for="log-channel-' + key + '">Log-Kanal für diese Kategorie</label>'
+                    + '<select id="log-channel-' + key + '" name="log_channel:' + key + '">' + category_channel_options + '</select></details>'
+                )
             settings_html += (
                 '<section class="card" id="logging-settings" style="margin-top:22px">'
                 '<span class="pill">SERVER ACTIVITY</span>'
                 '<h2>📋 Discord-Logs</h2>'
-                '<p class="muted">Ein einziges zentrales Log-System für diesen Discord-Server. Ist es eingeschaltet, schreibt IronWolf die erkannten Serverereignisse automatisch in genau diesen Kanal: Nachrichten gelöscht/bearbeitet, Mitglieder beigetreten/verlassen/gekickt/gebannt, Voice beigetreten/verlassen/gewechselt, Rollen und Kanäle erstellt/gelöscht/geändert, Einladungen sowie Server- und Mitgliederänderungen. Ticket-Nachrichten werden aus Datenschutzgründen nicht mitgeloggt. Für möglichst vollständige Audit-Details benötigt der Bot „Audit-Log einsehen“.</p>'
+                '<p class="muted">Öffne eine Kategorie, um sie einzeln ein- oder auszuschalten. Ausgeschaltete Kategorien erzeugen keine Einträge. Ticket-Nachrichten werden aus Datenschutzgründen nicht mitgeloggt.</p>'
                 '<form method="post">' + _csrf_field() +
                 '<input type="hidden" name="action" value="server_logs_simple">'
                 '<div class="check"><input type="checkbox" id="server-logs-enabled-simple" name="enabled"' + log_enabled + '>'
-                '<label for="server-logs-enabled-simple">Logs aktivieren</label></div>'
-                '<label for="server-logs-channel-simple">Log-Kanal</label>'
-                '<select id="server-logs-channel-simple" name="channel_id">' + log_channel + '</select>'
-                '<button type="submit">💾 Speichern</button></form></section>'
+                '<label for="server-logs-enabled-simple">Gesamtes Log-System aktivieren</label></div>'
+                '<div class="check"><input type="checkbox" id="server-logs-all-in-one" name="all_in_one"' + all_in_one_checked + '>'
+                '<label for="server-logs-all-in-one">Alle Log-Kategorien in einem Kanal sammeln</label></div>'
+                '<div id="server-logs-common-channel" style="' + ('display:block' if all_in_one else 'display:none') + '">'
+                '<label for="server-logs-channel-simple">Gemeinsamer Log-Kanal</label>'
+                '<select id="server-logs-channel-simple" name="channel_id">' + log_channel + '</select></div>'
+                '<h3 style="margin-top:18px">Log-Kategorien</h3>' + category_html +
+                '<script>const allLogs=document.getElementById("server-logs-all-in-one");const commonLog=document.getElementById("server-logs-common-channel");if(allLogs&&commonLog){allLogs.addEventListener("change",()=>{commonLog.style.display=allLogs.checked?"block":"none";});}</script>'
+                '<button type="submit" style="margin-top:16px">💾 Log-Einstellungen speichern</button></form></section>'
             )
             if request.args.get("saved") == "1":
                 settings_html += '<div class="notice">✅ Log-Einstellungen gespeichert.</div>'
+            notruf_saved = cfg.get("notruf_hamburg") if isinstance(cfg.get("notruf_hamburg"), dict) else {}
+            notruf_channel_options = options(channels, notruf_saved.get("channel_id"))
+            notruf_status = '<div class="notice">✅ Ein Discord-Webhook ist gespeichert.</div>' if notruf_saved.get("webhook_url") else '<p class="muted">Noch kein Webhook hinterlegt.</p>'
+            saved_notice = {"notruf_saved": "✅ Notruf-Hamburg-Webhook und Zielkanal gespeichert.", "notruf_test": "✅ Testnachricht wurde über den Webhook gesendet.", "notruf_removed": "✅ Notruf-Hamburg-Webhook entfernt."}.get(request.args.get("saved"), "")
+            settings_html += (
+                '<section class="card" id="notruf-hamburg" style="margin-top:22px">'
+                '<span class="pill">NOTRUF HAMBURG</span><h2>🚨 Notruf Hamburg · Discord-Webhook</h2>'
+                '<p class="muted">Füge den Discord-Webhook ein, den du beim Kauf des Notruf-Hamburg-Pakets erhalten hast, und wähle den zugehörigen Zielkanal. Discord-Webhooks sind fest an einen Kanal gebunden; der ausgewählte Kanal muss deshalb zum Webhook passen.</p>'
+                + notruf_status + (('<div class="notice">' + saved_notice + '</div>') if saved_notice else '') +
+                '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="notruf_hamburg_save">'
+                '<label for="notruf_webhook_url">Notruf-Hamburg-Webhook-URL</label>'
+                '<input id="notruf_webhook_url" name="notruf_webhook_url" type="password" autocomplete="new-password" placeholder="' + ('Gespeicherter Webhook bleibt unverändert, wenn das Feld leer bleibt' if notruf_saved.get("webhook_url") else 'https://discord.com/api/webhooks/...') + '">'
+                '<label for="notruf_channel_id">Discord-Zielkanal</label><select id="notruf_channel_id" name="notruf_channel_id" required>' + notruf_channel_options + '</select>'
+                '<div class="check"><input type="checkbox" id="remove_notruf_webhook" name="remove_notruf_webhook"><label for="remove_notruf_webhook">Gespeicherten Webhook entfernen</label></div>'
+                '<button type="submit">💾 Notruf-Einstellungen speichern</button></form>'
+                + ('<form method="post" style="margin-top:10px">' + _csrf_field() + '<input type="hidden" name="action" value="notruf_hamburg_test"><button class="secondary" type="submit">🧪 Testnachricht senden</button></form>' if notruf_saved.get("webhook_url") else '')
+                + '<p class="muted">Die Webhook-URL wird vertraulich gespeichert und auf der Website nicht wieder angezeigt. Der Test prüft die Verbindung und sendet eine Testnachricht.</p></section>'
+            )
         if section == "roles":
             settings_html += '<section class="card"><h3>＋ Create Discord role</h3><p class="muted">Creates a Discord role on your server. You can then select it as a role button in the Message Builder.</p><form method="post" action="/guild/' + gid + '/roles/create">' + _csrf_field() + '<label for="role_name">Role name</label><input id="role_name" name="role_name" maxlength="100" required placeholder="z. B. Gaming, Ankündigungen oder Verifiziert"><label for="role_color">Role color</label><input id="role_color" name="role_color" type="color" value="#5865F2" style="height:48px;padding:5px"><button type="submit">🎭 Create Discord role</button></form></section>'
-    if section == "invite_tracker":
-        # Keep this page focused: skip overview cards, audit widgets, command scans and module discovery.
-        return _render(guild.name + " · Invite Tracker", settings_html)
     module_records = _module_records(guild.id)
     modules_html = '<section class="card" id="modules"><h2>🧩 Enable/disable modules</h2><p class="muted">Applies only to this server. A disabled module blocks its commands; other servers remain unchanged.</p><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="modules">'
     for item in module_records:
@@ -5631,13 +8947,12 @@ def guild_page(guild_id):
     module_form = '<section class="card" id="module-template"><h2>🛠️ Create module template</h2><p class="muted">Creates a downloadable, safe discord.py cog template. The file is not loaded automatically.</p><form method="post" action="/create-module">' + _csrf_field() + f'<input type="hidden" name="guild_id" value="{gid}"><label for="module_name">Module name</label><input id="module_name" name="module_name" type="text" required maxlength="40" pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="mein_modul"><label for="description">Description</label><input id="description" name="description" type="text" maxlength="120" placeholder="What does this module do?"><label for="command_name">Example command</label><input id="command_name" name="command_name" type="text" maxlength="32" pattern="[a-z][a-z0-9-]*" value="mein-modul" required><button type="submit">Create template</button></form></section>'
     section_links = [
         ("general", "⚙️ Welcome & General", "General server settings"),
-        ("invite_tracker", "📨 Invite Tracker", "Enable invite tracking and choose its log channel"),
-        ("channels", "📡 Channels & Logs", "Log-, Ticket-, Vorschlags- und Verifizierungskanäle"),
-        ("roles", "🎭 Roles", "Support- und Sicherheitsrollen konfigurieren"),
+        ("channels", "📡 Channels & Logs", "Configure logging, tickets, suggestions, and verification channels"),
+        ("roles", "🎭 Roles", "Configure support and security roles"),
         ("voice", "🔊 Temporary Voice Channels", "Trigger und Zielkategorie für temporäre Räume"),
     ]
     settings_cards = ''.join('<a class="card dashboard-card" href="/guild/' + gid + '?section=' + key + '"><h2>' + title + '</h2><p>' + desc + '</p><span class="card-link">Open settings →</span></a>' for key, title, desc in section_links)
-    if section != "overview" and section not in {"general", "invite_tracker", "channels", "roles", "voice", "security", "timezone", "modules", "template"}:
+    if section != "overview" and section not in {"general", "channels", "roles", "voice", "security", "timezone", "modules", "template"}:
         section = "overview"
     popular = [
         ("👋", "Welcome & Goodbye", "Welcome messages and private DMs", "/welcome"),
@@ -5659,6 +8974,7 @@ def guild_page(guild_id):
             ("📝", "Applications", "Manage member and staff applications", "/applications"),
             ("🎟️", "Support Tickets", "Ticket panels and support teams", "/tickets"),
             ("🆘", "Quick Support", "Automatic support-team pings in tickets", "/quick-support"),
+            ("📨", "Invite Tracker (Free)", "Track member invitations and rewards", "?section=general#settings-panel"),
         ]),
         ("🎭 Roles & Member Access", [
             ("🎭", "AutoRole", "Assign roles automatically to new members", "/auto-role"),
@@ -5688,8 +9004,7 @@ def guild_page(guild_id):
             ("⏱️", "Shift Management", "Track staff shifts", "/shifts"),
         ]),
         ("🤖 AI & Creativity", [
-            ("🧠", "AI Assistant", "Manage AI ticket replies and server knowledge", "/ai"),
-            ("🖼️", "Image Generation", "Generate images from dashboard prompts", "/image-generator"),
+            ("🧠", "AI Assistant", "Configure the server knowledge assistant and its dedicated response channel", "/ai"),
         ]),
         ("🎮 Gaming & Community Fun", [
             ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
@@ -5706,13 +9021,9 @@ def guild_page(guild_id):
             ("🗄️", "Backup & Restore", "Export and restore server settings", "/backup"),
             ("🧩", "Module Manager", "Enable or disable bot modules", "?section=modules"),
             ("🛠️", "Module Templates", "Create a downloadable module starter", "?section=template"),
-            ("🪪", "Member ID Cards", "Member identity cards", "/ausweis"),
         ]),
         ("👑 Premium Modules", [
             ("✨", "Premium Overview", "View premium features and availability", "/premium"),
-            ("🎟️", "Ticket System Pro", "Advanced ticket-system features", "/tickets"),
-            ("🛡️", "Security Pro", "Premium security command controls", "/commands"),
-            ("📨", "Invite Tracker", "Track member invitations", "?section=invite_tracker#settings-panel"),
             ("📊", "WolfAnalytics", "Advanced server analytics", "/wolfanalytics"),
         ]),
     ]
@@ -5722,12 +9033,9 @@ def guild_page(guild_id):
         for icon, title, description, suffix in items:
             premium_feature_by_suffix = {
                 "/ai": "ticket", "/tickets": "ticket", "/branding": "branding",
-                "/custom-bot": "custom_bot", "/commands": "security",
-                "/automation": "automation", "?section=general#settings-panel": "invite_tracker",
-                "/server-boost": "server_boost", "/applications": "applications",
-                "/shifts": "shift_tracker", "/auto-nickname": "auto_nickname",
-                "?section=invite_tracker#settings-panel": "invite_tracker",
-                "/auto-role": "auto_role", "/wolfanalytics": "wolfanalytics",
+                "/custom-bot": "custom_bot",
+                "/automation": "automation", "/applications": "applications",
+                "/wolfanalytics": "wolfanalytics",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
             locked = bool(premium_feature and not guild_has_feature(cfg, premium_feature))
@@ -5746,7 +9054,7 @@ def guild_page(guild_id):
     command_records = _command_records(guild.id)
     metrics = (("Modules", len(module_records)), ("Active modules", sum(1 for item in module_records if item["enabled"])), ("Active commands", sum(1 for item in command_records if item["enabled"])), ("Disabled commands", sum(1 for item in command_records if not item["enabled"])))
     if section == "timezone":
-        body = '<section class="card"><h1>🌐 Bot-Einstellungen</h1><p class="muted">Hier kannst du ausschließlich die Zeitzone und die Sprache des Bots für diesen Discord-Server festlegen.</p></section>'
+        body = '<section class="card"><h1>🌐 Bot Settings</h1><p class="muted">Configure the time zone and bot language for this Discord server.</p></section>'
     else:
         body = '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · CONTROL PANEL</span><h1>🐺 ' + html.escape(guild.name) + '</h1><p>Your server, organized. Manage community, security and automation from one place.</p><small>SERVER ID · ' + gid + '</small></section>'
         body += '<div class="iw-metrics">' + "".join('<div><small>' + label + '</small><strong>' + str(value) + '</strong></div>' for label, value in metrics) + '</div>'
@@ -5762,7 +9070,7 @@ def guild_page(guild_id):
                 changed_at = datetime.fromisoformat(str(entry.get("timestamp", "")).replace("Z", "+00:00"))
                 changed_label = changed_at.astimezone().strftime("%d.%m.%Y · %H:%M")
             except (TypeError, ValueError):
-                changed_label = "Zeitpunkt unbekannt"
+                changed_label = "Unknown time"
             change_rows.append(
                 '<div class="row"><div><strong>' + html.escape(str(entry.get("action", "Änderung"))[:100]) +
                 '</strong><br><small>' + html.escape(str(entry.get("details", ""))[:300]) +
@@ -5773,8 +9081,8 @@ def guild_page(guild_id):
         else:
             body += '<section class="card"><h2>🧾 Was wurde zuletzt gemacht?</h2><p class="muted">Hier erscheinen Änderungen, sobald Einstellungen über das Dashboard gespeichert werden.</p><a href="/guild/' + gid + '/audit-log">Änderungsprotokoll öffnen →</a></section>'
     if section == "overview":
-        body += '<section class="iw-section"><div class="iw-heading"><div><span class="iw-kicker">SUPPORT CENTER</span><h2>🆘 Quick Support & AI</h2><p>Open either support module directly from the server dashboard.</p></div></div>' + module_cards([("🆘", "Quick Support", "Configure automatic support pings in tickets", "/quick-support"), ("🤖", "AI Assistant", "Manage AI ticket replies and server knowledge", "/ai")], True) + '</section>'
-        body += '<section class="iw-section" id="all-modules"><div class="iw-heading"><div><span class="iw-kicker">COMPLETE MODULE DIRECTORY</span><h2>🧩 All Server Modules</h2><p>Every available IronWolf module, grouped by function. Select a card to open its settings.</p></div></div>'
+        body += '<section class="iw-section"><div class="iw-heading"><div><span class="iw-kicker">SUPPORT CENTER</span><h2>🆘 Quick Support & AI</h2><p>Open either support module directly from the server dashboard.</p></div></div>' + module_cards([("🆘", "Quick Support", "Configure automatic support pings in tickets", "/quick-support"), ("🤖", "AI Assistant", "Configure the public AI assistant and server knowledge", "/ai")], True) + '</section>'
+        body += '<section class="iw-section" id="all-modules"><div class="iw-heading"><div><span class="iw-kicker">COMPLETE MODULE DIRECTORY</span><h2>🧩 All Server Modules</h2><p>Discover IronWolf features by category. Open any module to configure it for your server.</p></div></div>'
         for category_title, category_items in categories:
             body += '<section class="iw-category"><h2>' + category_title + '</h2>' + module_cards(category_items) + '</section>'
     # Render the selected section immediately after the server summary. Previously
@@ -5793,37 +9101,46 @@ def guild_page(guild_id):
 
 @app.route("/guild/<guild_id>/security-center")
 def guild_security_center(guild_id):
-    """Central entry point for all dashboard-based security controls."""
+    """Open the unified protection settings from the Security Center entry."""
     guild, response = _authorized_guild(guild_id)
     if response:
         return response
     gid = str(guild.id)
-    sections = [
-        ("🧪", "Security Lab", "Sicherheitsprüfungen und Berichte", "security-lab"),
-        ("🧱", "Protection Settings", "Anti-Raid, Anti-Nuke und Link-Schutz", "wolfshield"),
-        ("🍯", "Honeypot", "Fangkanal und Reaktion auf verdächtige Aktionen", "honeypot"),
-        ("📡", "Ping Protection", "Geschützte Rollen und Mitglieder vor unerwünschten Erwähnungen", "ping-protection"),
-        ("🔐", "Verification", "Verifizierungskanäle und Rollen", "verification"),
+    items = [
+        ("🚨", "Anti-Raid", "Erkennt ungewöhnliche Beitrittswellen und schützt vor Raids.", f"/guild/{gid}?section=security&module=anti_raid#settings-panel"),
+        ("💥", "Anti-Nuke", "Schützt Rollen, Kanäle und Serverstruktur vor zerstörerischen Aktionen.", f"/guild/{gid}?section=security&module=anti_nuke#settings-panel"),
+        ("🛡️", "Spam & Flood Protection", "Kombiniert AutoMod, Anti-Spam und Anti-Flood in einem starken Schutzmodul.", f"/guild/{gid}?section=security&module=automod#settings-panel"),
+        ("📋", "Security Log", "Konfiguriert globale und individuelle Log-Kanäle für alle Sicherheitssysteme.", f"/guild/{gid}?section=security&module=security_log#settings-panel"),
+        ("🎣", "Anti-Scam", "Erkennt verdächtige Scam-Inhalte und schädliche Links.", f"/guild/{gid}?section=security&module=anti_scam#settings-panel"),
+        ("🔗", "Anti-Invite", "Kontrolliert unerlaubte Discord-Einladungslinks.", f"/guild/{gid}?section=security&module=anti_invite#settings-panel"),
+        ("🧱", "Anti-Link / Webhook", "Kontrolliert Links und Nachrichten von Webhooks.", f"/guild/{gid}?section=security&module=anti_link#settings-panel"),
+        ("📡", "Ping Protection", "Schützt ausgewählte Nutzer und Rollen vor Mention-Spam.", f"/guild/{gid}?section=security&module=ping#settings-panel"),
+        ("👤", "Anti-Alt", "Prüft neue Accounts und verdächtige Beitritte.", f"/guild/{gid}?section=security&module=anti_alt#settings-panel"),
+        ("🍯", "Honeypot", "Konfiguriert geschützte Köder-Kanäle.", f"/guild/{gid}/honeypot"),
+        ("🧪", "Security Lab", "Führt sichere, nicht-destruktive Sicherheitschecks aus.", f"/guild/{gid}/security-lab"),
     ]
-    cards = []
-    for icon, title, description, endpoint in sections:
-        cards.append(
-            '<a class="card" style="display:block;text-decoration:none" href="/guild/' + gid + '/' + endpoint + '">'
-            '<h2>' + icon + ' ' + html.escape(title) + '</h2><p class="muted">'
-            + html.escape(description) + '</p><strong>Öffnen →</strong></a>'
-        )
-    body = (
-        '<section class="card hero"><span class="pill">IRONWOLF · SECURITY</span>'
-        '<h1>🛡️ Security Center</h1><p>Alle Sicherheitsbereiche dieses Servers sind hier zentral erreichbar. '
-        'Jeder Bereich hat seine eigene Konfiguration; Serverrechte und CSRF-Schutz bleiben aktiv.</p></section>'
-        '<div class="grid">' + ''.join(cards) + '</div>'
-        '<section class="card"><h2>🔒 Kanal-Lockdown & Backups</h2>'
-        '<p>Lockdown, Entsperren und Server-Backups sind derzeit weiterhin über die Discord-Befehle '
-        '<code>/secure-lockdown</code>, <code>/secure-unlock</code>, <code>/secure-backup</code> und '
-        '<code>/secure-backup-list</code> verfügbar. Diese Aktionen werden nicht automatisch beim Öffnen der Seite ausgeführt.</p></section>'
-        '<p><a href="/guild/' + gid + '">← Zur Serverübersicht</a></p>'
+    cards = ''.join(
+        '<a class="security-menu-card" href="' + href + '"><span class="security-menu-icon">' + icon +
+        '</span><span><strong>' + html.escape(title) + '</strong><small>' + html.escape(description) +
+        '</small></span><span class="security-menu-arrow">↗</span></a>'
+        for icon, title, description, href in items
     )
-    return _page("Security Center", body)
+    body = (
+        '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · SECURITY CENTER</span>'
+        '<h1>🛡️ Security & Protection</h1>'
+        '<p>Wähle ein Schutzmodul aus, um dessen Einstellungen direkt zu öffnen.</p></section>'
+        '<style>.security-menu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px;margin-top:22px}'
+        '.security-menu-card{display:flex;align-items:center;gap:14px;min-height:94px;padding:17px;border:1px solid var(--border);'
+        'border-radius:15px;background:linear-gradient(145deg,rgba(91,141,255,.10),rgba(127,127,127,.035));'
+        'text-decoration:none;color:var(--text);transition:transform .18s,border-color .18s}'
+        '.security-menu-card:hover{transform:translateY(-2px);border-color:var(--accent)}'
+        '.security-menu-icon{font-size:27px}.security-menu-card strong{display:block;font-size:15px}'
+        '.security-menu-card small{display:block;color:var(--muted);font-size:12px;margin-top:5px;line-height:1.45}'
+        '.security-menu-arrow{margin-left:auto;color:var(--accent);font-size:18px}</style>'
+        '<section class="security-menu-grid">' + cards + '</section>'
+        '<p style="margin-top:22px"><a class="button secondary" href="/guild/' + gid + '">← Zur Serverübersicht</a></p>'
+    )
+    return _render(guild.name + " · Security Center", body)
 
 
 @app.route("/guild/<guild_id>/security-lab", methods=["GET", "POST"])
@@ -5953,7 +9270,7 @@ def guild_honeypot(guild_id):
         valid_channels = {str(ch.id): ch for ch in guild.text_channels}
         if channel_raw not in valid_channels:
             abort(400, "Bitte wähle einen gültigen Honeypot-Textkanal.")
-        if action not in {"ban", "kick", "timeout"}:
+        if action not in {"warn", "ban", "kick", "timeout"}:
             abort(400, "Ungültige Schutzaktion.")
         if not message or len(message) > 1900:
             abort(400, "Die Honeypot-Nachricht muss zwischen 1 und 1900 Zeichen lang sein.")
@@ -5965,6 +9282,14 @@ def guild_honeypot(guild_id):
         cfg["honeypot_action"] = action
         cfg["honeypot_message"] = message
         cfg["honeypot_enabled"] = enabled
+        valid_roles = {str(role.id) for role in guild.roles if not role.is_default() and not role.managed}
+        valid_channels = {str(ch.id) for ch in guild.text_channels}
+        selected_roles = list(dict.fromkeys(request.form.getlist("honeypot_whitelist_roles")))[:100]
+        selected_channels = list(dict.fromkeys(request.form.getlist("honeypot_whitelist_channels")))[:100]
+        if any(value not in valid_roles for value in selected_roles) or any(value not in valid_channels for value in selected_channels):
+            abort(400, "Ungültige Honeypot-Whitelist-Auswahl.")
+        cfg["protection_honeypot_whitelist_role_ids"] = [int(value) for value in selected_roles]
+        cfg["protection_honeypot_whitelist_channel_ids"] = [int(value) for value in selected_channels]
         _save_json(data_path("config.json"), _config)
         _audit_dashboard_change(guild.id, "Honeypot-Modul", session.get("user_id"), f"Honeypot {'aktiviert' if enabled else 'deaktiviert'}; Kanal #{channel.name}; Aktion {action}")
         if request.form.get("action") == "publish":
@@ -5976,10 +9301,11 @@ def guild_honeypot(guild_id):
                     timestamp=datetime.now(timezone.utc),
                 )
                 embed.add_field(name="Ausgewählte Aktion", value=str(cfg.get("honeypot_action", "kick")).upper(), inline=False)
-                stats = _config.setdefault("honeypot_stats", {}).setdefault(str(guild.id), {"ban": 0, "kick": 0, "timeout": 0})
+                stats = _config.setdefault("honeypot_stats", {}).setdefault(str(guild.id), {"ban": 0, "kick": 0, "timeout": 0, "warn": 0})
                 embed.add_field(name="🍯 Zähler · Ban", value=str(stats.get("ban", 0)), inline=True)
                 embed.add_field(name="👢 Zähler · Kick", value=str(stats.get("kick", 0)), inline=True)
                 embed.add_field(name="⏳ Zähler · Timeout", value=str(stats.get("timeout", 0)), inline=True)
+                embed.add_field(name="⚠️ Zähler · Warnungen", value=str(stats.get("warn", 0)), inline=True)
                 embed.set_footer(text="Sicherheits-System · IronWolf")
                 posted = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
                 cfg["honeypot_message_id"] = posted.id
@@ -5998,7 +9324,7 @@ def guild_honeypot(guild_id):
         for cid, name in channels
     )
     action = str(cfg.get("honeypot_action", "kick")).lower()
-    action_options = ''.join('<option value="' + value + '"' + (' selected' if action == value else '') + '>' + label + '</option>' for value, label in [("kick", "Kick"), ("ban", "Ban"), ("timeout", "Timeout")])
+    action_options = ''.join('<option value="' + value + '"' + (' selected' if action == value else '') + '>' + label + '</option>' for value, label in [("warn", "Warnung"), ("kick", "Kick"), ("ban", "Ban"), ("timeout", "Timeout")])
     enabled = " checked" if cfg.get("honeypot_enabled", False) else ""
     message = html.escape(str(cfg.get("honeypot_message") or "🍯 **Honeypot aktiv**\nDieser Kanal dient der Sicherheitsüberwachung. Bitte hier nicht schreiben."))
     success = {"1": "Einstellungen gespeichert.", "published": "Honeypot-Nachricht veröffentlicht."}.get(request.args.get("saved", ""), "")
@@ -6010,6 +9336,10 @@ def guild_honeypot(guild_id):
     body += '<label for="honeypot_action">Aktion bei Nachricht</label><select id="honeypot_action" name="honeypot_action">' + action_options + '</select>'
     body += '<label for="honeypot_message">Nachricht für den Honeypot-Kanal</label><textarea id="honeypot_message" name="honeypot_message" maxlength="1900" rows="5" required>' + message + '</textarea>'
     body += '<div class="check"><input type="checkbox" id="honeypot_enabled" name="honeypot_enabled"' + enabled + '><label for="honeypot_enabled">Honeypot-Schutz aktivieren</label></div>'
+    body += '<h3>🍯 Honeypot-Whitelist</h3><p class="muted">Diese Ausnahmen gelten nur für Honeypot. Suche nach Namen und hake die gewünschten Einträge an.</p>'
+    honey_roles = _guild_roles(guild)
+    body += _whitelist_picker("honeypot_whitelist_roles", honey_roles, cfg.get("protection_honeypot_whitelist_role_ids", []), "Ausgenommene Rollen", "wl-honeypot-roles")
+    body += _whitelist_picker("honeypot_whitelist_channels", channels, cfg.get("protection_honeypot_whitelist_channel_ids", []), "Ausgenommene Kanäle", "wl-honeypot-channels")
     body += '<p class="muted">Hinweis: Die Schutzaktion wird nur auf normale Mitglieder angewendet; Serverinhaber und Administratoren werden vom vorhandenen Bot-Handler ausgenommen.</p>'
     body += '<button type="submit" name="action" value="save">💾 Einstellungen speichern</button> <button type="submit" name="action" value="publish" class="secondary">📨 Nachricht veröffentlichen</button></form></section>'
     body += '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serververwaltung</a></p>'
@@ -6825,15 +10155,15 @@ def guild_message_builder(guild_id):
         bot_member = guild.me
         if bot_member is None or not channel.permissions_for(bot_member).send_messages:
             abort(403, "Der Bot darf in diesem Kanal keine Nachrichten senden.")
-        content = request.form.get("message", "").strip()
-        title = request.form.get("embed_title", "").strip()[:256]
-        description = request.form.get("embed_description", "").strip()[:4000]
+        content = request.form.get("message", "")  # Preserve the exact text entered by the dashboard user.
+        title = request.form.get("embed_title", "")[:256]  # Preserve user-entered whitespace and line breaks.
+        description = request.form.get("embed_description", "")[:4000]  # Preserve user-entered whitespace and line breaks.
         embed_color = request.form.get("embed_color", "5865F2").strip().lstrip("#")
         if not re.fullmatch(r"[0-9a-fA-F]{6}", embed_color):
             abort(400, "Bitte eine gültige Embed-Farbe auswählen.")
         if len(content) > 2000:
             abort(400, "Die Nachricht darf höchstens 2000 Zeichen haben.")
-        if not content and not title and not description:
+        if not content.strip() and not title.strip() and not description.strip():
             abort(400, "Bitte gib Nachrichtentext oder Embed-Inhalt ein.")
         button_records = []
         labels = request.form.getlist("button_label")
@@ -6885,7 +10215,7 @@ def guild_message_builder(guild_id):
                     abort(400, "Ungültige Button-Farbe.")
                 button_records.append({"type": "role", "label": label, "role_id": role.id, "style": style})
         embed = None
-        if title or description:
+        if title.strip() or description.strip():
             embed = discord.Embed(title=title or None, description=description or None, color=int(embed_color, 16))
             embed.set_footer(text="IronWolf · Created by KingSnowy")
         view = _bot.build_dashboard_message_view(guild.id, button_records) if _bot and hasattr(_bot, "build_dashboard_message_view") else None
@@ -7116,9 +10446,133 @@ def guild_health_center(guild_id):
     return _render(guild.name + " · Systemzustand", body)
 
 
+
+@app.route("/guild/<guild_id>/server-backups", methods=["GET", "POST"])
+def guild_server_backups(guild_id):
+    """Per-server backup-code management for users with Manage Server access."""
+    guild, response = _authorized_guild(guild_id)
+    if response:
+        return response
+    from server_backup_manager import create_backup, list_backups, delete_backup
+
+    cfg = _guild_config(guild.id)
+    premium = guild_has_feature(cfg, "ticket")
+    limit = 10 if premium else 5
+    notice = ""
+    if request.method == "POST":
+        if not _csrf_ok():
+            abort(400, "CSRF validation failed. Please reload the page.")
+        action = request.form.get("action", "")
+        code = request.form.get("backup_code", "").strip().upper()
+        if action == "create":
+            try:
+                new_code = asyncio.run_coroutine_threadsafe(
+                    create_backup(guild, cfg, limit=limit, automatic=False), _bot.loop
+                ).result(timeout=240)
+            except ValueError as exc:
+                abort(400, str(exc))
+            except Exception as exc:
+                print(f"[SERVER BACKUP] Dashboard create failed for guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+                abort(500, "Could not create the backup. Check bot permissions and logs.")
+            notice = "New backup code: " + html.escape(str(new_code))
+            _audit_dashboard_change(guild.id, "Server backup code created", session.get("user_id"), "Code " + str(new_code))
+        elif action == "delete":
+            if not code or not delete_backup(code, guild_id=guild.id):
+                abort(404, "Backup code for this server was not found.")
+            notice = "Backup code " + html.escape(code) + " was deleted. The slot is now free."
+            _audit_dashboard_change(guild.id, "Server backup code deleted", session.get("user_id"), "Code " + code)
+        elif action == "toggle_auto":
+            enabled = request.form.get("auto_enabled") == "on"
+            if enabled and not premium:
+                abort(403, "Automatic server backups require Premium.")
+            cfg["server_backup_auto_enabled"] = bool(enabled)
+            _save_json(data_path("config.json"), _config)
+            notice = ("Automatic backups are enabled. A new code will be created every 6 hours."
+                      if enabled else "Automatic backups are disabled.")
+            _audit_dashboard_change(guild.id, "Automatic server backups changed", session.get("user_id"), str(enabled))
+        else:
+            abort(400, "Unknown backup action.")
+        cfg = _guild_config(guild.id)
+
+    records = list_backups(guild.id)
+    # Premium servers automatically purge redeemed/expired codes; Free servers keep
+    # them visible so an administrator can delete them manually.
+    if premium:
+        for expired in records:
+            if expired.get("used_at"):
+                delete_backup(expired.get("code"), guild_id=guild.id)
+        records = list_backups(guild.id)
+    auto_enabled = bool(premium and cfg.get("server_backup_auto_enabled", False))
+    rows = ""
+    for item in records:
+        code = html.escape(str(item.get("code", "")))
+        created = html.escape(str(item.get("created_at", "")[:19].replace("T", " ")))
+        kind = "Automatic" if item.get("automatic") else "Manual"
+        expired = bool(item.get("used_at"))
+        status = '<br><strong style="color:#d97706">Expired · already redeemed</strong>' if expired else ''
+        used_target = html.escape(str(item.get("used_in_guild_name") or item.get("used_in_guild_id") or "unknown server"))
+        if expired and item.get("used_at"):
+            status += '<br><small>Redeemed in: ' + used_target + '</small>'
+        rows += (
+            '<div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1">'
+            '<strong><code>' + code + '</code></strong> · ' + kind + status + '<br>'
+            '<small>' + created + ' UTC · ' + str(item.get("channel_count", 0)) + ' channels · '
+            + str(item.get("role_count", 0)) + ' roles · ' + str(item.get("member_count", 0))
+            + ' members</small></div>'
+            + '<form method="post" style="margin:0">' + _csrf_field()
+            + '<input type="hidden" name="action" value="delete">'
+            + '<input type="hidden" name="backup_code" value="' + code + '">'
+            + '<button type="submit" class="danger secondary">Delete code</button></form></div>'
+        )
+    if not rows:
+        rows = '<p class="muted">This server has no backup codes yet. Start with 0 of ' + str(limit) + ' codes.</p>'
+    notice_html = '<div class="notice">' + notice + '</div>' if notice else ""
+    auto_section = ""
+    if premium:
+        auto_section = (
+            '<section class="notice"><h2>⏱️ Automatic Backups</h2>'
+            '<p>When enabled, IronWolf creates a new backup code every 6 hours. '
+            'When the limit is reached, the oldest code for this server is automatically replaced.</p>'
+            '<form method="post">' + _csrf_field()
+            + '<input type="hidden" name="action" value="toggle_auto">'
+            + '<label><input type="checkbox" name="auto_enabled"'
+            + (' checked' if auto_enabled else '') + '> Automatic Backups aktivieren</label>'
+            '<button type="submit">Save settings</button></form></section>'
+        )
+    else:
+        auto_section = '<section class="notice"><h2>⏱️ Automatic Backups</h2><p>Available with Premium only. Free servers can create backup codes manually.</p></section>'
+    body = (
+        '<section class="card"><h1>🗄️ Server Backups</h1>'
+        '<p>Backup codes for <strong>' + html.escape(guild.name) + '</strong>. Only members with Manage Server or Administrator permissions can view this server’s codes.</p>'
+        + notice_html
+        + '<div class="grid"><div class="notice"><small>Maximum codes</small><h2>' + str(limit) + '</h2><small>'
+        + ('Premium' if premium else 'Free') + '</small></div>'
+        '<div class="notice"><small>Used slots</small><h2>' + str(len(records)) + ' / ' + str(limit) + '</h2><small>This server only</small></div></div>'
+        + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="create">'
+        + '<button type="submit">＋ Create backup code</button></form>'
+        + auto_section
+        + '<h2>Backup codes for this server</h2>' + rows
+        + '<p class="muted">Backup codes can only be created and deleted here in the dashboard. After a successful <code>/serverbackup</code> redemption, the code is marked as expired. Free servers delete expired codes manually; Premium servers have expired codes removed automatically.</p>'
+        + '<section class="notice"><h2>How to use Server Backups</h2>'
+        + '<ol><li>Click <strong>Create backup code</strong> to save the current server structure and settings.</li>'
+        + '<li>Keep the generated code safe. Each code belongs to this server and is visible only to its server managers.</li>'
+        + '<li>On the destination Discord server, run <code>/serverbackup</code> and enter the code. You need Manage Server or Administrator permission.</li>'
+        + '<li>Review the restoration log after the process finishes. Some Discord items may require additional permissions or manual setup.</li></ol>'
+        + '<h3>Bot eligibility</h3><p>Only bots that had already been in the source server for at least 30 days when the backup code was created are listed for re-inviting. Newer bots, or bots with no recorded join date, are excluded. Discord requires an authorized user to confirm each bot invitation; IronWolf cannot add other bots automatically.</p>'
+        + '<h3>Backup limits</h3><p>Free servers can keep up to 5 codes. Premium servers can keep up to 10 codes. Premium automatic backups run every 6 hours when enabled; when the limit is reached, the oldest code is replaced.</p></section>'
+        + '<p><a class="button secondary" href="/guild/' + str(guild.id) + '">Back to server overview</a></p></section>'
+    )
+    return _render(guild.name + " · Server Backups", body)
+
+
 @app.route("/guild/<guild_id>/backup", methods=["GET", "POST"])
 def guild_config_backup(guild_id):
-    """Export or explicitly restore a single server's dashboard configuration."""
+    """Legacy configuration export, restricted to the same web-admin-only access."""
+    login = _require_login()
+    if login:
+        return login
+    if str(session.get("user_id", "")) != str(PREMIUM_ADMIN_ID):
+        abort(403, "Backup-Funktionen sind ausschließlich für IronWolf-Web-Admins freigeschaltet.")
     guild, response = _authorized_guild(guild_id)
     if response:
         return response
@@ -7129,7 +10583,7 @@ def guild_config_backup(guild_id):
         actor = guild.get_member(int(session.get("user_id", "0")))
         if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
             abort(403, "Zum Wiederherstellen brauchst du Administrator- oder Server-verwalten-Rechte.")
-        if request.form.get("confirm_restore", "").strip() != "WIEDERHERSTELLEN":
+        if request.form.get("confirm_restore", "").strip().upper() not in {"RESTORE", "WIEDERHERSTELLEN"}:
             abort(400, "Gib WIEDERHERSTELLEN ein, um den Import ausdrücklich zu bestätigen.")
         uploaded = request.files.get("backup_file")
         if uploaded is None or not uploaded.filename:
@@ -7185,7 +10639,7 @@ def guild_config_backup(guild_id):
         '<p><a class="button" href="/guild/' + str(guild.id) + '/backup?download=1">⬇️ Backup herunterladen</a></p>'
         '<h2>Backup wiederherstellen</h2><form method="post" enctype="multipart/form-data">' + _csrf_field()
         + '<label for="backup_file">JSON-Sicherungsdatei</label><input id="backup_file" name="backup_file" type="file" accept=".json,application/json" required>'
-        + '<label for="confirm_restore">Bestätigung (WIEDERHERSTELLEN)</label><input id="confirm_restore" name="confirm_restore" required maxlength="30" autocomplete="off">'
+        + '<label for="confirm_restore">Confirmation (RESTORE)</label><input id="confirm_restore" name="confirm_restore" required maxlength="30" autocomplete="off">'
         + '<p class="notice">Achtung: Die aktuelle Serverkonfiguration wird ersetzt. Das globale Konfigurations- und Audit-Log anderer Server bleibt erhalten.</p>'
         + '<button type="submit" class="danger">Sicherung wiederherstellen</button></form>'
         '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/audit-log">Audit-Log öffnen →</a> '
@@ -7212,43 +10666,63 @@ def guild_statts(guild_id):
     premium_analytics = guild_has_feature(cfg, "wolfanalytics")
     analytics_stats = wolfanalytics_get_stats(guild.id, "30day") if premium_analytics else {"joins": 0, "leaves": 0, "messages": 0}
     cards = [
-        ("👥 Mitglieder", guild.member_count or len(guild.members)),
-        ("💬 Erfasste Nachrichten", message_total),
-        ("🎙️ Voice-Zeit", str(voice_seconds // 3600) + " Std."),
-        ("🟢 Aktive Mitglieder", active_users),
-        ("⌘ Aktivierte Befehle", sum(1 for item in commands if item.get("enabled"))),
-        ("🧩 Erkannte Module", len(modules)),
+        ("👥 Members", guild.member_count or len(guild.members)),
+        ("💬 Tracked messages", message_total),
+        ("🎙️ Voice time", str(voice_seconds // 3600) + " hrs"),
+        ("🟢 Active members", active_users),
+        ("⌘ Enabled commands", sum(1 for item in commands if item.get("enabled"))),
+        ("🧩 Detected modules", len(modules)),
     ]
     metric_html = "".join(
         '<div class="card"><small class="muted">' + html.escape(str(label)) + '</small><h2>' + html.escape(str(value)) + '</h2></div>'
         for label, value in cards
     )
     analytics_html = (
-        '<section class="card"><h2>📈 Aktivitätsanalyse · letzte 30 Tage</h2>'
-        '<div class="grid"><div class="card"><strong>👋 Beitritte</strong><h2>' + format(analytics_stats["joins"], ",") + '</h2></div>'
-        '<div class="card"><strong>🚪 Austritte</strong><h2>' + format(analytics_stats["leaves"], ",") + '</h2></div>'
-        '<div class="card"><strong>💬 Nachrichten</strong><h2>' + format(analytics_stats["messages"], ",") + '</h2></div></div>'
-        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/wolfanalytics">Diagramme & Zeiträume öffnen →</a></p></section>'
+        '<section class="card"><h2>📈 Activity analysis · last 30 days</h2>'
+        '<div class="grid"><div class="card"><strong>👋 Joins</strong><h2>' + format(analytics_stats["joins"], ",") + '</h2></div>'
+        '<div class="card"><strong>🚪 Leaves</strong><h2>' + format(analytics_stats["leaves"], ",") + '</h2></div>'
+        '<div class="card"><strong>💬 Messages</strong><h2>' + format(analytics_stats["messages"], ",") + '</h2></div></div>'
+        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/wolfanalytics">Open charts & periods →</a></p></section>'
         if premium_analytics else
-        '<section class="card"><h2>📈 Erweiterte Aktivitätsanalyse</h2><p>Beitritte, Austritte, Nachrichtenverlauf und Diagramme sind mit WolfAnalytics Premium verfügbar.</p>'
-        '<a class="button secondary" href="/guild/' + str(guild.id) + '/premium">✨ Premium verwalten</a></section>'
+        '<section class="card"><h2>📈 Advanced activity analytics</h2><p>Joins, leaves, message history and charts are available with WolfAnalytics Premium.</p>'
+        '<a class="button secondary" href="/guild/' + str(guild.id) + '/premium">✨ Manage Premium</a></section>'
     )
     body = (
-        '<section class="card"><span class="pill">STATTS · STATISTIKMODUL</span><h1>📊 Statts</h1>'
-        '<p class="muted">Alle Serverstatistiken an einem Ort: Live-Werte, Mitgliederaktivität, Befehle, Module und erweiterte Aktivitätsberichte.</p>'
+        '<section class="card"><span class="pill">STATTS · STATISTICS MODULE</span><h1>📊 Statts</h1>'
+        '<p class="muted">All server statistics in one place: live values, member activity, commands, modules and advanced activity reports.</p>'
         '<div class="grid">' + metric_html + '</div>'
-        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/stats">Live-Statistikdetails öffnen →</a> '
-        '<a class="button secondary" href="/guild/' + str(guild.id) + '/server-statistics">Statistik-Sprachkanäle konfigurieren →</a></p></section>'
+        '<p><a class="button secondary" href="/guild/' + str(guild.id) + '/stats">Open live statistics details →</a> '
+        '<a class="button secondary" href="/guild/' + str(guild.id) + '/server-statistics">Configure statistics voice channels →</a></p></section>'
         + analytics_html
-        + '<section class="card"><h2>⚙️ Statts-Funktionen</h2><ul>'
-        '<li>Live-Serverwerte: Mitglieder, Kanäle und Rollen</li>'
-        '<li>Gespeicherte Nachrichten- und Voice-Aktivität</li>'
-        '<li>Aktive Mitglieder, aktivierte Befehle und erkannte Module</li>'
-        '<li>Automatische Statistik-Sprachkanäle für Mitglieder, Bots, Booster, Rollen sowie Text- und Sprachkanäle</li>'
-        '<li>Mit Premium: Beitritte, Austritte, Nachrichten-Zeitreihen, Säulen-, Balken- und Liniendiagramme sowie Discord-Berichte</li>'
-        '</ul><p class="muted">Aktuelle Live-Werte stammen aus dem Discord-Cache. Aktivitätsaufzeichnungen beginnen erst ab dem jeweiligen Aktivierungszeitpunkt.</p></section>'
+        + '<section class="card"><h2>⚙️ Statts features</h2><ul>'
+        '<li>Live server metrics: members, channels and roles</li>'
+        '<li>Stored message and voice activity</li>'
+        '<li>Active members, enabled commands and detected modules</li>'
+        '<li>Automatic statistics voice channels for members, bots, boosters, roles, text and voice channels</li>'
+        '<li>With Premium: joins, leaves, message timelines, column, bar and line charts, plus Discord reports</li>'
+        '</ul><p class="muted">Live values use the Discord cache. Activity tracking starts only after the respective feature is enabled.</p></section>'
     )
-    return _page(guild.name + " · Statts", body)
+    return _render(guild.name + " · Statts", body)
+
+
+def guild_voice_channel_options(guild, selected=None):
+    """Render safe options for voice channels in the selected guild."""
+    rows = ['<option value="">— Nicht zugewiesen —</option>']
+    for channel in sorted(guild.voice_channels, key=lambda item: (item.category.position if item.category else -1, item.position)):
+        mark = " selected" if str(channel.id) == str(selected or "") else ""
+        label = (channel.category.name + " / " if channel.category else "") + "🔊 " + channel.name
+        rows.append(f'<option value="{channel.id}"{mark}>{html.escape(label)}</option>')
+    return "".join(rows)
+
+
+def guild_text_channel_options(guild, selected=None):
+    """Render safe options for text channels in the selected guild."""
+    rows = []
+    for channel in sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position)):
+        mark = " selected" if str(channel.id) == str(selected or "") else ""
+        label = (channel.category.name + " / " if channel.category else "") + "#" + channel.name
+        rows.append(f'<option value="{channel.id}"{mark}>{html.escape(label)}</option>')
+    return "".join(rows)
 
 
 @app.route("/guild/<guild_id>/server-statistics", methods=["GET", "POST"])
@@ -7270,6 +10744,120 @@ def guild_server_statistics(guild_id):
     if request.method == "POST":
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
+        action = request.form.get("action", "save")
+        if action == "save_embed":
+            raw_channel_id = request.form.get("embed_channel", "").strip()
+            destination = next(
+                (channel for channel in guild.text_channels if str(channel.id) == raw_channel_id),
+                None,
+            ) if raw_channel_id.isdigit() else None
+            if destination is None:
+                abort(400, "Bitte einen gültigen Textkanal auswählen.")
+            me = guild.me
+            permissions = destination.permissions_for(me) if me else None
+            if not permissions or not permissions.view_channel or not permissions.send_messages or not permissions.embed_links:
+                abort(403, "IronWolf benötigt im ausgewählten Kanal die Rechte Kanal ansehen, Nachrichten senden und Links einbetten.")
+            valid_stats = {item[0] for item in stats_types}
+            selected_stats = sorted(set(request.form.getlist("embed_stat")))
+            if not set(selected_stats).issubset(valid_stats):
+                abort(400, "Ungültige Statistik-Auswahl.")
+            previous = cfg.get("server_statistics_embed", {})
+            previous = previous if isinstance(previous, dict) else {}
+            embed_settings = {
+                "channel_id": destination.id,
+                "selected_stats": selected_stats,
+            }
+            if str(previous.get("channel_id")) == str(destination.id) and previous.get("message_id"):
+                embed_settings["message_id"] = previous["message_id"]
+            cfg["server_statistics_embed"] = embed_settings
+
+            # Save one optional voice channel per statistic. These channels are
+            # renamed to their current counter value by the same five-minute worker.
+            voice_settings = {}
+            for key, _label, _template, _counter in stats_types:
+                raw_voice_id = request.form.get("voice_stat_" + key, "").strip()
+                if not raw_voice_id:
+                    continue
+                voice_channel = next(
+                    (channel for channel in guild.voice_channels if str(channel.id) == raw_voice_id),
+                    None,
+                ) if raw_voice_id.isdigit() else None
+                if voice_channel is None:
+                    abort(400, "Bitte gültige Sprachkanäle für die Statistik auswählen.")
+                voice_settings[key] = voice_channel.id
+            cfg["server_statistics_channels"] = voice_settings
+            cfg.pop("server_statistics_channel", None)
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(
+                guild.id, "Server-Statistik-Embed und Sprachkanäle", session.get("user_id"),
+                f"Embed-Kanal #{destination.name}; {len(selected_stats)}/6 Embed-Werte; {len(voice_settings)}/6 Sprachkanäle",
+            )
+            return redirect(url_for("guild_server_statistics", guild_id=gid, saved="1"))
+        if action == "post_report":
+            raw_channel_id = request.form.get("report_channel", "").strip()
+            report_channel = next(
+                (channel for channel in guild.text_channels if str(channel.id) == raw_channel_id),
+                None,
+            ) if raw_channel_id.isdigit() else None
+            if report_channel is None:
+                abort(400, "Please select a valid text channel in this server.")
+            me = guild.me
+            permissions = report_channel.permissions_for(me) if me else None
+            if not permissions or not permissions.view_channel or not permissions.send_messages:
+                abort(403, "IronWolf needs View Channel and Send Messages permissions in the selected text channel.")
+            members = list(guild.members)
+            cached_bots = sum(1 for member in members if member.bot)
+            known_total = int(guild.member_count or len(members))
+            counts = {
+                "members": max(0, known_total - cached_bots),
+                "bots": cached_bots,
+                "boosters": int(guild.premium_subscription_count or 0),
+                "roles": len(guild.roles),
+                "text_channels": len(guild.text_channels),
+                "voice_channels": len(guild.voice_channels),
+            }
+            dashboard_data = getattr(_bot, "dashboard_data", {})
+            stats_root = dashboard_data.get("stats", {}).get(gid, {}) if isinstance(dashboard_data, dict) else {}
+            message_total = sum(max(0, int(item.get("messages", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+            voice_seconds = sum(max(0, int(item.get("voice_seconds", 0) or 0)) for item in stats_root.values() if isinstance(item, dict))
+            active_users = sum(1 for item in stats_root.values() if isinstance(item, dict) and item.get("last_activity_at"))
+            report_lines = [
+                f"📊 **{guild.name} — Server Statistics**",
+                f"👥 Members: **{counts['members']:,}**",
+                f"🤖 Bots: **{counts['bots']:,}**",
+                f"🚀 Boosters: **{counts['boosters']:,}**",
+                f"🎭 Roles: **{counts['roles']:,}**",
+                f"💬 Text channels: **{counts['text_channels']:,}**",
+                f"🔊 Voice channels: **{counts['voice_channels']:,}**",
+                f"📝 Tracked messages: **{message_total:,}**",
+                f"🎙️ Tracked voice time: **{voice_seconds // 3600:,} hours**",
+                f"🟢 Members with activity data: **{active_users:,}**",
+            ]
+            if guild_has_feature(cfg, "wolfanalytics"):
+                analytics = wolfanalytics_get_stats(guild.id, "30day")
+                report_lines.extend([
+                    "",
+                    "**WolfAnalytics · Last 30 days**",
+                    f"👋 Joins: **{analytics['joins']:,}**",
+                    f"🚪 Leaves: **{analytics['leaves']:,}**",
+                    f"💬 Messages: **{analytics['messages']:,}**",
+                ])
+            async def _send_statistics_report():
+                await report_channel.send(
+                    "\n".join(report_lines),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            if not _bot or not getattr(_bot, "loop", None) or not _bot.loop.is_running():
+                abort(503, "The bot is not ready to send the statistics report.")
+            try:
+                asyncio.run_coroutine_threadsafe(_send_statistics_report(), _bot.loop).result(timeout=20)
+            except Exception as exc:
+                print(f"[SERVER-STATS] Could not post report in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
+                abort(502, "The statistics report could not be sent. Check the bot's channel permissions and Railway logs.")
+            cfg["server_statistics_report_channel"] = report_channel.id
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(guild.id, "Server-Statistikbericht", session.get("user_id"), f"Bericht in #{report_channel.name} gesendet")
+            return redirect(url_for("guild_server_statistics", guild_id=gid, report_sent="1"))
         selected = {}
         valid_ids = {str(channel.id) for channel in guild.voice_channels}
         used_ids = []
@@ -7308,29 +10896,43 @@ def guild_server_statistics(guild_id):
             options.append(f'<option value="{channel.id}"{mark}>{html.escape(channel.name)}</option>')
         return ''.join(options)
 
-    options_by_type = {}
-    for key, _label, _template, _counter in stats_types:
-        options_by_type[key] = channel_options(saved.get(key))
-    rows = []
-    for key, label, template, counter in stats_types:
-        channel_id = saved.get(key) or (legacy if key == "members" else None)
-        channel = guild.get_channel(int(channel_id)) if str(channel_id or "").isdigit() else None
-        current_preview = template.format(count=counter()) if channel else "Nicht aktiviert"
-        rows.append(
-            '<div class="stat-setting" style="padding:12px 0;border-bottom:1px solid var(--border)">'
-            + '<label>' + html.escape(label) + '</label>'
-            + '<select name="stat_' + key + '">' + options_by_type[key] + '</select>'
-            + '<small class="muted">Vorschau: ' + html.escape(current_preview) + '</small></div>'
+    saved_embed = cfg.get("server_statistics_embed", {})
+    if not isinstance(saved_embed, dict):
+        saved_embed = {}
+    saved_channel = saved_embed.get("channel_id", cfg.get("server_statistics_report_channel"))
+    selected_stats = set(saved_embed.get("selected_stats", [item[0] for item in stats_types]))
+    saved_voice = cfg.get("server_statistics_channels", {})
+    if not isinstance(saved_voice, dict):
+        saved_voice = {}
+    stat_checks = []
+    voice_selects = []
+    for key, label, _template, _counter in stats_types:
+        checked = " checked" if key in selected_stats else ""
+        stat_checks.append(
+            '<label style="display:flex;align-items:center;gap:10px;padding:8px 0">'
+            '<input type="checkbox" name="embed_stat" value="' + key + '"' + checked + '>'
+            + html.escape(label) + '</label>'
+        )
+        voice_selects.append(
+            '<label>' + html.escape(label) + '<select name="voice_stat_' + key + '">'
+            + guild_voice_channel_options(guild, saved_voice.get(key))
+            + '</select></label>'
         )
     body = (
-        '<section class="card"><h1>📊 Server-Statistik</h1>'
-        '<p class="muted">Wähle für jede Statistik einen eigenen Sprachkanal oder „Nicht verwenden“. Die Statistik „Rollen“ zählt alle aktuell auf diesem Discord-Server vorhandenen Rollen zusammen. Mitglieder zählt nur menschliche Accounts; Bots und Booster werden separat gezählt. Die Namen werden etwa alle fünf Minuten aktualisiert.</p>'
+        '<section class="card"><h1>📊 Server-Statistik · Embed & Sprachkanäle</h1>'
+        '<p class="muted">IronWolf sendet eine einzige Embed-Nachricht in den ausgewählten Textkanal und aktualisiert sie alle fünf Minuten. Zusätzlich kannst du für jede Statistik einen eigenen Sprachkanal auswählen. Dessen Name zeigt den aktuellen Zählerstand und wird ebenfalls alle fünf Minuten aktualisiert.</p>'
         + ('<p class="pill">Einstellungen gespeichert</p>' if request.args.get("saved") == "1" else '')
-        + '<form method="post">' + _csrf_field() + ''.join(rows)
-        + '<button type="submit">Statistikkanäle speichern</button></form>'
-        + '<h2>Beispiele</h2><p><code>👥・Mitglieder: 1250</code></p>'
-        + '<p><code>🤖・Bots: 18</code></p><p><code>🚀・Booster: 24</code></p>'
-        + '<p class="muted">Der Bot benötigt „Kanäle verwalten“. Die Mitglieder- und Bot-Zahlen richten sich nach den Mitgliederdaten, die Discord dem Bot bereitstellt.</p>'
+        + '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="save_embed">'
+        + '<h3>Embed-Nachricht</h3><label>Discord-Textkanal<select name="embed_channel" required>'
+        + '<option value="">— Textkanal auswählen —</option>'
+        + guild_text_channel_options(guild, saved_channel)
+        + '</select></label><h3>Statistiken im Embed (alle sechs müssen ausgewählt sein)</h3>'
+        + ''.join(stat_checks)
+        + '<h3>Voice-Chat-Kanäle als Live-Zähler (optional)</h3>'
+        + '<p class="muted">Wähle für jede Statistik einen eigenen Sprachkanal. Nicht zugewiesene Werte erhalten keinen Voice-Kanal.</p>'
+        + ''.join(voice_selects)
+        + '<button type="submit">💾 Einstellungen speichern</button></form>'
+        + '<p class="muted">Benötigte Rechte: Im Textkanal Kanal ansehen, Nachrichten senden und Links einbetten; für die Voice-Kanalnamen Kanal ansehen und Kanäle verwalten.</p>'
         + '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serverübersicht</a></p></section>'
     )
     return _render(guild.name + " · Server-Statistik", body)
@@ -7351,7 +10953,7 @@ def guild_live_stats(guild_id):
         '<section class="card"><h1>📊 Live-Statistiken</h1><p class="muted">Werte aus dem aktuellen Bot-Prozess; Aktualisierung beim Neuladen.</p>'
         '<div class="grid"><div class="notice"><small>Mitglieder (Discord-Cache)</small><h2>' + str(guild.member_count or len(guild.members)) + '</h2></div>'
         '<div class="notice"><small>Textkanäle</small><h2>' + str(len(guild.text_channels)) + '</h2></div>'
-        '<div class="notice"><small>Rollen</small><h2>' + str(len(guild.roles)) + '</h2></div>'
+        '<div class="notice"><small>Roles</small><h2>' + str(len(guild.roles)) + '</h2></div>'
         '<div class="notice"><small>Enablede Befehle</small><h2>' + str(sum(1 for item in commands if item["enabled"])) + '</h2></div>'
         '<div class="notice"><small>Erkannte Module</small><h2>' + str(len(modules)) + '</h2></div>'
         '<div class="notice"><small>Erfasste Nachrichten</small><h2>' + str(message_total) + '</h2></div>'
@@ -7458,6 +11060,8 @@ def guild_shifts(guild_id):
     if response:
         return response
     gid = str(guild.id)
+    cfg = _guild_config(guild.id)
+    premium = guild_plan(cfg) == "premium"
     actor = guild.get_member(int(session.get("user_id", "0")))
     if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
         abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
@@ -7501,9 +11105,7 @@ def guild_shifts(guild_id):
             log_channel = guild.get_channel(int(log_channel_id)) if log_channel_id.isdigit() else None
             if not isinstance(channel, discord.TextChannel) or not isinstance(log_channel, discord.TextChannel):
                 abort(400, "Bitte gültige Textkanäle für Panel und Protokoll auswählen.")
-            from bot import guild_config
-            premium = guild_has_feature(guild_config(guild.id), "shift_tracker")
-            limit = 5 if premium else 2
+            limit = 5
             if len(guild_data["panels"]) >= limit:
                 abort(403, f"Das {('Premium' if premium else 'Free')}-Limit von {limit} Schicht-Panels ist erreicht.")
             cog = _bot.get_cog("ShiftTracker") if _bot else None
@@ -7625,9 +11227,7 @@ def guild_shifts(guild_id):
     from datetime import datetime as _dt
     panels = guild_data["panels"]
     shifts = guild_data["shifts"]
-    from bot import guild_config
-    premium = guild_has_feature(guild_config(guild.id), "shift_tracker")
-    limit = 5 if premium else 2
+    limit = 5
     channels = [item for item in guild.text_channels]
     channel_options = '<option value="">Kanal auswählen …</option>' + ''.join(
         '<option value="' + str(item.id) + '">' + html.escape(item.name) + '</option>' for item in channels
@@ -8308,10 +11908,6 @@ def guild_ai_knowledge(guild_id):
             cfg["ai_enabled_global"] = ai_enabled
             cfg["ai_mode"] = "channel"
             cfg["ai_channel_id"] = int(ai_channel_raw) if ai_channel_raw else None
-            for ticket_panel in cfg.get("ticket_panels", {}).values():
-                if isinstance(ticket_panel, dict):
-                    ticket_panel["ai_support_enabled"] = False
-            cfg["ai_learning_enabled"] = request.form.get("learning_enabled") == "on"
             cfg["ai_custom_instructions"] = request.form.get("custom_instructions", "").strip()[:2000]
         entries = cfg.setdefault("ai_knowledge", [])
         if not isinstance(entries, list):
@@ -8337,21 +11933,18 @@ def guild_ai_knowledge(guild_id):
         entries = []
     # Only entries explicitly created in the dashboard are displayed here.
     entries = [item for item in entries if isinstance(item, dict) and item.get("source") == "Dashboard"]
-    learning_checked = " checked" if cfg.get("ai_learning_enabled", False) else ""
     custom = html.escape(str(cfg.get("ai_custom_instructions", "")), quote=True)
     body = (
-        '<span class="pill">IRONWOLF · AI CONTROL</span><h1 style="margin-top:12px">🤖 KI-Einstellungen & Serverwissen</h1>'
-        '<p class="muted">Dieses Wissen gilt nur für diesen Discord-Server. Automatisches Lernen ist standardmäßig deaktiviert. Es werden nur Textnachrichten vertrauenswürdiger Staff-Mitglieder gespeichert; du kannst Einträge jederzeit prüfen und löschen.</p>'
-        + ('<p class="muted">AI provider: Gemini API key detected.</p>' if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else '<div class="notice">AI replies are unavailable until GEMINI_API_KEY is added to the Railway service variables.</div>')
+        '<span class="pill">IRONWOLF · AI CONTROL</span><h1 style="margin-top:12px">🤖 KI-Assistent & Serverwissen</h1>'
+        '<p class="muted">Dieses Wissen gilt nur für diesen Discord-Server. Der KI-Assistent antwortet ausschließlich im ausgewählten öffentlichen Textkanal. Ticket-KI ist nicht verfügbar.</p>'
+        + ('<p class="muted">AI provider: KI-Anbieter API key detected.</p>' if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else '<div class="notice">AI replies are unavailable until GEMINI_API_KEY is added to the Railway service variables.</div>')
         + ('<div class="notice">Einstellungen gespeichert.</div>' if request.args.get("saved") else '')
-        + '<section class="card"><h2>Automatisches Lernen</h2><form method="post">' + _csrf_field()
+        + '<section class="card"><h2>KI-Assistent</h2><form method="post">' + _csrf_field()
         + ('<label class="check"><input type="checkbox" name="ai_enabled" value="on"' + (' checked' if cfg.get("ai_enabled_global", guild_has_feature(cfg, "ticket")) else '') + '> KI-Assistent für diesen Server aktivieren</label>' if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><label class="check"><input type="checkbox" disabled> KI-Assistent für diesen Server aktivieren</label></div>')
         + '<p class="muted">Der KI-Assistent antwortet ausschließlich im ausgewählten Textkanal. KI in Tickets ist deaktiviert; Bildgenerierung findest du als eigenes Modul unter „AI & Creation“.</p>'
         + '<input type="hidden" name="ai_mode" value="channel">'
         + (('<label for="ai_channel_id">KI-Kanal (für Kanal-Modus)</label><select id="ai_channel_id" name="ai_channel_id"><option value="">— Textkanal auswählen —</option>' + ''.join('<option value="' + str(channel.id) + '"' + (' selected' if str(cfg.get("ai_channel_id") or "") == str(channel.id) else '') + '>#' + html.escape(channel.name) + '</option>' for channel in guild.text_channels) + '</select>') if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><select disabled><option>KI-Kanal</option></select></div>')
         + '<p class="muted">Wähle genau einen Textkanal. Außerhalb dieses Kanals antwortet der KI-Assistent nicht.</p>'
-        + '<label class="check"><input type="checkbox" name="learning_enabled" value="on"' + learning_checked + '> Staff-Nachrichten als Serverwissen speichern</label>'
-        + '<p class="muted">Berücksichtigt Administratoren, Server-Verwalter und die konfigurierte Support-Rolle. Es werden keine Anhänge oder Nachrichten von normalen Mitgliedern übernommen. Maximal 80 Einträge pro Server.</p>'
         + '<label>Zusätzliche KI-Anweisungen</label><textarea name="custom_instructions" maxlength="2000" rows="5">' + custom + '</textarea>'
         + '<button type="submit">KI-Einstellungen speichern</button></form></section>'
         + '<section class="card"><h2>Wissen manuell hinzufügen</h2><form method="post">' + _csrf_field()
@@ -8424,10 +12017,6 @@ def guild_tickets(guild_id):
     gid = str(guild.id)
     cfg = _guild_config(guild.id)
     panels = cfg.setdefault("ticket_panels", {})
-    # Remove legacy ticket-AI flags so old panels cannot keep enabling ticket replies.
-    for legacy_panel in panels.values():
-        if isinstance(legacy_panel, dict):
-            legacy_panel["ai_support_enabled"] = False
     result_html = ""
     if request.method == "POST":
         if not _csrf_ok():
@@ -8469,7 +12058,7 @@ def guild_tickets(guild_id):
             panel_key = secrets.token_hex(4)
             while panel_key in panels:
                 panel_key = secrets.token_hex(4)
-            panel = {"title": "Support-Ticket", "description": "", "labels": ["Allgemeiner Support"], "channel_id": None, "category_id": None, "support_role_id": None}
+            panel = {"title": "Support Ticket", "description": "", "labels": ["Allgemeiner Support"], "channel_id": None, "category_id": None, "support_role_id": None}
             panels[panel_key] = panel
         else:
             panel = panels.get(panel_key)
@@ -8692,7 +12281,7 @@ def guild_tickets(guild_id):
         '<p class="muted">Erstellt und veröffentlicht ein neues Ticket-Panel direkt aus dem Dashboard.</p>'
         '<form method="post" enctype="multipart/form-data">' + _csrf_field()
         + '<input type="hidden" name="panel_id" value="__new__">'
-        + '<label>Titel</label><input name="title" maxlength="256" required value="Support-Ticket">'
+        + '<label>Title</label><input name="title" maxlength="256" required value="Support Ticket">'
         + '<label>Description</label><textarea name="description" maxlength="4000">Wähle unten die passende Anfrage aus.</textarea>'
         + '<label>Button 1</label><input name="button1" maxlength="80" required value="Allgemeiner Support">'
         + '<label>Emoji für Anfrage 1</label>' + _ticket_emoji_select("button_emoji1", guild=guild) + ''
@@ -8731,13 +12320,13 @@ def guild_tickets(guild_id):
                 button_fields += f'<label>Button {i} ' + ('(erforderlich)' if i == 1 else '(optional)') + f'</label><input type="text" name="button{i}" maxlength="80" value="{html.escape(str(value), quote=True)}" placeholder="z. B. Allgemeiner Support">'
                 button_fields += f'<label>Emoji für Anfrage {i}</label>' + _ticket_emoji_select(f"button_emoji{i}", option_emoji, guild=guild)
                 button_fields += f'<div class="ticket-option-description" hidden><label>Dropdown-Description für Anfrage {i} (optional)</label><input type="text" name="button_description{i}" maxlength="100" value="{html.escape(str(option_description), quote=True)}" placeholder="Kurze Erklärung für diese Anfrageart"></div>'
-        panel_summary = html.escape(str(panel.get("title", "Support-Ticket")))
+        panel_summary = html.escape(str(panel.get("title", "Support Ticket")))
         panel_channel = guild.get_channel(int(panel.get("channel_id") or 0))
         panel_channel_label = ('#' + panel_channel.name) if panel_channel else 'Kein Kanal ausgewählt'
         body += (
             '<details class="ticket-panel-details"><summary><span>🎫 ' + panel_summary + '</span><span class="ticket-count">' + html.escape(panel_channel_label) + ' · ID ' + html.escape(str(panel_key)) + '</span></summary><div class="ticket-panel-content"><span class="pill">PANEL-ID ' + html.escape(str(panel_key)) + '</span>'
             '<form method="post" enctype="multipart/form-data">' + _csrf_field() + '<input type="hidden" name="panel_id" value="' + html.escape(str(panel_key), quote=True) + '">'
-            '<label>Titel</label><input type="text" name="title" maxlength="256" required value="' + html.escape(str(panel.get("title", "Support-Ticket")), quote=True) + '">'
+            '<label>Title</label><input type="text" name="title" maxlength="256" required value="' + html.escape(str(panel.get("title", "Support Ticket")), quote=True) + '">'
             '<label>Description</label><textarea name="description" maxlength="4000">' + html.escape(str(panel.get("description", ""))) + '</textarea>'
             + button_fields
             + (('<label>Darstellung (Premium)</label><select name="display_mode" class="ticket-display-mode"><option value="buttons"' + (' selected' if panel.get("display_mode", "buttons") == "buttons" else '') + '>Buttons (bis zu 10)</option><option value="select"' + (' selected' if panel.get("display_mode") == "select" else '') + '>Dropdown-Menü (bis zu 10 Optionen)</option><option value="one_button"' + (' selected' if panel.get("display_mode") == "one_button" else '') + '>One Button – Open Ticket + privates Kategorie-Dropdown</option></select>') if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><select disabled><option>Mehrere Buttons / Dropdown</option></select></div>')
@@ -8767,11 +12356,30 @@ def guild_applications(guild_id):
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
             abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
+        action = request.form.get("action", "").strip()
+        if action == "update_application_button":
+            panel_id = request.form.get("panel_id", "").strip()
+            button_label = request.form.get("button_label", "").strip()
+            if not panel_id.isdigit() or not button_label or len(button_label) > 80:
+                abort(400, "Bitte gib einen Button-Namen mit 1 bis 80 Zeichen ein.")
+            cog = _bot.get_cog("Applications") if _bot else None
+            if cog is None or not hasattr(cog, "dashboard_update_button_label"):
+                abort(503, "Das Bewerbungssystem ist gerade nicht verfügbar.")
+            future = asyncio.run_coroutine_threadsafe(
+                cog.dashboard_update_button_label(guild.id, panel_id, button_label), _bot.loop
+            )
+            try:
+                future.result(timeout=30)
+            except Exception as exc:
+                return _render("Button konnte nicht aktualisiert werden",
+                    '<section class="card"><h2>Button konnte nicht aktualisiert werden</h2><p>'
+                    + html.escape(str(exc)[:400]) + '</p><a class="button secondary" href="/guild/' + gid + '/applications">Zurück</a></section>', 400)
+            return redirect(url_for("guild_applications", guild_id=gid, saved_button="1"))
         server_cfg = _guild_config(guild.id)
         ai_estimate_enabled = request.form.get("application_ai_estimate_enabled") == "on"
         ai_estimate_premium = guild_has_feature(server_cfg, "application_ai_estimate")
         if ai_estimate_enabled and not ai_estimate_premium:
-            abort(403, "Die Gemini-KI-Schreibstil-Schätzung ist eine Premium-Funktion.")
+            abort(403, "Die KI-gestützte Bewerbungsanalyse ist eine Premium-Funktion.")
         server_cfg["application_ai_estimate_enabled"] = ai_estimate_enabled
         _save_json(data_path("config.json"), _config)
         def selected_id(field, allowed_ids, label, optional=False):
@@ -8905,8 +12513,16 @@ def guild_applications(guild_id):
     body += ('<p style="margin:16px 0"><a class="button" href="#application-create-form" style="display:inline-flex;align-items:center;gap:8px;font-size:16px">＋ Weitere Bewerbung hinzufügen</a></p>' if premium_enabled or panel_count == 0 else '<p style="margin:16px 0;opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><br>Weitere Bewerbungs-Panels sind nur mit Premium verfügbar.</p>')
     if request.args.get("saved") == "1":
         body += '<div class="notice">✅ Bewerbungs-Panel wurde veröffentlicht und die Einstellungen gespeichert.</div>'
-    body += '<section class="card"><h2>🤖 Gemini-KI-Schreibstil-Schätzung</h2><p class="muted">Schätzt bei neuen Bewerbungen, wie stark der Schreibstil Merkmale aufweist, die manchmal mit KI-Unterstützung verbunden sind. Es ist kein zuverlässiger KI-Detektor.</p>' + ('<label class="check"><input type="checkbox" form="application-create-form" name="application_ai_estimate_enabled" value="on"' + (' checked' if ai_estimate_checked else '') + '> KI-Schätzung aktivieren (Premium)</label>' if ai_estimate_premium else '<div class="notice">🔒 Premium-Funktion · Mit Premium kannst du die Gemini-KI-Schätzung hier aktivieren.</div>') + '<p class="muted">⚠️ Die Schätzung kann falsch sein und beweist nicht, ob KI verwendet wurde. Sie darf niemals allein über Annahme oder Ablehnung entscheiden.</p></section>'
+    body += '<section class="card"><h2>🤖 KI-gestützte Bewerbungsanalyse</h2><p class="muted">Schätzt bei neuen Bewerbungen, wie stark der Schreibstil Merkmale aufweist, die manchmal mit KI-Unterstützung verbunden sind. Es ist kein zuverlässiger KI-Detektor.</p>' + ('<label class="check"><input type="checkbox" form="application-create-form" name="application_ai_estimate_enabled" value="on"' + (' checked' if ai_estimate_checked else '') + '> KI-Schätzung aktivieren (Premium)</label>' if ai_estimate_premium else '<div class="notice">🔒 Premium-Funktion · Mit Premium kannst du die KI-gestützte Bewerbungsanalyse hier aktivieren.</div>') + '<p class="muted">⚠️ Die Schätzung kann falsch sein und beweist nicht, ob KI verwendet wurde. Sie darf niemals allein über Annahme oder Ablehnung entscheiden.</p></section>'
     body += '<form id="application-create-form" method="post">' + _csrf_field() + ('<fieldset disabled style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion · Free-Plan-Limit erreicht</strong>' if not premium_enabled and panel_count >= 1 else '') + '<div class="grid"><section class="card"><h2>Panel gestalten</h2><label for="panel_name">Interner Panel-Name</label><input id="panel_name" name="panel_name" maxlength="80" required value="Bewerbung"><label for="panel_title">Titel</label><input id="panel_title" name="panel_title" maxlength="256" required value="' + html.escape(str(settings.get("panel_title") or "🐺 IronWolf – Bewerbungen"), quote=True) + '"><label for="button_label">Button-Name</label><input id="button_label" name="button_label" maxlength="80" required value="Bewerben"><label for="panel_description">Description</label><textarea id="panel_description" name="panel_description" rows="5" maxlength="4000">' + html.escape(str(settings.get("panel_description") or "Du möchtest dich bewerben? Klicke auf den Button. Die Fragen werden dir in mehreren Schritten angezeigt.")) + '</textarea><label for="questions">Bewerbungsfragen (eine pro Zeile · Free: max. 10 · Premium: unbegrenzt)</label><textarea id="questions" name="questions" rows="8" required>' + html.escape("\n".join(str(q) for q in questions)) + '</textarea></section><section class="card"><h2>Discord-Kanäle</h2><label for="panel_channel_id">Öffentlicher Panel-Kanal</label><select id="panel_channel_id" name="panel_channel_id" required>' + channel_options("panel_channel_id") + '</select><label for="review_channel_id">Privater Bewerbungs-Prüfkanal</label><select id="review_channel_id" name="review_channel_id" required>' + channel_options("review_channel_id") + '</select><label for="log_channel_id">Protokoll-Kanal</label><select id="log_channel_id" name="log_channel_id" required>' + channel_options("log_channel_id") + '</select><label for="review_role_id">Rolle, die Bewerbungen bearbeiten darf (optional)</label><select id="review_role_id" name="review_role_id">' + role_options("review_role_id") + '</select><label for="ping_role_id">Rolle bei neuen Bewerbungen anpingen (optional)</label><select id="ping_role_id" name="ping_role_id">' + role_options("ping_role_id") + '</select><p class="muted">Mit Administrator- oder Server-verwalten-Rechten kann man Bewerbungen ebenfalls bearbeiten.</p></section></div><button type="submit">💾 Speichern und Bewerbungs-Panel veröffentlichen</button> <a class="button secondary" href="/guild/' + gid + '">Zur Serverübersicht</a>' + ('</fieldset>' if not premium_enabled and panel_count >= 1 else '') + '</form>'
+    if request.args.get("saved_button") == "1":
+        body += '<div class="notice">✅ Button-Name wurde gespeichert und direkt auf Discord aktualisiert.</div>'
+    if panels:
+        body += '<section class="card"><h2>🖊️ Namen veröffentlichter Bewerbungs-Buttons ändern</h2><p class="muted">Ändere den Text direkt auf dem bereits veröffentlichten Discord-Panel – du musst kein neues Panel erstellen.</p>'
+        for panel_key, panel in panels.items():
+            current_label = str(panel.get("button_label") or "Start application")
+            body += '<form method="post" style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px">' + _csrf_field() + '<input type="hidden" name="action" value="update_application_button"><input type="hidden" name="panel_id" value="' + html.escape(str(panel_key), quote=True) + '"><strong>' + html.escape(str(panel.get("panel_name") or "Bewerbung")) + '</strong><label for="application-button-' + html.escape(str(panel_key), quote=True) + '">Button-Name</label><input id="application-button-' + html.escape(str(panel_key), quote=True) + '" name="button_label" maxlength="80" required value="' + html.escape(current_label, quote=True) + '"><button type="submit">💾 Button-Namen speichern</button></form>'
+        body += '</section>'
     return _render(guild.name + " · Bewerbungen", body)
 
 
@@ -8921,8 +12537,9 @@ def guild_commands(guild_id):
     disabled = set(cfg.get("disabled_commands", []))
     records = []
     seen = set()
+    hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
-        if command.hidden or command.name == "help":
+        if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
             continue
         name = command.qualified_name
         for prefix in ("!", "."):
@@ -9080,7 +12697,7 @@ def guild_actions(guild_id):
     announcement = (
         '<section class="card"><h2>📣 Nachricht senden</h2><p>Sendet eine Nachricht ohne automatische @everyone- oder Rollen-Erwähnungen.</p>'
         f'<form method="post">{base}<input type="hidden" name="action" value="announce">'
-        f'<label>Kanal</label><select name="channel_id" required>{channel_options}</select>'
+        f'<label>Channel</label><select name="channel_id" required>{channel_options}</select>'
         '<label>Nachricht (max. 2000 Zeichen)</label><textarea name="message" maxlength="2000" required></textarea>'
         '<button type="submit">Nachricht senden</button></form></section>'
     )
@@ -9105,7 +12722,7 @@ def guild_actions(guild_id):
     cleanup = (
         '<section class="card"><h2>🧹 Nachrichten löschen</h2><p>Unwiderruflich; es können 1–100 aktuelle Nachrichten entfernt werden.</p>'
         f'<form method="post">{base}<input type="hidden" name="action" value="purge">'
-        f'<label>Kanal</label><select name="channel_id" required>{channel_options}</select>'
+        f'<label>Channel</label><select name="channel_id" required>{channel_options}</select>'
         '<label>Anzahl (1–100)</label><input type="text" name="amount" value="10" inputmode="numeric" required>'
         '<label>Grund (optional)</label><input type="text" name="reason" maxlength="400">'
         '<label>Zur Bestätigung LOESCHEN eingeben</label><input type="text" name="confirm" required>'
@@ -9172,6 +12789,20 @@ async def setup(bot: commands.Bot):
 '''
     filename = MODULE_OUTPUT_DIR / f"{name}.py"
     filename.write_text(code, encoding="utf-8")
+    modules = _system_modules_read()
+    module_id = secrets.token_urlsafe(12)
+    modules[module_id] = {
+        "id": module_id,
+        "name": name,
+        "command": command,
+        "title": name.replace("_", " "),
+        "description": description or f"Neues IronWolf-Modul: {name}",
+        "guild_id": str(guild.id),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "draft",
+        "code": code,
+    }
+    _system_modules_write(modules)
     response = make_response(code)
     response.headers["Content-Type"] = "text/x-python; charset=utf-8"
     response.headers["Content-Disposition"] = f'attachment; filename="{name}.py"'
@@ -9185,6 +12816,16 @@ def start_dashboard(bot, config, save_json, guild_config):
         return
     _bot, _config, _save_json, _guild_config = bot, config, save_json, guild_config
     bot.add_listener(_teamlist_refresh_on_ready, "on_ready")
+    # start_dashboard can be initialized after the bot's first on_ready event;
+    # in that case the listener above will not run until a later reconnect.
+    # Start the background synchronizer immediately when the gateway is already ready.
+    try:
+        if bot.is_ready() and getattr(bot, "loop", None) and bot.loop.is_running():
+            bot.loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(_ensure_teamlist_refresh_task())
+            )
+    except Exception as exc:
+        print(f"[DASHBOARD] Teamlist background task could not be scheduled at startup: {type(exc).__name__}: {exc}", flush=True)
     try:
         import voice_support_dashboard
         voice_support_dashboard.register()
@@ -9198,6 +12839,22 @@ def start_dashboard(bot, config, save_json, guild_config):
         print("[DASHBOARD] AI image generator routes registered.", flush=True)
     except Exception as exc:
         print(f"[DASHBOARD] AI image generator route registration failed: {type(exc).__name__}: {exc}", flush=True)
+    # Permanently remove only the retired AI website-builder data. Dashboard
+    # databases, settings, generated modules, and other user data are untouched.
+    try:
+        import shutil
+        data_dir = data_path("ironwolf_studios_sites.json").parent.resolve()
+        for filename in (
+            "ironwolf_studios_sites.json",
+            "ironwolf_studios_sites.tmp",
+            "ironwolf_studios_legacy_reset_v3.done",
+            "ironwolf_studios_all_sites_reset_20261202.done",
+        ):
+            (data_dir / filename).unlink(missing_ok=True)
+        shutil.rmtree(data_dir / "ironwolf_studios_media", ignore_errors=True)
+        print("[DASHBOARD] Retired AI website-builder data and uploaded media purged.", flush=True)
+    except Exception as exc:
+        print(f"[DASHBOARD] Website-builder data purge failed: {type(exc).__name__}: {exc}", flush=True)
     if not _env("DASHBOARD_SECRET_KEY"):
         print("[DASHBOARD] WARNING: DASHBOARD_SECRET_KEY is not set; sessions will reset on restart.", flush=True)
     port = int(os.getenv("PORT", "8080"))
@@ -9268,7 +12925,7 @@ def guild_wolfpulse(guild_id):
         '<div class="grid">'
         '<div class="card"><div class="muted">Mitglieder</div><h2>' + str(guild.member_count or len(guild.members)) + '</h2></div>'
         '<div class="card"><div class="muted">Text- und Voice-Kanäle</div><h2>' + str(len(guild.channels)) + '</h2></div>'
-        '<div class="card"><div class="muted">Rollen</div><h2>' + str(len(guild.roles)) + '</h2></div>'
+        '<div class="card"><div class="muted">Roles</div><h2>' + str(len(guild.roles)) + '</h2></div>'
         '<div class="card"><div class="muted">Konfigurationschecks</div><h2>' + str(ready) + '/' + str(len(checks)) + '</h2></div>'
         '</div></section><section class="card"><h2>Konfiguration</h2>' + ''.join(rows) +
         '</section><section class="card"><h2>Bot-Berechtigungen</h2>' + ''.join(permission_rows) +
@@ -9276,192 +12933,9 @@ def guild_wolfpulse(guild_id):
         (str(missing) + ' der vier geprüften Kanäle fehlen oder zeigen auf einen nicht verfügbaren Kanal. '
          'Richte sie im Control Center ein und prüfe anschließend erneut.' if missing else
          'Alle vier geprüften Kanäle sind eingerichtet. Prüfe zusätzlich die Rechte im jeweiligen Kanal.') +
-        '</p><p><a href="/guild/' + str(guild.id) + '">Zur Server-Konfiguration ↗</a></p></section>'
+        '</p><p><a href="/guild/' + str(guild.id) + '">All server settings ↗</a></p></section>'
     )
     return _page("WolfPulse", body)
-
-
-@app.route("/guild/<guild_id>/wolfshield", methods=["GET", "POST"])
-@app.route("/guild/<guild_id>/link-protection", methods=["GET", "POST"])
-def guild_wolfshield(guild_id):
-    """Configure the server's anti-raid detection and response safely."""
-    guild, response = _authorized_guild(guild_id)
-    if response:
-        return response
-    gid = str(guild.id)
-    cfg = _guild_config(guild.id)
-
-    if request.method == "POST":
-        if not _csrf_ok():
-            abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
-        actor = guild.get_member(int(session.get("user_id", "0")))
-        if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
-            abort(403, "Du brauchst Administrator- oder Server-verwalten-Rechte.")
-        import copy
-        original_cfg = copy.deepcopy(cfg)
-        try:
-            cfg["link_protection_enabled"] = request.form.get("link_protection_enabled") == "on"
-            cfg["invite_link_protection_enabled"] = request.form.get("invite_link_protection_enabled") == "on"
-            cfg["webhook_link_protection_enabled"] = request.form.get("webhook_link_protection_enabled") == "on"
-            cfg["scam_link_protection_enabled"] = request.form.get("scam_link_protection_enabled") == "on"
-
-            selected_role_ids = request.form.getlist("allowed_invite_role_ids")
-            selected_channel_ids = request.form.getlist("allowed_invite_channel_ids")
-            valid_roles = {str(role.id) for role in guild.roles if not role.is_default() and not role.managed}
-            valid_channels = {str(channel.id) for channel in guild.text_channels}
-            if any(value not in valid_roles for value in selected_role_ids):
-                abort(400, "Ungültige Rolle in der Invite-Ausnahmeliste.")
-            if any(value not in valid_channels for value in selected_channel_ids):
-                abort(400, "Ungültiger Kanal in der Invite-Ausnahmeliste.")
-            cfg["allowed_invite_role_ids"] = list(dict.fromkeys(selected_role_ids))[:100]
-            cfg["allowed_invite_channel_ids"] = list(dict.fromkeys(selected_channel_ids))[:100]
-
-            raw_domains = request.form.get("link_blocked_domains", "")
-            domains = []
-            for raw_domain in re.split(r"[\s,;]+", raw_domains.casefold()):
-                domain = raw_domain.strip().strip(".")
-                if not domain:
-                    continue
-                if len(domain) > 253 or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain):
-                    abort(400, "Ungültige Domain in der Scam-Blockliste.")
-                if domain not in domains:
-                    domains.append(domain)
-            if len(domains) > 100:
-                abort(400, "Es können maximal 100 gesperrte Domains gespeichert werden.")
-            cfg["link_blocked_domains"] = domains
-
-            cfg["anti_raid_enabled"] = request.form.get("anti_raid_enabled") == "on"
-            numeric = {
-                "raid_threshold": ("raid_threshold", 3, 30, 8),
-                "raid_window_seconds": ("raid_window_seconds", 5, 60, 10),
-                "raid_lockdown_seconds": ("raid_lockdown_seconds", 15, 600, 60),
-                "raid_timeout_minutes": ("raid_timeout_minutes", 1, 60, 10),
-                "raid_min_account_age_days": ("raid_min_account_age_days", 0, 365, 0),
-            }
-            for key, (label, minimum, maximum, default) in numeric.items():
-                try:
-                    value = int(request.form.get(key, str(cfg.get(key, default))).strip())
-                except (TypeError, ValueError):
-                    abort(400, f"{label}: Bitte eine ganze Zahl eingeben.")
-                if not minimum <= value <= maximum:
-                    abort(400, f"{label} muss zwischen {minimum} und {maximum} liegen.")
-                cfg[key] = value
-            action = request.form.get("raid_action", "timeout").strip().lower()
-            if action not in {"alert", "timeout"}:
-                abort(400, "Ungültige Anti-Raid-Aktion.")
-            cfg["raid_action"] = action
-            _save_json(data_path("config.json"), _config)
-            _audit_dashboard_change(
-                guild.id, "WolfShield Anti-Raid", session.get("user_id"),
-                f"enabled={cfg['anti_raid_enabled']}; threshold={cfg['raid_threshold']}; "
-                f"window={cfg['raid_window_seconds']}s; lockdown={cfg['raid_lockdown_seconds']}s; "
-                f"action={action}; timeout={cfg['raid_timeout_minutes']}m; "
-                f"min_account_age={cfg['raid_min_account_age_days']}d; "
-                f"link_protection={cfg['link_protection_enabled']}; invite={cfg['invite_link_protection_enabled']}; "
-                f"webhook={cfg['webhook_link_protection_enabled']}; scam={cfg['scam_link_protection_enabled']}; "
-                f"invite_roles={len(cfg['allowed_invite_role_ids'])}; invite_channels={len(cfg['allowed_invite_channel_ids'])}",
-            )
-        except Exception:
-            cfg.clear()
-            cfg.update(original_cfg)
-            raise
-        return redirect(url_for("guild_wolfshield", guild_id=gid, saved="1"))
-
-    enabled = bool(cfg.get("anti_raid_enabled", False))
-    action = str(cfg.get("raid_action", "timeout")).lower()
-    action_options = (
-        '<option value="alert"' + (' selected' if action == "alert" else '') + '>Nur alarmieren (keine automatische Moderation)</option>'
-        '<option value="timeout"' + (' selected' if action == "timeout" else '') + '>Neue Beitritte während der Schutzphase timeouten</option>'
-    )
-    saved_notice = '<div class="card"><strong>✅ Einstellungen gespeichert.</strong> Bot und Website verwenden dieselbe Serverkonfiguration.</div>' if request.args.get("saved") == "1" else ""
-    checked = " checked" if enabled else ""
-    link_enabled = bool(cfg.get("link_protection_enabled", False))
-    invite_enabled = bool(cfg.get("invite_link_protection_enabled", False))
-    webhook_enabled = bool(cfg.get("webhook_link_protection_enabled", False))
-    scam_enabled = bool(cfg.get("scam_link_protection_enabled", False))
-    link_checked = " checked" if link_enabled else ""
-    invite_checked = " checked" if invite_enabled else ""
-    webhook_checked = " checked" if webhook_enabled else ""
-    scam_checked = " checked" if scam_enabled else ""
-    selected_invite_roles = {str(value) for value in cfg.get("allowed_invite_role_ids", [])}
-    selected_invite_channels = {str(value) for value in cfg.get("allowed_invite_channel_ids", [])}
-    role_options = "".join(
-        '<label class="link-pick-item" data-search="' + html.escape(role.name.casefold(), quote=True) + '">'
-        '<input type="checkbox" name="allowed_invite_role_ids" value="' + str(role.id) + '"' +
-        (' checked' if str(role.id) in selected_invite_roles else '') + '>'
-        '<span>' + html.escape(role.name) + '</span></label>'
-        for role in sorted(guild.roles, key=lambda item: item.position, reverse=True)
-        if not role.is_default() and not role.managed
-    )
-    channel_options = "".join(
-        '<label class="link-pick-item" data-search="' + html.escape(channel.name.casefold(), quote=True) + '">'
-        '<input type="checkbox" name="allowed_invite_channel_ids" value="' + str(channel.id) + '"' +
-        (' checked' if str(channel.id) in selected_invite_channels else '') + '>'
-        '<span>#' + html.escape(channel.name) + '</span></label>'
-        for channel in sorted(guild.text_channels, key=lambda item: (item.category.position if item.category else -1, item.position))
-    )
-    blocked_domains_value = html.escape("\n".join(str(value) for value in cfg.get("link_blocked_domains", [])))
-    body = (
-        '<section class="card"><h1>🛡️ WolfShield · Security & Link Protection</h1>'
-        '<p class="muted">Konfiguriere Anti-Raid sowie den Schutz vor fremden Discord-Invites, verdächtigen Links und Link-Spam über Webhooks. '
-        'Änderungen werden serverbezogen gespeichert und im Dashboard-Audit protokolliert.</p>'
-        + saved_notice +
-        '<form method="post">' + _csrf_field() +
-        '<h2>🔗 Invite-, Webhook- & Scam-Link-Schutz</h2>'
-        '<label class="setting-row"><span><strong>Link-Schutz aktivieren</strong><small>Schaltet die darunter ausgewählten Link-Prüfungen ein.</small></span>'
-        '<input type="checkbox" name="link_protection_enabled" value="on"' + link_checked + '></label>'
-        '<label class="setting-row"><span><strong>Discord-Invite-Schutz</strong><small>Entfernt discord.gg- und discord.com/invite-Links, außer bei erlaubten Rollen oder in erlaubten Kanälen.</small></span>'
-        '<input type="checkbox" name="invite_link_protection_enabled" value="on"' + invite_checked + '></label>'
-        '<label class="setting-row"><span><strong>Webhook-Link-Schutz</strong><small>Entfernt Link-Nachrichten, die von Webhooks gesendet werden. Normale Webhook-Nachrichten ohne Links bleiben erlaubt.</small></span>'
-        '<input type="checkbox" name="webhook_link_protection_enabled" value="on"' + webhook_checked + '></label>'
-        '<label class="setting-row"><span><strong>Scam-Link-Schutz</strong><small>Blockiert gesperrte Domains und bekannte Discord-/Steam-Imitationsmuster.</small></span>'
-        '<input type="checkbox" name="scam_link_protection_enabled" value="on"' + scam_checked + '></label>'
-        '<style>'
-        '.link-pick{border:1px solid var(--border, #444);border-radius:12px;padding:12px;min-width:0}'
-        '.link-pick-search{width:100%;box-sizing:border-box;margin:8px 0 10px}'
-        '.link-pick-list{max-height:230px;overflow:auto;display:grid;gap:6px;padding:4px}'
-        '.link-pick-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.08);cursor:pointer}'
-        '.link-pick-item:hover{background:rgba(127,127,127,.16)}'
-        '.link-pick-item input{width:auto;margin:0}'
-        '.link-pick-count{font-size:12px;color:var(--muted,#999)}'
-        '</style>'
-        '<div class="grid">'
-        '<div class="card link-pick"><strong>Rollen, die Discord-Invites senden dürfen</strong>'
-        '<small class="muted">Nur diese Rollen umgehen den Invite-Filter, nicht den Scam- oder Webhook-Schutz.</small>'
-        '<input class="link-pick-search" type="search" placeholder="🔎 Rolle suchen …" oninput="filterLinkPicker(this)">'
-        '<div class="link-pick-count" data-picker-count>0 ausgewählt</div><div class="link-pick-list" data-picker-list>' + role_options + '</div></div>'
-        '<div class="card link-pick"><strong>Kanäle, in denen Discord-Invites erlaubt sind</strong>'
-        '<small class="muted">Nur diese Kanäle umgehen den Invite-Filter.</small>'
-        '<input class="link-pick-search" type="search" placeholder="🔎 Kanal suchen …" oninput="filterLinkPicker(this)">'
-        '<div class="link-pick-count" data-picker-count>0 ausgewählt</div><div class="link-pick-list" data-picker-list>' + channel_options + '</div></div>'
-        '</div>'
-        '<script>'
-        'function filterLinkPicker(input){const card=input.closest(".link-pick");const q=input.value.trim().toLocaleLowerCase();card.querySelectorAll(".link-pick-item").forEach(item=>{item.style.display=item.dataset.search.includes(q)?"flex":"none"});}'
-        'document.querySelectorAll(".link-pick").forEach(card=>{const update=()=>{const n=card.querySelectorAll("input[type=checkbox]:checked").length;card.querySelector("[data-picker-count]").textContent=n+" ausgewählt";};card.addEventListener("change",update);update();});'
-        '</script>'
-        '<label class="card">Eigene Scam-Blockliste <small>Eine Domain pro Zeile, z. B. fake-login.example. Maximal 100 Domains.</small>'
-        '<textarea name="link_blocked_domains" rows="5" maxlength="3000">' + blocked_domains_value + '</textarea></label>'
-        '<p class="muted">Hinweis: Die Ausnahmelisten gelten ausschließlich für Discord-Invite-Links. Scam-Erkennungen und verdächtige Links aus Webhooks werden weiterhin blockiert. Für die automatische Löschung benötigt IronWolf „Nachrichten verwalten“ im jeweiligen Kanal.</p>'
-        '<hr><h2>🛡️ Anti-Raid</h2>'
-        '<label class="setting-row"><span><strong>Anti-Raid aktivieren</strong><small>Erkennt ungewöhnlich viele neue Mitglieder innerhalb eines Zeitfensters.</small></span>'
-        '<input type="checkbox" name="anti_raid_enabled" value="on"' + checked + '></label>'
-        '<div class="grid">'
-        '<label class="card">Beitritte bis Alarm <small>3–30 Mitglieder</small><input type="number" name="raid_threshold" min="3" max="30" required value="' + str(int(cfg.get("raid_threshold", 8) or 8)) + '"></label>'
-        '<label class="card">Erkennungsfenster (Sekunden) <small>5–60 Sekunden</small><input type="number" name="raid_window_seconds" min="5" max="60" required value="' + str(int(cfg.get("raid_window_seconds", 10) or 10)) + '"></label>'
-        '<label class="card">Schutzphase (Sekunden) <small>15–600 Sekunden</small><input type="number" name="raid_lockdown_seconds" min="15" max="600" required value="' + str(int(cfg.get("raid_lockdown_seconds", 60) or 60)) + '"></label>'
-        '<label class="card">Timeout-Dauer (Minuten) <small>1–60 Minuten</small><input type="number" name="raid_timeout_minutes" min="1" max="60" required value="' + str(int(cfg.get("raid_timeout_minutes", 10) or 10)) + '"></label>'
-        '<label class="card">Accountalter-Hinweis (Tage) <small>0 = nur protokollieren, keine Altersgrenze</small><input type="number" name="raid_min_account_age_days" min="0" max="365" required value="' + str(int(cfg.get("raid_min_account_age_days", 0) or 0)) + '"></label>'
-        '<label class="card">Reaktion während der Schutzphase <small>Kann jederzeit angepasst werden</small><select name="raid_action">' + action_options + '</select></label>'
-        '</div><p class="muted">Sicherheitshinweis: Das Accountalter ist nur ein Kontextsignal und löst allein keine Strafe aus. Im Modus „Timeout“ werden Nicht-Bot-Mitglieder, die während einer aktiven Schutzphase beitreten, für die eingestellte Dauer eingeschränkt. Benötigt „Mitglieder moderieren“ und eine passende Rollenposition.</p>'
-        '<button type="submit">💾 WolfShield speichern</button></form></section>'
-        '<section class="card"><h2>So funktioniert die Schutzphase</h2>'
-        '<ol><li>IronWolf zählt Nicht-Bot-Beitritte im konfigurierten Zeitfenster.</li>'
-        '<li>Wird die Schwelle erreicht, wird eine Schutzphase aktiviert und ein Sicherheitslog gesendet.</li>'
-        '<li>Während der Schutzphase protokolliert der Bot Beitritte und führt – je nach gewählter Aktion – keine Moderation oder einen Timeout aus.</li>'
-        '</ol><p><a href="/guild/' + gid + '/wolfpulse">WolfPulse · Berechtigungen prüfen ↗</a> · <a href="/guild/' + gid + '">Zur Server-Konfiguration ↗</a></p></section>'
-    )
-    return _page("WolfShield · Security & Link Protection", body)
-
 
 
 @app.route("/guild/<guild_id>/wolfanalytics")
@@ -9478,7 +12952,7 @@ def guild_wolfanalytics(guild_id):
             '<p>Aktiviere Premium für diesen Server, um Statistiken, Diagramme und Discord-Berichte freizuschalten.</p>'
             '<a class="button" href="/guild/' + str(guild.id) + '/premium">✨ Premium verwalten</a></section>'
         )
-        return _page("WolfAnalytics · Premium erforderlich", body)
+        return _render("WolfAnalytics · Premium erforderlich", body)
     period = request.args.get("period", "24h")
     if period not in {"24h", "7day", "30day"}:
         abort(400, "Ungültiger Statistikzeitraum.")
@@ -9531,7 +13005,7 @@ def guild_wolfanalytics(guild_id):
         '<section class="card"><h2>Discord-Berichte</h2><p>Aktueller Berichtskanal: ' + channel_text + '</p>'
         '<p>Wähle den Berichtskanal unter <a href="/guild/' + str(guild.id) + '?section=channels">Servereinstellungen → Kanäle</a>. Der Bot kann dort einen Statistikbericht als Bild posten.</p></section>'
     )
-    return _page("WolfAnalytics · Statistiken", body)
+    return _render("WolfAnalytics · Statistiken", body)
 
 
 @app.route("/guild/<guild_id>/wolfchronicle", methods=["GET", "POST"])
