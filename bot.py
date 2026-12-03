@@ -12100,4 +12100,19 @@ setup_wolfguard(bot, guild_config, config, data, save_json, CONFIG_FILE, DATA_FI
 if __name__ == "__main__":
     if not TOKEN:
         raise RuntimeError("DISCORD_TOKEN environment variable is missing.")
+
+    # The dashboard is a separate Waitress server running beside the Discord bot.
+    # Start it before bot.run(); otherwise the bot connects successfully while
+    # Railway's public HTTP domain has no process listening on PORT.
+    try:
+        from dashboard import start_dashboard
+        start_dashboard(bot, config, save_json, guild_config)
+    except Exception as exc:
+        import traceback
+        print(
+            f"[DASHBOARD] Startup failed: {type(exc).__name__}: {exc}",
+            flush=True,
+        )
+        traceback.print_exc()
+
     bot.run(TOKEN)
