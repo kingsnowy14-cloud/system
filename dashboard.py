@@ -1755,7 +1755,7 @@ def _module_navigation():
         ("premium-custom-bot", "🤖 Custom Bot Profile Pro", "/custom-bot"),
         ("premium-security", "🛡️ Security Pro", "/commands"),
         ("premium-automation", "📣 Automation Pro", "/automation"),
-        ("premium-invite", "📨 Invite Tracker Pro", "?section=general#settings-panel"),
+        ("premium-invite", "📨 Invite Tracker Pro", "?section=invite_tracker#settings-panel"),
         ("premium-boost", "🚀 Server-Boost-System Pro", "/server-boost"),
         ("premium-applications", "📝 Pro-Bewerbungen", "/applications"),
         ("premium-shifts", "⏱️ Schicht-Tracker Pro", "/shifts"),
@@ -5512,7 +5512,6 @@ def guild_page(guild_id):
             settings_html += '<h3>👋 Welcome module · Channels</h3><p class="muted">Choose where IronWolf welcomes new members and where goodbye messages are posted.</p>'
             settings_html += '<label for="welcome_channel">Public welcome channel</label><select id="welcome_channel" name="welcome_channel">' + options(channels, cfg.get("welcome_channel")) + '</select>'
             settings_html += '<label for="goodbye_channel">Goodbye channel</label><select id="goodbye_channel" name="goodbye_channel">' + options(channels, cfg.get("goodbye_channel")) + '</select>'
-            settings_html += '<p class="muted">👑 The Invite Tracker is a premium feature. Enable it only if this server has an active premium subscription.</p>'
             for key, label in TEXT_SETTINGS.items():
                 settings_html += f'<label for="{key}">{label["label"]}</label><small>{label["help"]}</small><textarea id="{key}" name="{key}" maxlength="{label["max_length"]}">{html.escape(str(cfg.get(key, "")))}</textarea>'
             for key in ("welcome_bots_enabled", "welcome_dm_enabled", "welcome_embed", "leave_enabled", "leave_embed"):
