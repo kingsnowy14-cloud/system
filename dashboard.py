@@ -5628,12 +5628,13 @@ def guild_page(guild_id):
     module_form = '<section class="card" id="module-template"><h2>🛠️ Create module template</h2><p class="muted">Creates a downloadable, safe discord.py cog template. The file is not loaded automatically.</p><form method="post" action="/create-module">' + _csrf_field() + f'<input type="hidden" name="guild_id" value="{gid}"><label for="module_name">Module name</label><input id="module_name" name="module_name" type="text" required maxlength="40" pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="mein_modul"><label for="description">Description</label><input id="description" name="description" type="text" maxlength="120" placeholder="What does this module do?"><label for="command_name">Example command</label><input id="command_name" name="command_name" type="text" maxlength="32" pattern="[a-z][a-z0-9-]*" value="mein-modul" required><button type="submit">Create template</button></form></section>'
     section_links = [
         ("general", "⚙️ Welcome & General", "General server settings"),
+        ("invite_tracker", "📨 Invite Tracker", "Enable invite tracking and choose its log channel"),
         ("channels", "📡 Channels & Logs", "Log-, Ticket-, Vorschlags- und Verifizierungskanäle"),
         ("roles", "🎭 Roles", "Support- und Sicherheitsrollen konfigurieren"),
         ("voice", "🔊 Temporary Voice Channels", "Trigger und Zielkategorie für temporäre Räume"),
     ]
     settings_cards = ''.join('<a class="card dashboard-card" href="/guild/' + gid + '?section=' + key + '"><h2>' + title + '</h2><p>' + desc + '</p><span class="card-link">Open settings →</span></a>' for key, title, desc in section_links)
-    if section != "overview" and section not in {"general", "channels", "roles", "voice", "security", "timezone", "modules", "template"}:
+    if section != "overview" and section not in {"general", "invite_tracker", "channels", "roles", "voice", "security", "timezone", "modules", "template"}:
         section = "overview"
     popular = [
         ("👋", "Welcome & Goodbye", "Welcome messages and private DMs", "/welcome"),
