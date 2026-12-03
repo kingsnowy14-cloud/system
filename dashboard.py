@@ -9042,7 +9042,9 @@ def guild_page(guild_id):
                 "/ai": "ticket", "/tickets": "ticket", "/branding": "branding",
                 "/custom-bot": "custom_bot",
                 "/automation": "automation", "/applications": "applications",
-                "/wolfanalytics": "wolfanalytics",
+                "/wolfanalytics": "wolfanalytics", "/shifts": "shift_tracker",
+                "/auto-role": "auto_role", "/auto-nickname": "auto_nickname",
+                "/server-boost": "server_boost", "/security-center": "security",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
             locked = bool(premium_feature and not guild_has_feature(cfg, premium_feature))
