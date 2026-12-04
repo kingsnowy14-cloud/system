@@ -287,8 +287,16 @@ def editor_page(project, message=""):
       const pageTabs=document.getElementById('page-tabs');
       function syncPage(){{let p=pages[activePage];p.title=form.elements.title.value;p.subtitle=form.elements.subtitle.value;p.body=form.elements.body.value;p.sections=sections}}
       function loadPage(){{let p=pages[activePage];form.elements.title.value=p.title||'';form.elements.subtitle.value=p.subtitle||'';form.elements.body.value=p.body||'';sections=p.sections||[];field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}}
-      function drawPages(){{pageTabs.replaceChildren();pages.forEach((p,i)=>{{let b=document.createElement('button');b.type='button';b.className=i===activePage?'':'secondary';b.textContent=p.name;b.style.margin='3px 4px 3px 0';b.onclick=()=>{{syncPage();activePage=i;drawPages();loadPage()}};pageTabs.append(b)}})}}
-      document.getElementById('add-page').onclick=()=>{{syncPage();let n=pages.length+1;pages.push({{name:'Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
+      function drawPages(){{pageTabs.replaceChildren();pageTabs.style.display='flex';pageTabs.style.flexDirection='column';pages.forEach((p,i)=>{{
+        const row=document.createElement('div');row.className='card';row.style.cssText='display:flex;align-items:center;gap:5px;padding:7px;margin:4px 0';
+        const select=document.createElement('button');select.type='button';select.className=i===activePage?'':'secondary';select.textContent=(i===activePage?'● ':'')+(p.name||'Seite '+(i+1));select.style.cssText='flex:1;text-align:left;min-width:0';select.onclick=()=>{{syncPage();activePage=i;drawPages();loadPage()}};
+        const rename=document.createElement('button');rename.type='button';rename.className='secondary';rename.textContent='✎';rename.title='Seite umbenennen';rename.onclick=()=>{{const name=prompt('Name der Seite:',p.name||'Seite');if(name&&name.trim()){{p.name=name.trim().slice(0,60);drawPages()}}}};
+        const up=document.createElement('button');up.type='button';up.className='secondary';up.textContent='↑';up.disabled=i===0;up.onclick=()=>{{syncPage();[pages[i-1],pages[i]]=[pages[i],pages[i-1]];if(activePage===i)activePage=i-1;else if(activePage===i-1)activePage=i;drawPages()}};
+        const down=document.createElement('button');down.type='button';down.className='secondary';down.textContent='↓';down.disabled=i===pages.length-1;down.onclick=()=>{{syncPage();[pages[i+1],pages[i]]=[pages[i],pages[i+1]];if(activePage===i)activePage=i+1;else if(activePage===i+1)activePage=i;drawPages()}};
+        const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='×';del.title='Seite löschen';del.disabled=pages.length<=1;del.onclick=()=>{{if(pages.length<=1)return;if(!confirm('Seite „'+(p.name||'Seite')+'“ wirklich löschen?'))return;pages.splice(i,1);if(activePage>=pages.length)activePage=pages.length-1;else if(i<activePage)activePage--;drawPages();loadPage()}};
+        row.append(select,rename,up,down,del);pageTabs.append(row);
+      }})}}
+      document.getElementById('add-page').onclick=()=>{{syncPage();if(pages.length>=20){{alert('Maximal 20 Seiten pro Website.');return}}let n=pages.length+1;pages.push({{name:'Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
       form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages)}};drawPages();
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
