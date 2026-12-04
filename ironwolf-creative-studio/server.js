@@ -63,6 +63,12 @@ const server=http.createServer(async(req,res)=>{try{
   const items=readHub();items.push({id,name,mime,ext,ownerId:status.user.id,creatorName:status.user.global_name||status.user.username||'IronWolf Artist',downloads:0,createdAt:Date.now()});writeHub(items);
   return json(res,201,{ok:true,id});
  }
+ if(u.pathname.startsWith('/api/hub/preview/')){
+  const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Nicht autorisiert.'});
+  const id=u.pathname.split('/').pop(),item=readHub().find(x=>x.id===id);if(!item)return json(res,404,{error:'Bild nicht gefunden.'});
+  const file=path.join(HUB_DIR,item.id+'.'+item.ext);if(!fs.existsSync(file))return json(res,404,{error:'Bilddatei fehlt.'});
+  res.writeHead(200,{'Content-Type':item.mime,'Cache-Control':'private, max-age=120','X-Content-Type-Options':'nosniff'});return fs.createReadStream(file).pipe(res);
+ }
  if(u.pathname.startsWith('/api/hub/download/')){
   const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Nicht autorisiert.'});
   const id=u.pathname.split('/').pop(),items=readHub(),item=items.find(x=>x.id===id);if(!item)return json(res,404,{error:'Bild nicht gefunden.'});
