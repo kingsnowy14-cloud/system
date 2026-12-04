@@ -57,7 +57,7 @@ input:focus,textarea:focus,select:focus{border-color:#4bdcff;box-shadow:0 0 0 3p
 .placeholder .qrghost{color:#5edfff;text-shadow:0 0 24px #31cfff66}
 .download{border-color:#3a819d;color:#9beeff;background:#09253a}
 .download:hover{background:#10364c}
-.privacy{color:#7899b2}.transparency-setting{margin:18px 0 15px}.transparency-setting label{display:flex;justify-content:space-between;gap:12px}.transparency-setting label strong{color:#7eeaff}.transparency-setting input{padding:0;accent-color:#42d7ef}.setting-help{margin:6px 0 0;color:#829bb2;font-size:11px}
+.privacy{color:#7899b2}
 .feature{border-color:#1d4560;background:linear-gradient(145deg,#0c1a2a,#081321);box-shadow:inset 0 1px #8deaff0b;transition:transform .2s,border-color .2s}
 .feature:hover{transform:translateY(-3px);border-color:#3a9cba}
 .feature i{color:#67e7ff;text-shadow:0 0 16px #30cfff66}
@@ -68,9 +68,9 @@ footer{border-top-color:#1b4560;color:#7895ac}
 </style>
 </head>
 <body>
-<header><div class="shell nav"><a class="brand" href="/"><div class="wolf">🐺</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>IRONWOLF STUDIOS</small></div></a><a class="navlink" href="#generator">QR DESIGN STUDIO</a></div></header>
+<header><div class="shell nav"><a class="brand" href="/"><div class="wolf">🐺</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>IRONWOLF STUDIOS</small></div></a><a class="navlink" href="#generator">QR CODE GENERATOR</a></div></header>
 <main class="shell">
-<section class="hero"><div class="eyebrow">✦ YOUR QR. YOUR STYLE. YOUR BRAND.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Describe your idea and let the built-in IronWolf Design Engine create original artwork around your real, scannable QR code.</p></section>
+<section class="hero"><div class="eyebrow">✦ YOUR QR. YOUR STYLE. YOUR BRAND.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Create a clean, high-resolution QR code for links, text, Wi-Fi, email, and phone numbers.</p></section>
 <section class="workspace" id="generator">
 <div class="card formcard">
 <div class="cardhead"><h2>Create your QR code</h2><span class="step">01 / CREATE</span></div>
@@ -79,28 +79,16 @@ footer{border-top-color:#1b4560;color:#7895ac}
 </div>
 <div class="type-help" id="type-help"><b>Link — for websites and online content</b>Send people directly to your website, online store, social profile, digital menu, or sign-up page.</div>
 <div id="dynamic-fields"><div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
-<div class="chat">
-<div class="chathead"><div class="chaticon">✦</div><div><b>IronWolf Design Studio</b><small>Describe how you want your QR code to look</small></div></div>
-<p>Describe a theme or choose a preset. The built-in IronWolf engine creates original themed artwork locally, then places your real scannable QR code in a clear center card.</p>
-<div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Describe your QR style..."><button id="apply-design" type="button">Apply</button></div>
-<div class="chips"><button class="chip" type="button" data-prompt="Dinosaur theme, prehistoric jungle, deep greens, organic details">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristic spaceship theme, metallic panels, sci-fi details">🚀 Spaceship</button><button class="chip" type="button" data-prompt="Outer space theme, stars, galaxies, cosmic violet">🌌 Space</button><button class="chip" type="button" data-prompt="Cyberpunk neon theme, futuristic lines, electric cyan">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy dragon theme, mystical symbols, enchanted gold">🐉 Fantasy</button></div>
-<div class="chatreply" id="chat-reply" aria-live="polite"></div>
-</div>
-<div class="field transparency-setting">
-<label for="transparency">Artwork background transparency <strong id="transparency-value">0%</strong></label>
-<input id="transparency" type="range" min="0" max="90" step="5" value="0">
-<p class="setting-help">0% = solid background · 90% = mostly transparent. The QR card stays white and easy to scan.</p>
-</div>
-<button class="primary" id="generate">✦ Create branded QR code →</button><p class="error" id="error" role="alert"></p>
+<button class="primary" id="generate">Create QR code →</button><p class="error" id="error" role="alert"></p>
 </div>
 <aside class="card preview">
 <div class="cardhead"><h2>Your preview</h2><span class="step">02 / PREVIEW</span></div>
-<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your high-resolution IronWolf design will appear here</b><p>Enter your content and describe your artwork to get started.</p></div><div class="result" id="result"><img id="qr-image" alt="Your branded IronWolf QR code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
-<p class="privacy">Original artwork · Made with IronWolf</p>
+<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your QR code will appear here</b><p>Enter your content and create your QR code.</p></div><div class="result" id="result"><img id="qr-image" alt="Your branded IronWolf QR code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
+<p class="privacy">Made with IronWolf</p>
 </aside>
 </section>
 <section class="features">
-<div class="feature"><i>🐺</i><b>Your IronWolf branding</b><p>Original theme artwork generated directly by the IronWolf design engine.</p></div><div class="feature"><i>✦</i><b>Design studio</b><p>Larger, high-resolution visual scenes surround your QR code, while the code stays clear and scannable.</p></div><div class="feature"><i>↓</i><b>Scannable & downloadable</b><p>Includes a clear footer and a small dashboard QR code in your PNG.</p></div>
+<div class="feature"><i>🐺</i><b>IronWolf branding</b><p>Every QR code includes the Made with IronWolf footer.</p></div><div class="feature"><i>✦</i><b>Simple and clear</b><p>A clean layout keeps your QR code easy to scan.</p></div><div class="feature"><i>↓</i><b>Scannable & downloadable</b><p>Includes a clear footer and a small dashboard QR code in your PNG.</p></div>
 </section>
 </main>
 <footer><div class="shell foot"><span>© 2026 IronWolf Studios · IronWolf QR</span><span>MADE WITH IRONWOLF STUDIOS</span></div></footer>
@@ -122,21 +110,12 @@ const typeDescriptions={
  phone:"<b>Phone — call with one tap</b>Opens the phone number on a smartphone, making it easy to call you. Ideal for business cards, vehicles, shops, and service signs."
 };
 document.querySelectorAll(".type").forEach(button=>button.addEventListener("click",()=>{kind=button.dataset.kind;document.querySelectorAll(".type").forEach(b=>b.classList.toggle("active",b===button));fields.innerHTML=templates[kind];document.getElementById("type-help").innerHTML=typeDescriptions[kind];document.getElementById("error").style.display="none";}));
-document.getElementById("transparency").addEventListener("input",e=>{document.getElementById("transparency-value").textContent=e.target.value+"%";});
-function applyDesign(prompt){
- const input=document.getElementById("design-prompt");input.value=prompt;
- document.getElementById("chat-reply").textContent="Design applied: “"+prompt+"”. Generate your QR code to apply this style.";
- document.getElementById("chat-reply").style.display="block";
-}
-document.getElementById("apply-design").addEventListener("click",()=>{const p=document.getElementById("design-prompt").value.trim();if(p)applyDesign(p);});
-document.getElementById("design-prompt").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();document.getElementById("apply-design").click();}});
-document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>applyDesign(b.dataset.prompt)));
 document.getElementById("generate").addEventListener("click",async()=>{
  const button=document.getElementById("generate"),error=document.getElementById("error");
  const value=id=>document.getElementById(id)?.value||"";
- const payload={kind,design_prompt:value("design-prompt"),transparency:Number(value("transparency")||0)};
+ const payload={kind};
  ["value","ssid","password","security","email","subject","body","phone"].forEach(key=>{if(document.getElementById(key))payload[key]=value(key);});
- button.disabled=true;button.textContent="Creating your design …";error.style.display="none";
+ button.disabled=true;button.textContent="Creating your QR code …";error.style.display="none";
  try{
   const response=await fetch("/api/qr",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not create the QR code.");
@@ -144,7 +123,7 @@ document.getElementById("generate").addEventListener("click",async()=>{
   img.src=data.image;download.href=data.image;
   document.getElementById("placeholder").style.display="none";document.getElementById("result").style.display="block";download.style.display="block";
  }catch(e){error.textContent=e.message;error.style.display="block";}
- finally{button.disabled=false;button.textContent="✦ Create branded QR code →";}
+ finally{button.disabled=false;button.textContent="Create QR code →";}
 });
 </script>
 </body></html>
