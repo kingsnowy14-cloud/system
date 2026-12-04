@@ -103,6 +103,10 @@ def generate_ai_art(prompt):
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "ignore")[:500]
         app.logger.error("Gemini image generation returned HTTP %s: %s", exc.code, detail)
+        if exc.code == 429:
+            raise RuntimeError("Gemini hat das kostenlose Bildkontingent für diesen API-Key auf 0 gesetzt. Aktiviere in Google AI Studio bzw. Google Cloud die Abrechnung für die Gemini API und versuche es danach erneut.") from exc
+        if exc.code in (401, 403):
+            raise RuntimeError("Der Gemini-API-Key ist ungültig oder hat keine Berechtigung für die Bildgenerierung. Bitte prüfe den Key und den API-Zugriff in Google AI Studio.") from exc
         raise RuntimeError("Die KI-Bilderstellung ist gerade fehlgeschlagen. Bitte versuche es erneut.") from exc
     except Exception as exc:
         app.logger.exception("Gemini image generation request failed")
@@ -287,6 +291,9 @@ def generate_qr():
         return jsonify(image=f"data:image/png;base64,{encoded}")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        app.logger.warning("QR generation unavailable: %s", exc)
+        return jsonify(error=str(exc)), 503
     except Exception:
         app.logger.exception("QR generation failed")
         return jsonify(error="Der QR-Code konnte gerade nicht erstellt werden."), 500
