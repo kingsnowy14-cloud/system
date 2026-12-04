@@ -32,17 +32,17 @@ const server=http.createServer(async(req,res)=>{try{
   const r=await fetch('https://commons.wikimedia.org/w/api.php?'+params.toString(),{headers:{'Accept':'application/json','User-Agent':'IronWolfCreativeStudio/1.0 (coloring template search)'}});
   if(!r.ok)return json(res,502,{error:'Die Illustrationssuche ist momentan nicht verfügbar.'});
   const d=await r.json(),pages=Object.values(d.query?.pages||{});
-  const clean=v=>String(v||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&#039;/g,"'").replace(/&quot;/g,'"').replace(/\\s+/g,' ').trim();
+  const clean=v=>String(v||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&#039;/g,"'").replace(/&quot;/g,'"').replace(/\s+/g,' ').trim();
   const rejected=/photograph|photography|photo of|selfie|portrait photo|screenshot|logo|map/i;
   const results=[];
   for(const p of pages){
    const info=p.imageinfo?.[0],meta=info?.extmetadata||{},cats=(p.categories||[]).map(x=>x.title.replace(/^Category:/,'')).join(' ');
-   if(!info?.thumburl||!info?.url||!/^image\\/(jpeg|png|webp|svg\\+xml)$/i.test(info.mime||''))continue;
+   if(!info?.thumburl||!info?.url||!/^image\/(jpeg|png|webp|svg\+xml)$/i.test(info.mime||''))continue;
    if((info.width||0)<500||(info.height||0)<350)continue;
    const title=clean(p.title.replace(/^File:/,'')),context=title+' '+cats+' '+clean(meta.ImageDescription?.value||'');
    if(rejected.test(context))continue;
    const license=clean(meta.LicenseShortName?.value||meta.UsageTerms?.value||'');
-   if(!/public domain|cc0|cc by(?:-sa)?(?:\\s|$)/i.test(license))continue;
+   if(!/public domain|cc0|cc by(?:-sa)?(?:\s|$)/i.test(license))continue;
    const id=String(p.pageid),creator=clean(meta.Artist?.value||meta.Credit?.value||'Unbekannt');
    const score=(/illustrat|drawing|line art|coloring|engraving|woodcut|lithograph|botanical|natural history|scientific/i.test(context)?5:0)+(/vector|clip art|ink drawing/i.test(context)?3:0);
    results.push({id,title,creator,license,width:info.width||0,height:info.height||0,foreign_landing_url:info.descriptionurl||('https://commons.wikimedia.org/wiki/'+encodeURIComponent(p.title)),score});
@@ -54,7 +54,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(u.pathname==='/api/openverse-image'){
   const id=u.searchParams.get('id')||'',record=openverseImages.get(id),src=record?(u.searchParams.get('full')==='1'?(record.full||record.thumb):record.thumb):null;if(!src){res.writeHead(404);return res.end('Image not found')}
   let target;try{target=new URL(src)}catch{res.writeHead(400);return res.end('Bad image URL')}
-  if(target.protocol!=='https:'||!/(^|\\.)wikimedia\\.org$/.test(target.hostname)){res.writeHead(400);return res.end('Invalid image URL')}
+  if(target.protocol!=='https:'||!/(^|\.)wikimedia\.org$/.test(target.hostname)){res.writeHead(400);return res.end('Invalid image URL')}
   const imageResponse=await fetch(target,{headers:{'User-Agent':'IronWolfCreativeStudio/1.0'}});
   if(!imageResponse.ok){res.writeHead(502);return res.end('Image unavailable')}
   const type=imageResponse.headers.get('content-type')||'image/jpeg';if(!type.startsWith('image/')){res.writeHead(415);return res.end('Not an image')}
