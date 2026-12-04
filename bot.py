@@ -11917,6 +11917,88 @@ async def englisch_command_error(ctx, error):
         )
 
 
+# ----------------------- ONE-TIME QR MODULE ANNOUNCEMENT -----------------------
+_IRONWOLF_QR_ANNOUNCEMENT_CHANNEL_ID = 1566181537655816303
+_IRONWOLF_QR_ANNOUNCEMENT_KEY = "ironwolf_qr_module_announcement_v1"
+_IRONWOLF_QR_ENGLISH = """🐺 **NEW AT IRONWOLF – THE QR CODE GENERATOR!**
+
+A brand-new module is now available at IronWolf! 🔥
+
+Create your own QR codes quickly and easily, directly online.
+
+**What you get:**
+• Create QR codes for your own content
+• Transparent background
+• Simple and fast to use
+• Direct connection to the IronWolf platform
+
+Try the new module now:
+👉 https://ironwolf-qrcode.up.railway.app/
+
+**IronWolf – growing with every new module!** 🐺"""
+_IRONWOLF_QR_GERMAN = """🐺 **NEU BEI IRONWOLF – DER QR-CODE-GENERATOR!**
+
+Ein brandneues Modul ist ab sofort bei IronWolf verfügbar! 🔥
+
+Erstelle schnell und unkompliziert eigene QR-Codes – direkt online.
+
+**Das erwartet dich:**
+• QR-Codes mit eigenen Inhalten erstellen
+• Transparenter Hintergrund
+• Einfache und schnelle Bedienung
+• Direkte Verbindung zur IronWolf-Plattform
+
+Probiere das neue Modul jetzt aus:
+👉 https://ironwolf-qrcode.up.railway.app/
+
+**IronWolf – wächst mit jedem neuen Modul!** 🐺"""
+
+
+class IronWolfQRGermanButton(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Deutsch", emoji="🇩🇪", style=discord.ButtonStyle.secondary,
+                       custom_id="ironwolf:qr_announcement:german_v1")
+    async def show_german(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(_IRONWOLF_QR_GERMAN, ephemeral=True)
+
+
+@bot.listen("on_ready")
+async def ironwolf_qr_module_announcement_on_ready():
+    await bot.wait_until_ready()
+    sent = data.get(_IRONWOLF_QR_ANNOUNCEMENT_KEY)
+    if sent:
+        # Re-register the persistent button after every reconnect/restart.
+        bot.add_view(IronWolfQRGermanButton())
+        print("[QR ANNOUNCEMENT] Already published; skipping duplicate.", flush=True)
+        return
+
+    try:
+        channel = await bot.fetch_channel(_IRONWOLF_QR_ANNOUNCEMENT_CHANNEL_ID)
+        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+            print("[QR ANNOUNCEMENT] Target is not a text channel.", flush=True)
+            return
+        view = IronWolfQRGermanButton()
+        message = await channel.send(
+            _IRONWOLF_QR_ENGLISH,
+            view=view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        data[_IRONWOLF_QR_ANNOUNCEMENT_KEY] = {
+            "channel_id": str(channel.id),
+            "message_id": str(message.id),
+            "sent_at": datetime.now(timezone.utc).isoformat(),
+        }
+        save_json(DATA_FILE, data)
+        bot.add_view(IronWolfQRGermanButton())
+        print(f"[QR ANNOUNCEMENT] Published once in channel {channel.id}; message {message.id}.", flush=True)
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[QR ANNOUNCEMENT] Could not publish: {type(exc).__name__}: {exc}", flush=True)
+    except Exception as exc:
+        print(f"[QR ANNOUNCEMENT] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
+
+
 # ----------------------- IRONWOLF PROMOTION -----------------------
 _IRONWOLF_PROMO_CHANNEL_ID = 1566235044631027874
 _IRONWOLF_PROMO_INTERVAL_SECONDS = 2 * 60 * 60
