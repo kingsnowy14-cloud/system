@@ -2,6 +2,10 @@ import base64
 import io
 import os
 import re
+import json
+import secrets
+import threading
+import urllib.request
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -192,6 +196,51 @@ def make_branded_qr(payload, foreground, background, transparency=0):
             if red >= 245 and green >= 245 and blue >= 245:
                 pixels[px, py] = (red, green, blue, min(alpha, white_alpha))
     return canvas
+
+
+def _send_site_analytics(site, path, visitor_id, secret):
+    try:
+        body = json.dumps({"site": site, "path": path, "visitor_id": visitor_id}).encode("utf-8")
+        req = urllib.request.Request(
+            os.getenv("SITE_ANALYTICS_URL", "https://ironwolf-bot.up.railway.app/api/site-analytics/track"),
+            data=body,
+            headers={"Content-Type": "application/json", "X-IronWolf-Analytics-Key": secret},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2):
+            pass
+    except Exception:
+        app.logger.debug("Website analytics forwarding failed", exc_info=True)
+
+
+@app.before_request
+def _prepare_site_analytics():
+    if request.method == "GET" and request.path == "/":
+        visitor_id = request.cookies.get("iw_site_visitor", "")
+        if not re.fullmatch(r"[a-f0-9]{32}", visitor_id):
+            visitor_id = secrets.token_hex(16)
+            request.environ["iw_site_new_visitor"] = "1"
+        request.environ["iw_site_visitor_id"] = visitor_id
+
+
+@app.after_request
+def _record_site_analytics(response):
+    if request.method == "GET" and request.path == "/":
+        visitor_id = request.environ.get("iw_site_visitor_id")
+        if visitor_id:
+            if request.environ.get("iw_site_new_visitor") == "1":
+                response.set_cookie(
+                    "iw_site_visitor", visitor_id, max_age=60 * 60 * 24 * 365,
+                    httponly=True, secure=True, samesite="Lax", path="/",
+                )
+            secret = os.getenv("SITE_ANALYTICS_SECRET", "")
+            if secret:
+                threading.Thread(
+                    target=_send_site_analytics,
+                    args=("qr", request.path, visitor_id, secret),
+                    daemon=True,
+                ).start()
+    return response
 
 
 @app.get("/")
