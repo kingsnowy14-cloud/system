@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import requests
-from flask import Flask, abort, redirect, render_template_string, request, session, url_for
+from flask import Flask, abort, redirect, render_template_string, request, session, url_for, jsonify, send_from_directory
 from waitress import serve
 
 APP_NAME = "IronWolf Website Builder"
@@ -33,6 +33,8 @@ if not DATA_DIR.exists():
     DATA_DIR = Path(__file__).resolve().parent / "instance"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "website_builder.sqlite3"
+UPLOAD_DIR = DATA_DIR / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 app = Flask("ironwolf_website_builder")
 app.secret_key = os.getenv("WEBSITE_BUILDER_SECRET_KEY") or secrets.token_hex(32)
@@ -41,7 +43,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=True,
     PERMANENT_SESSION_LIFETIME=timedelta(days=14),
-    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=12 * 1024 * 1024,
 )
 
 BASE_STYLE = """
@@ -103,6 +105,10 @@ def init_db():
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
         if "sections_json" not in columns:
             conn.execute("ALTER TABLE projects ADD COLUMN sections_json TEXT NOT NULL DEFAULT '[]'")
+        if "background_url" not in columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN background_url TEXT NOT NULL DEFAULT ''")
+        if "background_color" not in columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN background_color TEXT NOT NULL DEFAULT '#0b1020'")
 
 def csrf_token():
     if "csrf" not in session:
@@ -191,66 +197,104 @@ def editor_page(project, message=""):
     csrf = csrf_token()
     published = bool(project["published"])
     content = f"""
-    <div class="eyebrow">Projekt bearbeiten</div><h1>{html.escape(project['name'])}</h1>
-    <p>Bearbeite Inhalte, speichere Änderungen und prüfe deine Website in der Vorschau.</p>
+    <style>
+    .studio{{display:grid;grid-template-columns:260px minmax(300px,1fr) 285px;gap:12px;min-height:calc(100vh - 190px)}}
+    .studio-panel{{background:rgba(12,19,33,.96);border:1px solid var(--line);border-radius:16px;padding:15px;min-width:0;box-shadow:var(--glow)}}
+    .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:120px}}
+    .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:680px}}
+    .preview-bar{{height:40px;background:#111a2b;color:#b8c8df;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.78rem}}
+    .preview-frame{{width:100%;height:calc(100% - 40px);min-height:640px;border:0;background:white}}
+    .inspector{{max-height:calc(100vh - 190px);overflow:auto}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
+    .tiny{{font-size:.75rem;color:var(--muted)}}.upload-label{{display:block;border:1px dashed rgba(73,229,255,.4);padding:10px;border-radius:10px;text-align:center;cursor:pointer;color:#a8eefa;font-size:.82rem}}
+    .upload-label input{{display:none}}
+    @media(max-width:1000px){{.studio{{grid-template-columns:220px minmax(280px,1fr)}}.inspector{{grid-column:1/-1;max-height:none}}}}
+    @media(max-width:680px){{.studio{{grid-template-columns:1fr}}.preview-wrap{{min-height:540px}}.preview-frame{{min-height:500px}}}}
+    </style>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+      <div><div class="eyebrow">IRONWOLF STUDIO · VISUAL BUILDER</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
+      <div class="row"><span class="pill">{'LIVE' if published else 'ENTWURF'}</span><a class="button secondary" href="/projects">Zurück</a>
+      <form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Unpublish' if published else 'Publish'}</button></form></div>
+    </div>
     {f'<div class="card">{html.escape(message)}</div>' if message else ''}
-    <div class="grid"><section class="card"><h2>Inhalt & Design</h2>
-    <form method="post" action="/project/{project['id']}/save"><input type="hidden" name="csrf" value="{csrf}">
-    <label>Website-Titel</label><input name="title" maxlength="100" required value="{html.escape(project['title'], quote=True)}">
-    <label>Untertitel</label><input name="subtitle" maxlength="220" value="{html.escape(project['subtitle'], quote=True)}">
-    <label>Text / Beschreibung</label><textarea name="body" maxlength="12000">{html.escape(project['body'])}</textarea>
-    <label>Button-Text</label><input name="button_text" maxlength="50" value="{html.escape(project['button_text'], quote=True)}">
-    <label>Button-Link (https://)</label><input name="button_url" maxlength="500" value="{html.escape(project['button_url'], quote=True)}">
-    <label>Akzentfarbe</label><input name="accent" type="color" value="{html.escape(project['accent'], quote=True)}">
-    <textarea id="sections-json" name="sections_json" hidden>{html.escape(project['sections_json'] or '[]')}</textarea>
-    <button>Änderungen speichern</button></form></section>
-    <section class="card"><h2>Seitenbereiche</h2><p>Baue deine Seite wie bei einem visuellen Website-Baukasten aus einzelnen Abschnitten auf. Du kannst Bereiche hinzufügen, bearbeiten, löschen und nach oben oder unten verschieben.</p>
-    <div id="section-list"></div><button type="button" class="secondary" id="add-section">+ Abschnitt hinzufügen</button></section>
-    <section class="card"><h2>Veröffentlichen</h2><p>Status: <span class="pill">{'Online' if published else 'Entwurf'}</span></p>
-    <p>Deine öffentliche Website erhält einen eigenen Link. Du kannst sie jederzeit wieder offline nehmen.</p>
-    <div class="row"><a class="button secondary" href="/preview/{html.escape(project['slug'])}" target="_blank">Vorschau öffnen</a>
-    {f'<a class="button" href="/site/{html.escape(project["slug"])}" target="_blank">Website öffnen</a>' if published else ''}
-    </div><form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Veröffentlichung aufheben' if published else 'Jetzt veröffentlichen'}</button></form>
-    <p class="small muted">Projekt-Link: /site/{html.escape(project['slug'])}</p></section></div>
-    <p><a href="/projects">← Zur Projektübersicht</a></p>
+    <form id="site-form" method="post" action="/project/{project['id']}/save">
+    <input type="hidden" name="csrf" value="{csrf}">
+    <input type="hidden" name="sections_json" id="sections-json" value="{html.escape(project['sections_json'] or '[]', quote=True)}">
+    <div class="studio">
+      <aside class="studio-panel">
+        <div class="eyebrow">AI ASSISTANT</div><h2>Was möchtest du bauen?</h2>
+        <p class="tiny">Schreibe deine Änderungswünsche wie in Base44. Die KI überarbeitet Inhalte und Seitenbereiche.</p>
+        <textarea id="ai-prompt" placeholder="z. B. Erstelle eine moderne Startseite mit großem Hero, drei Services und Kontaktbereich …"></textarea>
+        <button type="button" id="ai-apply" style="width:100%">✦ Mit KI bearbeiten</button>
+        <p id="ai-status" class="tiny">Dein KI-Assistent wartet auf deine Anweisung.</p>
+        <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
+        <h2>Seitenbereiche</h2><div id="section-list"></div>
+        <button type="button" class="secondary" id="add-section" style="width:100%">+ Bereich hinzufügen</button>
+      </aside>
+      <main class="preview-wrap"><div class="preview-bar"><span>LIVE-VORSCHAU</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
+        <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
+      <aside class="studio-panel inspector">
+        <div class="eyebrow">WEBNODE STYLE EDITOR</div><h2>Elemente & Design</h2>
+        <label>Titel</label><input name="title" maxlength="100" required value="{html.escape(project['title'], quote=True)}">
+        <label>Untertitel</label><input name="subtitle" maxlength="220" value="{html.escape(project['subtitle'], quote=True)}">
+        <label>Beschreibung</label><textarea name="body" maxlength="12000">{html.escape(project['body'])}</textarea>
+        <label>Button-Text</label><input name="button_text" maxlength="50" value="{html.escape(project['button_text'], quote=True)}">
+        <label>Button-Link</label><input name="button_url" maxlength="500" value="{html.escape(project['button_url'], quote=True)}" placeholder="https://…">
+        <label>Akzentfarbe</label><input name="accent" type="color" value="{html.escape(project['accent'], quote=True)}">
+        <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Hintergrund</h2>
+        <label>Hintergrundfarbe</label><input name="background_color" type="color" value="{html.escape(project['background_color'] or '#0b1020', quote=True)}">
+        <label>Bild als Hintergrund</label><input name="background_url" id="background-url" value="{html.escape(project['background_url'] or '', quote=True)}" placeholder="https://…">
+        <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
+        <p class="tiny">PNG, JPG oder WebP · maximal 10 MB</p>
+        <button type="submit" style="width:100%">Änderungen speichern</button>
+      </aside>
+    </div></form>
     <script>
     (() => {{
-      const field=document.getElementById('sections-json'), list=document.getElementById('section-list');
-      let sections=[]; try {{ sections=JSON.parse(field.value||'[]'); }} catch(e) {{ sections=[]; }}
-      const esc=s=>String(s||'');
-      function draw(){{
-        list.replaceChildren();
-        sections.forEach((s,i)=>{{
-          const card=document.createElement('div'); card.className='card'; card.style.margin='12px 0';
-          const type=document.createElement('select');
-          [['text','Textbereich'],['feature','Feature / Highlight'],['image','Bildbereich']].forEach(([v,t])=>{{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o);}});
-          type.value=s.type||'text'; type.addEventListener('change',()=>{{s.type=type.value;draw();}});
-          const heading=document.createElement('input'); heading.placeholder='Überschrift'; heading.maxLength=120; heading.value=esc(s.heading); heading.addEventListener('input',()=>s.heading=heading.value);
-          const body=document.createElement('textarea'); body.placeholder='Text für diesen Abschnitt'; body.maxLength=3000; body.value=esc(s.text); body.addEventListener('input',()=>s.text=body.value);
-          const img=document.createElement('input'); img.placeholder='Bild-URL (https://...)'; img.value=esc(s.image_url); img.hidden=type.value!=='image'; img.addEventListener('input',()=>s.image_url=img.value);
-          const controls=document.createElement('div'); controls.className='row';
-          [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw();}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw();}}}}],['Entfernen',()=>{{sections.splice(i,1);draw();}}]].forEach(([label,fn])=>{{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.addEventListener('click',fn);controls.append(b);}});
-          const label=document.createElement('label');label.textContent='Abschnittstyp';card.append(label,type);
-          const h=document.createElement('label');h.textContent='Überschrift';card.append(h,heading);
-          const t=document.createElement('label');t.textContent='Inhalt';card.append(t,body);
-          const il=document.createElement('label');il.textContent='Bild-URL';il.hidden=type.value!=='image';card.append(il,img,controls);list.append(card);
-        }});
-      }}
-      document.getElementById('add-section').addEventListener('click',()=>{{sections.push({{type:'text',heading:'Neuer Abschnitt',text:'Dein Inhalt',image_url:''}});draw();}});
-      document.querySelector('form[action$="/save"]').addEventListener('submit',()=>{{field.value=JSON.stringify(sections);}});
+      const form=document.getElementById('site-form'), field=document.getElementById('sections-json'), list=document.getElementById('section-list');
+      let sections=[];try{{sections=JSON.parse(field.value||'[]')}}catch(e){{sections=[]}}
+      function draw(){{list.replaceChildren();sections.forEach((s,i)=>{{
+        const card=document.createElement('div');card.className='card';card.style.padding='9px';card.style.margin='8px 0';
+        const type=document.createElement('select');[['text','Text'],['feature','Feature'],['image','Bild']].forEach(([v,t])=>{{let o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)}});type.value=s.type||'text';type.onchange=()=>{{s.type=type.value;draw()}};
+        const h=document.createElement('input');h.placeholder='Überschrift';h.value=s.heading||'';h.oninput=()=>s.heading=h.value;
+        const t=document.createElement('textarea');t.placeholder='Inhalt';t.value=s.text||'';t.oninput=()=>s.text=t.value;
+        const im=document.createElement('input');im.placeholder='Bild-URL';im.value=s.image_url||'';im.hidden=type.value!=='image';im.oninput=()=>s.image_url=im.value;
+        const controls=document.createElement('div');controls.className='row';
+        [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['×',()=>{{sections.splice(i,1);draw()}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
+        card.append(type,h,t,im,controls);list.append(card);
+      }})}}
+      document.getElementById('add-section').onclick=()=>{{sections.push({{type:'text',heading:'Neuer Bereich',text:'Dein Inhalt',image_url:''}});draw()}};
+      form.onsubmit=()=>field.value=JSON.stringify(sections);
+      document.getElementById('ai-apply').onclick=async()=>{{
+        const prompt=document.getElementById('ai-prompt').value.trim(),status=document.getElementById('ai-status'),btn=document.getElementById('ai-apply');
+        if(!prompt){{status.textContent='Bitte zuerst eine Änderungsanweisung schreiben.';return}}
+        btn.disabled=true;status.textContent='KI erstellt deinen Entwurf …';
+        try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
+          Object.entries(data.fields||{{}}).forEach(([k,v])=>{{let el=form.elements.namedItem(k);if(el)el.value=v}});
+          if(Array.isArray(data.sections)){{sections=data.sections;field.value=JSON.stringify(sections);draw()}}
+          status.textContent='KI-Vorschlag übernommen. Speichere die Änderungen, um sie zu sichern.';document.getElementById('ai-prompt').value='';
+        }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
+      }};
+      document.getElementById('background-upload').onchange=async e=>{{
+        const file=e.target.files[0];if(!file)return;const status=document.getElementById('ai-status');status.textContent='Bild wird hochgeladen …';
+        const fd=new FormData();fd.append('image',file);fd.append('csrf','{csrf}');
+        try{{const res=await fetch('/project/{project['id']}/upload',{{method:'POST',body:fd}});const data=await res.json();if(!res.ok)throw new Error(data.error||'Upload fehlgeschlagen');document.getElementById('background-url').value=data.url;status.textContent='Bild hochgeladen. Jetzt speichern.'}}
+        catch(err){{status.textContent=err.message}}
+      }};
       draw();
     }})();
     </script>"""
-    return shell(content, project["name"] + " · Editor")
+    return shell(content, project["name"] + " · IronWolf Studio")
 
 def render_site(project, preview=False):
     if not preview and not project["published"]:
         abort(404)
-    accent = project["accent"] if re.fullmatch(r"#[0-9a-fA-F]{6}", project["accent"] or "") else "#e5b94f"
+    accent = project["accent"] if re.fullmatch(r"#[0-9a-fA-F]{6}", project["accent"] or "") else "#8b7cff"
+    bg_color = project["background_color"] if re.fullmatch(r"#[0-9a-fA-F]{6}", project["background_color"] or "") else "#0b1020"
+    bg_url = str(project["background_url"] or "")
+    bg_style = f"background-image:linear-gradient(rgba(5,9,18,.62),rgba(5,9,18,.76)),url('{html.escape(bg_url, quote=True)}');background-size:cover;background-position:center;background-attachment:fixed;" if bg_url.startswith(("/uploads/", "https://")) else ""
     button = ""
     if project["button_text"] and project["button_url"].startswith(("https://", "http://")):
         button = f'<a class="button" href="{html.escape(project["button_url"], quote=True)}" rel="noopener noreferrer">{html.escape(project["button_text"])}</a>'
-    sections = []
     try:
         sections = json.loads(project["sections_json"] or "[]")
     except (ValueError, TypeError):
@@ -262,10 +306,12 @@ def render_site(project, preview=False):
         text = html.escape(str(item.get("text") or "")[:3000])
         kind = item.get("type", "text")
         image_url = str(item.get("image_url") or "")
-        media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith("https://") else ""
+        media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         blocks.append(f'<section class="card" style="border-top:3px solid {accent}"><h2>{heading}</h2><p style="white-space:pre-wrap">{text}</p>{media}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
-    content = f"""<style>:root{{--gold:{accent}}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}<footer class="footer">Erstellt mit IronWolf Website Builder</footer></main>"""
+    brand_url = "https://ironwolf-bot.up.railway.app"
+    footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
+    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>"""
     return shell(content, project["title"])
 
 @app.route("/healthz")
