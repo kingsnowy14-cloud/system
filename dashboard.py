@@ -1908,6 +1908,7 @@ def _module_navigation():
         ("team-management", "👥 Team Management", "/team-management"),
         ("teamlist", "📋 Team List", "/teamlist"),
         ("absence-management", "📅 Absence Management", "/absence-management"),
+        ("shift-tracker", "⏱️ Shift Management · FREE", "/shifts"),
         ("commands", "🎛️ Manage Commands", "/commands"),
 
         ("__ai_category__", "🎭 ROLES & VERIFICATION", ""),
@@ -1939,8 +1940,7 @@ def _module_navigation():
         ("__ai_category__", "📈 AUTOMATION & ECONOMY", ""),
         ("automation", "📣 Automations", "/automation"),
         ("economy", "💰 Economy", "/economy"),
-        ("server-boost", "🚀 Server Boosts", "/server-boost"),
-        ("shift-tracker", "⏱️ Shift Management", "/shifts"),
+        ("server-boost", "🚀 Server Boosts · FREE", "/server-boost"),
 
         ("__ai_category__", "🧠 AI & CREATIVITY", ""),
         ("ai", "🧠 AI Assistant & Knowledge", "/ai"),
