@@ -81,8 +81,8 @@ button:hover,.button:hover{filter:brightness(1.12);transform:translateY(-1px);bo
 .site-hero p{max-width:680px;margin:14px auto 24px;font-size:1.08rem}
 .site-hero .eyebrow{color:var(--site-accent)}
 .site-content{max-width:780px;margin:30px auto;white-space:pre-wrap}
-.site>.card{margin:clamp(38px,7vh,76px) 0;padding:clamp(28px,6vw,58px);border-top:2px solid var(--site-accent);min-height:min(52vh,520px);display:flex;flex-direction:column;justify-content:center}
-.site>.card h2{font-size:1.6rem}.site>.card p{font-size:1.02rem;line-height:1.85}
+.site>.card{margin:26px 0;padding:clamp(24px,4vw,46px);border-top:2px solid var(--site-accent);min-height:0;display:flex;flex-direction:column;justify-content:center}
+.site>.card h2{font-size:clamp(1.35rem,3vw,2rem);line-height:1.18}.site>.card p{font-size:1.02rem;line-height:1.8;max-width:68ch}.site>.card img{width:100%;max-height:460px;object-fit:cover;border-radius:18px;margin:18px 0}.site>.card[data-section-type="feature"]{background:linear-gradient(135deg,rgba(25,39,62,.94),rgba(9,16,30,.94));border:1px solid rgba(160,184,230,.16);border-top:3px solid var(--site-accent)}.site>.card[data-section-type="text"]{background:rgba(11,18,31,.7);border:1px solid rgba(160,184,230,.12);border-left:3px solid var(--site-accent)}
 .footer{border-top:1px solid var(--line);margin-top:60px;padding-top:20px;color:var(--muted);text-align:center;font-size:.82rem}
 @media(max-width:650px){.wrap{padding:18px 14px 45px}nav{align-items:flex-start;margin-bottom:30px;padding:12px}.hero{padding:32px 0}.card{padding:20px;border-radius:16px}.site{margin:18px auto}.site-hero{border-radius:20px}}
 
@@ -430,7 +430,7 @@ def render_site(project, preview=False):
         button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
         try: opacity = max(0, min(90, int(item.get("transparency", 0) or 0)))
         except (TypeError, ValueError): opacity = 0
-        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent};background:rgba(11,18,31,{1-opacity/100:.2f});min-height:0;display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
+        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" data-transparency="{opacity}" style="border-top:3px solid {accent};background:rgba(11,18,31,{1-opacity/100:.2f});min-height:0;display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
@@ -458,7 +458,7 @@ def render_site(project, preview=False):
       menuButton('↑ Block nach oben',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:-1}));
       menuButton('↓ Block nach unten',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
       const opacityWrap=document.createElement('label');opacityWrap.textContent='Hintergrund-Transparenz';opacityWrap.style.cssText='display:block;padding:8px 11px;color:#dceaff;font-size:12px';
-      const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='90';opacity.step='5';opacity.value='0';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.oninput=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
+      const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='90';opacity.step='5';opacity.value='0';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.onchange=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
       menuButton('× Block löschen',()=>selectedBlock&&confirm('Diesen Inhaltsblock wirklich löschen?')&&send({action:'delete',index:Number(selectedBlock.dataset.sectionIndex)}));
       document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>{
         card.style.cursor='grab';card.draggable=true;
