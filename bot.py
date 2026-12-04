@@ -814,23 +814,20 @@ def _cached_bot_translation(text, language):
 
 
 def bot_text(guild_id, text):
-    """Translate catalogued or uncatalogued text using the server-wide language."""
+    """Translate only cached/catalogued text; never block Discord's event loop on a network call."""
     if not isinstance(text, str) or not text:
         return text
     language = server_language(guild_id)
     known = BOT_TRANSLATIONS.get(language, {}).get(text)
     if known is not None:
         return known
-    placeholders = {}
-    def protect(match):
-        key = f"IWPLACEHOLDER{len(placeholders)}TOKEN"
-        placeholders[key] = match.group(0)
-        return key
-    protected = re.sub(r"\\{[^{}]+\\}|<@!?[0-9]+>|<@&[0-9]+>|<#[0-9]+>|https?://\\S+", protect, text)
-    translated = _cached_bot_translation(protected, language)
-    for key, value in placeholders.items():
-        translated = translated.replace(key, value)
-    return translated
+    # Outgoing Discord responses are translated immediately before Discord's
+    # three-second interaction acknowledgement deadline. Calling Google or
+    # MyMemory synchronously here can block the entire bot event loop for
+    # several seconds, making every slash command and button appear unresponsive.
+    # Unknown text is therefore sent unchanged; add translations to
+    # BOT_TRANSLATIONS for deterministic, non-blocking localization.
+    return text
 
 
 # Apply localization at Discord's outgoing-message boundary so slash commands,
