@@ -2,7 +2,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const root=__dirname,PORT=process.env.PORT||3000;
 const CLIENT=process.env.DISCORD_CLIENT_ID,SECRET=process.env.DISCORD_CLIENT_SECRET,BOT=process.env.DISCORD_TOKEN;
 const BASE='https://ironwolf-draw-tool.up.railway.app',REDIRECT=BASE+'/auth/callback',SESSION_SECRET=process.env.IW_SESSION_SECRET||process.env.DASHBOARD_SECRET_KEY;
-const sessions=new Map(),states=new Map();
+const sessions=new Map(),states=new Map(),openverseImages=new Map();
 const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp'};
 function sign(value){return crypto.createHmac('sha256',SESSION_SECRET||'missing-secret').update(value).digest('base64url')}
 function setCookie(res,name,value,maxAge=600){res.setHeader('Set-Cookie',(res.getHeader('Set-Cookie')||[]).concat(name+'='+value+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge))}
@@ -18,7 +18,26 @@ function inviteUrl(guildId){const q=new URLSearchParams({client_id:CLIENT,scope:
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname==='/healthz'){res.writeHead(200);return res.end('ok')}
- if(u.pathname==='/api/session')return json(res,200,await authStatus(req));
+
+ if(u.pathname==='/api/openverse'){
+  const q=(u.searchParams.get('q')||'').trim().slice(0,100);if(!q)return json(res,400,{error:'Suchbegriff fehlt'});
+  const api='https://api.openverse.org/v1/images/?'+new URLSearchParams({q,license_type:'modification',page_size:'18',mature:'false'}).toString();
+  const r=await fetch(api,{headers:{'Accept':'application/json','User-Agent':'IronWolf-Creative-Studio/1.0'}});
+  if(!r.ok)return json(res,502,{error:'Die Bildsuche ist momentan nicht verfügbar.'});
+  const d=await r.json();const results=(d.results||[]).filter(x=>x.id&&x.thumbnail).map(x=>({id:x.id,title:x.title||'Ohne Titel',creator:x.creator||'Unbekannt',license:x.license||'Unbekannt',license_version:x.license_version||'',foreign_landing_url:x.foreign_landing_url||'https://openverse.org/'}));
+  for(const x of (d.results||[]))if(x.id&&x.thumbnail)openverseImages.set(x.id,x.thumbnail);
+  return json(res,200,{results});
+ }
+ if(u.pathname==='/api/openverse-image'){
+  const id=u.searchParams.get('id')||'',src=openverseImages.get(id);if(!src){res.writeHead(404);return res.end('Image not found')}
+  let target;try{target=new URL(src)}catch{res.writeHead(400);return res.end('Bad image URL')}
+  if(target.protocol!=='https:'){res.writeHead(400);return res.end('Invalid image URL')}
+  const imageResponse=await fetch(target,{headers:{'User-Agent':'IronWolf-Creative-Studio/1.0'}});
+  if(!imageResponse.ok){res.writeHead(502);return res.end('Image unavailable')}
+  const type=imageResponse.headers.get('content-type')||'image/jpeg';if(!type.startsWith('image/')){res.writeHead(415);return res.end('Not an image')}
+  const bytes=Buffer.from(await imageResponse.arrayBuffer());res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(bytes);
+ }
+\n if(u.pathname==='/api/session')return json(res,200,await authStatus(req));
  if(u.pathname==='/auth/login'){
   if(!CLIENT||!SECRET||!BOT||!SESSION_SECRET)return json(res,503,{error:'Discord OAuth is not configured'});
   const state=crypto.randomBytes(24).toString('hex');states.set(state,Date.now()+10*60*1000);
