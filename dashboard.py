@@ -1918,8 +1918,8 @@ def _module_navigation():
         ("roles", "🎖️ Roles & Rewards", "?section=roles#settings-panel"),
         ("verified-accounts", "🎮 Gaming Account Verification", "/verified-accounts"),
 
-        ("__ai_category__", "🆓 FREE MODULES", ""),
-        ("verification", "🔐 Member Verification · FREE", "/verification"),
+        ("__ai_category__", "🔐 VERIFIZIERUNG · KOSTENLOS", ""),
+        ("verification", "🔐 Mitglieder-Verifizierung", "/verification"),
 
 
         ("__ai_category__", "⚙️ SERVER & ROLEPLAY", ""),
@@ -8979,7 +8979,7 @@ def guild_page(guild_id):
     popular = [
         ("👋", "Welcome & Goodbye", "Welcome messages and private DMs", "/welcome"),
         ("🎟️", "Support Tickets", "Ticket panels and support teams", "/tickets"),
-        ("🔐", "Verification", "Member verification and roles", "/verification"),
+        ("🔐", "Mitglieder-Verifizierung · KOSTENLOS", "Verifizierungs-Panel, Kanal und Rollen einrichten", "/verification"),
         ("✉️", "Messages & Buttons", "Create embeds and interactive buttons", "/messages"),
         ("🎭", "Reaction Roles", "Self-service member roles", "/reaction-roles"),
         ("🛡️", "Security Center", "Anti-raid and server protection", "?section=security#settings-panel"),
@@ -9004,7 +9004,7 @@ def guild_page(guild_id):
             ("🏷️", "AutoNickname", "Manage automatic member nicknames", "/auto-nickname"),
             ("🔁", "Reaction Roles", "Self-service roles through reactions", "/reaction-roles"),
             ("🎖️", "Roles & Rewards", "Configure support and reward roles", "?section=roles#settings-panel"),
-            ("🔐", "Verification", "Verification panels, channels and roles", "/verification"),
+            ("🔐", "Mitglieder-Verifizierung · KOSTENLOS", "Verifizierungs-Panel, Kanal und Rollen einrichten", "/verification"),
         ]),
         ("🛡️ Security & Moderation", [
             ("🛡️", "Security Center", "Alle Sicherheitsfunktionen zentral verwalten", "/security-center"),
