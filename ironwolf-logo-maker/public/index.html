@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101114"><meta name="description" content="Gestalte dein eigenes Logo mit dem IronWolf Logo Maker.">
+<title>IronWolf Logo Maker</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="IronWolf Logo Maker Startseite"><span class="brand-mark">IW</span><span>IRONWOLF <small>LOGO MAKER</small></span></a>
+  <div class="top-actions"><span class="saved-state" id="status">Bereit zum Gestalten</span><button class="btn btn-quiet" id="reset">Zurücksetzen</button><button class="btn btn-primary" id="download">↓ <span>Logo exportieren</span></button></div>
+</header>
+<main class="app-shell">
+  <aside class="sidebar">
+    <div class="eyebrow">DEIN DESIGN</div><h1>Logo Studio</h1><p class="muted intro">Mach aus einer Idee deinen eigenen Auftritt.</p>
+    <section class="panel">
+      <div class="section-title"><span>01</span><h2>Vorlagen</h2></div>
+      <div class="templates">
+        <button class="template active" data-template="wolf"><span class="template-art wolf-art">♢</span><b>Wolf Emblem</b><small>Esports · Markant</small></button>
+        <button class="template" data-template="monogram"><span class="template-art mono-art">IW</span><b>Monogramm</b><small>Minimal · Modern</small></button>
+        <button class="template" data-template="badge"><span class="template-art badge-art">★</span><b>Badge</b><small>Classic · Verein</small></button>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="section-title"><span>02</span><h2>Symbol</h2></div>
+      <div class="symbol-grid" id="symbols">
+        <button class="symbol selected" data-symbol="wolf" aria-label="Wolf">🐺</button><button class="symbol" data-symbol="crown" aria-label="Krone">♛</button><button class="symbol" data-symbol="flame" aria-label="Flamme">♨</button><button class="symbol" data-symbol="star" aria-label="Stern">✦</button><button class="symbol" data-symbol="shield" aria-label="Schild">⬟</button><button class="symbol" data-symbol="bolt" aria-label="Blitz">ϟ</button><button class="symbol" data-symbol="skull" aria-label="Totenkopf">☠</button><button class="symbol" data-symbol="none" aria-label="Kein Symbol">∅</button>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="section-title"><span>03</span><h2>Text</h2></div>
+      <label class="field-label" for="logoText">Dein Markenname</label><input id="logoText" maxlength="24" value="IRONWOLF" placeholder="Dein Name">
+      <div class="field-row"><div><label class="field-label" for="font">Schriftstil</label><select id="font"><option value="Impact">Bold / Impact</option><option value="Arial">Modern / Arial</option><option value="Georgia">Classic / Georgia</option><option value="Trebuchet MS">Clean / Trebuchet</option><option value="monospace">Tech / Mono</option></select></div><div><label class="field-label" for="fontSize">Größe</label><input id="fontSize" type="number" min="18" max="100" value="42"></div></div>
+    </section>
+    <section class="panel">
+      <div class="section-title"><span>04</span><h2>Farben</h2></div>
+      <div class="color-row"><label for="primaryColor">Hauptfarbe</label><input id="primaryColor" type="color" value="#f4f4f5"><span id="primaryHex">#F4F4F5</span></div>
+      <div class="color-row"><label for="accentColor">Akzentfarbe</label><input id="accentColor" type="color" value="#e34b35"><span id="accentHex">#E34B35</span></div>
+      <div class="color-row"><label for="backgroundColor">Hintergrund</label><input id="backgroundColor" type="color" value="#17191e"><span id="backgroundHex">#17191E</span></div>
+      <label class="check-row"><input id="transparent" type="checkbox" checked> Transparenter Hintergrund</label>
+    </section>
+    <section class="panel last-panel">
+      <div class="section-title"><span>05</span><h2>Layout</h2></div>
+      <label class="field-label" for="layout">Anordnung</label><select id="layout"><option value="stack">Symbol über Text</option><option value="inline">Symbol neben Text</option><option value="symbol">Nur Symbol</option><option value="text">Nur Text</option></select>
+      <label class="field-label range-label" for="symbolSize">Symbolgröße <output id="symbolSizeValue">100%</output></label><input id="symbolSize" type="range" min="55" max="145" value="100">
+      <label class="field-label range-label" for="spacing">Abstand <output id="spacingValue">18</output></label><input id="spacing" type="range" min="0" max="55" value="18">
+    </section>
+  </aside>
+  <section class="workspace">
+    <div class="workspace-head"><div><div class="eyebrow">LIVE VORSCHAU</div><h2>Dein Logo</h2></div><div class="canvas-actions"><button class="icon-btn" id="zoomOut" aria-label="Verkleinern">−</button><span id="zoomLabel">100%</span><button class="icon-btn" id="zoomIn" aria-label="Vergrößern">+</button><button class="icon-btn" id="fullscreen" aria-label="Vollbild">⛶</button></div></div>
+    <div class="canvas-stage" id="stage"><div class="checker"></div><canvas id="logoCanvas" width="1000" height="700" aria-label="Logo Vorschau"></canvas><div class="stage-hint">Vorschau · 1000 × 700 px</div></div>
+    <div class="workspace-foot"><span><i class="live-dot"></i> Live-Editor</span><span>Dein Design wird lokal in deinem Browser erstellt.</span></div>
+    <div class="export-strip"><div><b>Bereit für deinen Auftritt?</b><small>Exportiere dein Logo als hochauflösendes PNG.</small></div><button class="btn btn-primary" id="downloadBottom">PNG herunterladen ↓</button></div>
+  </section>
+</main>
+<footer><span>🐺 IRONWOLF STUDIOS</span><span>LOGO MAKER · CREATE YOUR IDENTITY</span></footer>
+<script src="/app.js"></script>
+</body></html>
