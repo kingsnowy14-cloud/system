@@ -200,17 +200,19 @@ def editor_page(project, message=""):
     published = bool(project["published"])
     content = f"""
     <style>
-    .studio{{display:grid;grid-template-columns:260px minmax(300px,1fr) 285px;gap:12px;min-height:calc(100vh - 190px)}}
-    .studio-panel{{background:rgba(12,19,33,.96);border:1px solid var(--line);border-radius:16px;padding:15px;min-width:0;box-shadow:var(--glow)}}
-    .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:120px}}
-    .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:680px}}
-    .preview-bar{{height:40px;background:#111a2b;color:#b8c8df;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.78rem}}
-    .preview-frame{{width:100%;height:calc(100% - 40px);min-height:640px;border:0;background:white}}
-    .inspector{{max-height:calc(100vh - 190px);overflow:auto}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
+    body{{overflow:hidden}}.wrap{{width:100%;max-width:none;margin:0;padding:12px 18px 18px}}
+    nav{{margin:0 0 12px;padding:9px 14px}}
+    .studio{{display:grid;grid-template-columns:minmax(265px,22vw) minmax(0,1fr) minmax(280px,23vw);gap:12px;height:calc(100vh - 112px);min-height:620px}}
+    .studio-panel{{background:rgba(12,19,33,.97);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0;min-height:0;overflow:auto;box-shadow:var(--glow)}}
+    .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}
+    .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
+    .preview-bar{{height:42px;flex:0 0 42px;background:#111a2b;color:#b8c8df;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.78rem}}
+    .preview-frame{{width:100%;height:100%;flex:1;min-height:0;border:0;background:white}}
+    .inspector{{max-height:none}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
     .tiny{{font-size:.75rem;color:var(--muted)}}.upload-label{{display:block;border:1px dashed rgba(73,229,255,.4);padding:10px;border-radius:10px;text-align:center;cursor:pointer;color:#a8eefa;font-size:.82rem}}
     .upload-label input{{display:none}}
-    @media(max-width:1000px){{.studio{{grid-template-columns:220px minmax(280px,1fr)}}.inspector{{grid-column:1/-1;max-height:none}}}}
-    @media(max-width:680px){{.studio{{grid-template-columns:1fr}}.preview-wrap{{min-height:540px}}.preview-frame{{min-height:500px}}}}
+    @media(max-width:1050px){{body{{overflow:auto}}.wrap{{padding:12px}}.studio{{height:auto;grid-template-columns:minmax(220px,1fr) minmax(0,2fr)}}.preview-wrap{{min-height:70vh}}.preview-frame{{min-height:65vh}}.inspector{{grid-column:1/-1;max-height:520px}}}}
+    @media(max-width:680px){{.studio{{grid-template-columns:1fr;height:auto}}.preview-wrap{{min-height:65vh}}.preview-frame{{min-height:60vh}}.inspector{{grid-column:auto}}}}
     </style>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
       <div><div class="eyebrow">IRONWOLF STUDIO · VISUAL BUILDER</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
@@ -234,7 +236,7 @@ def editor_page(project, message=""):
         <h2>Seitenbereiche</h2><div id="section-list"></div>
         <button type="button" class="secondary" id="add-section" style="width:100%">+ Bereich hinzufügen</button>
       </aside>
-      <main class="preview-wrap"><div class="preview-bar"><span>LIVE-VORSCHAU</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
+      <main class="preview-wrap"><div class="preview-bar"><span>WEBSITE-ARBEITSFLÄCHE · Klicke Texte zum Bearbeiten</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
         <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
       <aside class="studio-panel inspector">
         <div class="eyebrow">WEBNODE STYLE EDITOR</div><h2>Elemente & Design</h2>
@@ -270,6 +272,15 @@ def editor_page(project, message=""):
       }})}}
       document.getElementById('add-section').onclick=()=>{{sections.push({{type:'text',heading:'Neuer Bereich',text:'Dein Inhalt',image_url:''}});draw()}};
       form.onsubmit=()=>field.value=JSON.stringify(sections);
+      window.addEventListener('message',ev=>{{
+        if(ev.origin!==window.location.origin||!ev.data||ev.data.type!=='ironwolf-inline-edit')return;
+        const data=ev.data;
+        if(typeof data.title==='string')form.elements.namedItem('title').value=data.title.slice(0,100);
+        if(typeof data.subtitle==='string')form.elements.namedItem('subtitle').value=data.subtitle.slice(0,220);
+        if(typeof data.body==='string')form.elements.namedItem('body').value=data.body.slice(0,12000);
+        if(Array.isArray(data.sections)){{sections=data.sections.slice(0,12);field.value=JSON.stringify(sections);draw()}}
+        document.getElementById('ai-status').textContent='Änderung direkt auf der Website übernommen. Speichern nicht vergessen.';
+      }});
       document.getElementById('discord-analyze').onclick=async()=>{{
         const status=document.getElementById('discord-analysis-status'),btn=document.getElementById('discord-analyze');
         btn.disabled=true;status.textContent='Discord-Server wird analysiert …';
@@ -321,11 +332,23 @@ def render_site(project, preview=False):
         kind = item.get("type", "text")
         image_url = str(item.get("image_url") or "")
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
-        blocks.append(f'<section class="card" style="border-top:3px solid {accent}"><h2>{heading}</h2><p style="white-space:pre-wrap">{text}</p>{media}</section>')
+        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" style="border-top:3px solid {accent}"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app"
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
-    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>"""
+    inline_editor = """<style>
+      [contenteditable="true"]{outline:2px dashed #49e5ff!important;outline-offset:5px;border-radius:4px;cursor:text}
+      [contenteditable="true"]:focus{outline:2px solid #8b7cff!important;background:#8b7cff12}
+      body:after{content:"Bearbeitungsmodus: Texte direkt anklicken";position:fixed;right:14px;bottom:12px;padding:8px 12px;border:1px solid #49e5ff55;border-radius:9px;background:#081322e8;color:#9ceeff;font:12px Inter,system-ui;z-index:99}
+    </style><script>
+    (()=>{const title=document.querySelector('.site-hero h1'),subtitle=document.querySelector('.site-hero>p'),body=document.querySelector('.site-content');
+      [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
+        const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||''}));
+        parent.postMessage({type:'ironwolf-inline-edit',title:title?.innerText||'',subtitle:subtitle?.innerText||'',body:body?.innerText||'',sections},location.origin);
+      })});
+    })();
+    </script>""" if preview else ""
+    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"
     return shell(content, project["title"])
 
 @app.route("/healthz")
