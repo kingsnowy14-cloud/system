@@ -27,7 +27,7 @@ const server=http.createServer(async(req,res)=>{try{
 
  if(u.pathname==='/api/openverse'){
   const q=(u.searchParams.get('q')||'').trim().slice(0,100);if(!q)return json(res,400,{error:'Suchbegriff fehlt'});
-  const api='https://api.openverse.org/v1/images/?'+new URLSearchParams({q,license_type:'modification',license:'by,by-sa,cc0,pdm',page_size:'18',mature:'false'}).toString();
+  const api='https://api.openverse.org/v1/images/?'+new URLSearchParams({q,license_type:'modification',license:'by,by-sa,cc0,pdm',page_size:'20',page:String(Math.max(1,Math.min(5,Number(u.searchParams.get('page')||1))),mature:'false'}).toString();
   const r=await fetch(api,{headers:{'Accept':'application/json','User-Agent':'IronWolf-Creative-Studio/1.0'}});
   if(!r.ok)return json(res,502,{error:'Die Bildsuche ist momentan nicht verfügbar.'});
   const d=await r.json();const results=(d.results||[]).filter(x=>x.id&&x.thumbnail).map(x=>({id:x.id,title:x.title||'Ohne Titel',creator:x.creator||'Unbekannt',license:x.license||'Unbekannt',license_version:x.license_version||'',foreign_landing_url:x.foreign_landing_url||'https://openverse.org/'}));
