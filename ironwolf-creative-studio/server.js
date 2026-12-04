@@ -8,7 +8,7 @@ fs.mkdirSync(HUB_DIR,{recursive:true});
 function readHub(){try{return JSON.parse(fs.readFileSync(HUB_META,'utf8'))}catch{return []}}
 function writeHub(items){fs.writeFileSync(HUB_META,JSON.stringify(items,null,2))}
 function safeName(v){return String(v||'Mein Bild').replace(/[<>:"/\\|?*\x00-\x1f]/g,'').trim().slice(0,70)||'Mein Bild'}
-async function notifyDownload(ownerId,ownerName,imageName,downloader){if(!BOT||!ownerId||ownerId===downloader)return false;try{const dm=await discord('/users/@me/channels',{method:'POST',headers:{Authorization:'Bot '+BOT,'Content-Type':'application/json'},body:JSON.stringify({recipient_id:ownerId})});if(!dm.ok)return false;const msg=await discord('/channels/'+dm.data.id+'/messages',{method:'POST',headers:{Authorization:'Bot '+BOT,'Content-Type':'application/json'},body:JSON.stringify({content:'🐺 Dein Bild **'+imageName.replace(/[*_`~|]/g,'')+'** wurde gerade von **'+String(ownerName||'einem Nutzer').replace(/[*_`~|]/g,'')+'** aus dem IronWolf Bilder-Hub heruntergeladen.\n\nDein Werk erreicht neue Leute! 🎨'})});return msg.ok}catch(e){console.error('DM notification failed',e);return false}}
+async function notifyDownload(ownerId,imageName,downloaderName,downloaderId){if(!BOT||!ownerId||ownerId===downloaderId)return false;try{const dm=await discord('/users/@me/channels',{method:'POST',headers:{Authorization:'Bot '+BOT,'Content-Type':'application/json'},body:JSON.stringify({recipient_id:ownerId})});if(!dm.ok)return false;const msg=await discord('/channels/'+dm.data.id+'/messages',{method:'POST',headers:{Authorization:'Bot '+BOT,'Content-Type':'application/json'},body:JSON.stringify({content:'🐺 Dein Bild **'+imageName.replace(/[*_`~|]/g,'')+'** wurde gerade von **'+String(downloaderName||'einem Nutzer').replace(/[*_`~|]/g,'')+'** aus dem IronWolf Bilder-Hub heruntergeladen.\n\nDein Werk erreicht neue Leute! 🎨'})});return msg.ok}catch(e){console.error('DM notification failed',e);return false}}
 const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp'};
 function sign(value){return crypto.createHmac('sha256',SESSION_SECRET||'missing-secret').update(value).digest('base64url')}
 function setCookie(res,name,value,maxAge=600){res.setHeader('Set-Cookie',(res.getHeader('Set-Cookie')||[]).concat(name+'='+value+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge))}
@@ -68,7 +68,7 @@ const server=http.createServer(async(req,res)=>{try{
   const id=u.pathname.split('/').pop(),items=readHub(),item=items.find(x=>x.id===id);if(!item)return json(res,404,{error:'Bild nicht gefunden.'});
   const file=path.join(HUB_DIR,item.id+'.'+item.ext);if(!fs.existsSync(file))return json(res,404,{error:'Bilddatei fehlt.'});
   item.downloads=(item.downloads||0)+1;writeHub(items);
-  const notified=await notifyDownload(item.ownerId,item.creatorName,item.name,status.user.id);
+  const notified=await notifyDownload(item.ownerId,item.name,status.user.global_name||status.user.username||'Ein Nutzer',status.user.id);
   res.writeHead(200,{'Content-Type':item.mime,'Content-Length':fs.statSync(file).size,'Cache-Control':'no-store','X-Image-Name':encodeURIComponent(item.name),'X-Image-Creator':encodeURIComponent(item.creatorName),'X-Notification-Sent':notified?'1':'0'});return fs.createReadStream(file).pipe(res);
  }
  if(u.pathname==='/api/hub/my-images'){
