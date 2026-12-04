@@ -1933,6 +1933,7 @@ def _module_navigation():
 
         ("__ai_category__", "🛡️ SECURITY & MODERATION", ""),
         ("security-center", "🛡️ Security Center", "/security-center"),
+        ("security-lab", "🧪 Security Lab", "/security-lab"),
         ("honeypot", "🍯 Honeypot", "/honeypot"),
         ("ping-protection", "📡 Ping Protection", "/ping-protection"),
         ("actions", "⚔️ Action Center", "/actions"),
@@ -1948,11 +1949,13 @@ def _module_navigation():
         ("__ai_category__", "🎮 GAMING", ""),
         ("games", "🎮 IronWolf Games", "/games"),
         ("mini-games", "🧩 Mini-Games", "/mini-games"),
+        ("isle-roster", "🦖 The Isle Roster", "/isle-roster"),
 
         ("__ai_category__", "📊 STATISTICS & SYSTEM", ""),
         ("statts", "📊 Statts · Overview", "/statts"),
         ("stats", "📈 Live Statistics", "/stats"),
         ("server-statistics", "🔊 Server Statistics", "/server-statistics"),
+        ("wolfpulse", "🐺 WolfPulse Readiness", "/wolfpulse"),
         ("server-logs", "📜 Server Logs", "/server-logs"),
         ("wolfchronicle", "🐺 WolfChronicle", "/wolfchronicle"),
         ("wolfanalytics", "🐺 WolfAnalytics", "/wolfanalytics"),
@@ -9012,6 +9015,7 @@ def guild_page(guild_id):
         ]),
         ("🛡️ Security & Moderation", [
             ("🛡️", "Security Center", "Alle Sicherheitsfunktionen zentral verwalten", "/security-center"),
+            ("🧪", "Security Lab", "Run safe security checks and view a protection report", "/security-lab"),
             ("⚔️", "Action Center", "Moderation and server actions", "/actions"),
         ]),
         ("⚙️ Server Setup & Customization", [
@@ -9036,6 +9040,7 @@ def guild_page(guild_id):
             ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
             ("🧩", "Mini-Games", "Counting, quizzes, hangman and more", "/mini-games"),
             ("🎮", "Gaming Verification", "Connect supported gaming accounts", "/verified-accounts"),
+            ("🦖", "The Isle Roster", "View and manage supported The Isle roster data", "/isle-roster"),
         ]),
         ("📊 Analytics & System", [
             ("📊", "Server Statistics", "Live counters in voice channels", "/server-statistics"),
@@ -9049,6 +9054,8 @@ def guild_page(guild_id):
             ("📜", "Audit Log", "Review dashboard changes", "/audit-log"),
             ("🩺", "System Health", "Bot connection and permissions", "/health"),
             ("🗄️", "Backup & Restore", "Export and restore server settings", "/backup"),
+            ("🗄️", "Server Backups", "Create and manage server backup codes", "/server-backups"),
+            ("🐺", "WolfPulse Readiness", "Check important server setup and bot permissions", "/wolfpulse"),
             ("🧩", "Module Manager", "Enable or disable bot modules", "?section=modules"),
             ("🛠️", "Module Templates", "Create a downloadable module starter", "?section=template"),
         ]),
