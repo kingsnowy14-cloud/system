@@ -181,11 +181,11 @@ def make_branded_qr(payload, foreground, background, prompt):
     qr.make(fit=True)
     matrix = qr.get_matrix()
     n = len(matrix)
-    module = max(8, min(16, 720 // (n + 8)))
-    quiet = module * 4
+    module = max(12, min(24, 1200 // (n + 10)))
+    quiet = module * 5
     qr_size = n * module
-    outer = 30
-    footer_gap, footer_text_height, dashboard_size = 24, 40, 104
+    outer = 48
+    footer_gap, footer_text_height, dashboard_size = 30, 54, 132
     width = qr_size + quiet * 2 + outer * 2
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
@@ -194,14 +194,14 @@ def make_branded_qr(payload, foreground, background, prompt):
     canvas = make_local_art(width, height, theme, accent)
     draw = ImageDraw.Draw(canvas)
     card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
-    draw.rounded_rectangle(card, radius=22, fill=(255, 255, 255), outline=accent, width=4)
+    draw.rounded_rectangle(card, radius=30, fill=(255, 255, 255), outline=accent, width=5)
     footer_panel = (10, footer_y - 8, width - 10, height - 12)
     draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255))
 
     # Decorative border and corner artwork live outside the QR quiet zone.
-    draw.rounded_rectangle((8, 8, width - 9, height - 9), radius=28, outline=accent, width=4)
+    draw.rounded_rectangle((12, 12, width - 13, height - 13), radius=38, outline=accent, width=6)
     draw.rounded_rectangle((outer - 9, qr_top - 9, outer + quiet * 2 + qr_size + 9,
-                            qr_top + qr_size + quiet + 9), radius=18, outline=accent, width=3)
+                            qr_top + qr_size + quiet + 9), radius=26, outline=accent, width=4)
     cx = width // 2
     if theme == "dino":
         # Leaf fronds and fossil-like dots in the outer margins.
@@ -258,7 +258,7 @@ def make_branded_qr(payload, foreground, background, prompt):
 
     # Clear, prominent footer and compact dashboard QR.
     try:
-        font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", 25)
+        font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", 34)
     except Exception:
         font_footer = ImageFont.load_default()
     footer = "Made with IronWolf"
