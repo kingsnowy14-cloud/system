@@ -12447,19 +12447,18 @@ def _build_site_analytics_chart(period):
     return out
 
 
-def _build_site_analytics_embed(period="30d"):
+def _build_site_analytics_message(period="30d"):
     periods = {
         "24h": (24, "LETZTE 24 STUNDEN", 24, "pro Stunde"),
         "7d": (168, "LETZTE 7 TAGE", 7, "pro Tag"),
         "30d": (720, "LETZTE 30 TAGE", 30, "pro Tag"),
     }
     hours, title, divisor, unit = periods.get(period, periods["30d"])
-    embed = discord.Embed(
-        title="🐺 IRONWOLF  |  WEBSITE-ANALYTICS",
-        description=f"📊 **{title}**  ·  Besucher und Seitenaufrufe deiner drei Websites",
-        color=discord.Color.from_rgb(75, 190, 130),
-        timestamp=datetime.now(timezone.utc),
-    )
+    lines = [
+        "🐺 **IRONWOLF | WEBSITE-ANALYTICS**",
+        f"📊 **{title}** · Besucher und Seitenaufrufe deiner drei Websites",
+        "",
+    ]
     sites = [
         ("dashboard", "🌐 **Dashboard**", "https://ironwolf-bot.up.railway.app/"),
         ("qr", "🔳 **QR-Code Studio**", "https://ironwolf-qrcode.up.railway.app/"),
@@ -12474,30 +12473,25 @@ def _build_site_analytics_embed(period="30d"):
         total_views += views
         total_visitors += visitors
         average = views / divisor
-        embed.add_field(
-            name=f"{label}  ·  [Website öffnen ↗]({url})",
-            value=(
-                f"👁️ **Aufrufe:** `{views:,}`     ·     👤 **Besucher:** `{visitors:,}`\n"
-                f"⚡ **Durchschnitt:** `{average:,.1f}` Aufrufe {unit}"
-            ).replace(",", "."),
-            inline=False,
-        )
-    embed.add_field(
-        name="🏆 **ALLE WEBSITES ZUSAMMEN**",
-        value=(
-            f"👁️ **Aufrufe:** `{total_views:,}`     ·     👤 **Besucher-Summen:** `{total_visitors:,}`\n"
-            f"⚡ **Durchschnitt:** `{total_views / divisor:,.1f}` Aufrufe {unit}"
-        ).replace(",", "."),
-        inline=False,
-    )
-    embed.set_image(url="attachment://ironwolf_website_traffic.png")
-    embed.set_footer(text="Besucher = anonyme Browser-Kennungen · QR- und Creative-Statistik ab Aktivierung")
-    return embed
+        lines.extend([
+            f"{label} · [Website öffnen ↗]({url})",
+            f"　👁️ **Aufrufe:** `{views:,}`  ·  👤 **Besucher:** `{visitors:,}`".replace(",", "."),
+            f"　⚡ **Durchschnitt:** `{average:,.1f}` Aufrufe {unit}".replace(",", "."),
+            "",
+        ])
+    lines.extend([
+        "🏆 **ALLE WEBSITES ZUSAMMEN**",
+        f"　👁️ **Aufrufe:** `{total_views:,}`  ·  👤 **Besucher-Summen:** `{total_visitors:,}`".replace(",", "."),
+        f"　⚡ **Durchschnitt:** `{total_views / divisor:,.1f}` Aufrufe {unit}".replace(",", "."),
+        "",
+        "_Besucher = anonyme Browser-Kennungen · QR- und Creative-Statistik ab Aktivierung_",
+    ])
+    return "\n".join(lines)
 
 
 def _build_site_analytics_payload(period):
     """Build the selected-period traffic report and chart."""
-    return _build_site_analytics_embed(period), _build_site_analytics_chart(period)
+    return _build_site_analytics_message(period), _build_site_analytics_chart(period)
 
 
 class SiteAnalyticsView(discord.ui.View):
@@ -12530,14 +12524,14 @@ class SiteAnalyticsView(discord.ui.View):
     async def _render_period(self, interaction, period):
         async with self._update_lock:
             try:
-                embed, chart = await asyncio.to_thread(
+                content, chart = await asyncio.to_thread(
                     _build_site_analytics_payload, period
                 )
                 self.period = period
                 self._sync_styles()
                 file = discord.File(chart, filename="ironwolf_website_traffic.png")
                 await interaction.edit_original_response(
-                    embed=embed,
+                    content=content,
                     attachments=[file],
                     view=self,
                 )
@@ -12584,7 +12578,7 @@ async def _site_analytics_report_loop():
             _site_analytics_view._sync_styles()
             chart = _build_site_analytics_chart(period)
             file = discord.File(chart, filename="ironwolf_website_traffic.png")
-            embed = _build_site_analytics_embed(period)
+            content = _build_site_analytics_message(period)
             message_id = data.get(_SITE_ANALYTICS_MESSAGE_KEY)
             message = None
             if message_id:
@@ -12594,14 +12588,14 @@ async def _site_analytics_report_loop():
                     message = None
             if message is None:
                 message = await channel.send(
-                    embed=embed, file=file, view=_site_analytics_view,
+                    content=content, file=file, view=_site_analytics_view,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
                 data[_SITE_ANALYTICS_MESSAGE_KEY] = message.id
                 save_json(DATA_FILE, data)
             else:
                 await message.edit(
-                    embed=embed, attachments=[file], view=_site_analytics_view,
+                    content=content, attachments=[file], view=_site_analytics_view,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
             print(f"[SITE ANALYTICS] Report refreshed in channel {_SITE_ANALYTICS_CHANNEL_ID}.", flush=True)
