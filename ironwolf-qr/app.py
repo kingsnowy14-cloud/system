@@ -141,7 +141,7 @@ def make_local_art(width, height, theme, accent, transparency=0):
     return image
 
 
-def make_branded_qr(payload, foreground, background, prompt=None, transparency=0):
+def make_branded_qr(payload, foreground, background, transparency=0):
     """Create a clean, branded QR image without generated artwork."""
     dark = hex_rgb(foreground)
     light = (255, 255, 255)
@@ -159,11 +159,14 @@ def make_branded_qr(payload, foreground, background, prompt=None, transparency=0
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 8 + dashboard_size + 18
-    canvas = Image.new("RGB", (width, height), (242, 246, 250))
-    draw = ImageDraw.Draw(canvas)
-    accent = (55, 142, 190)
+    opacity = 255 - round(255 * max(0, min(100, int(transparency))) / 100)
+    canvas = Image.new("RGBA", (width, height), (242, 246, 250, opacity))
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    accent = (55, 142, 190, opacity)
     card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
-    draw.rounded_rectangle(card, radius=26, fill=light, outline=accent, width=4)
+    draw.rounded_rectangle(card, radius=26, fill=(255, 255, 255, 255), outline=(55, 142, 190, 255), width=4)
+    footer_panel = (outer - 2, footer_y - 8, width - outer + 2, height - 12)
+    draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255, 255))
     draw.rounded_rectangle((12, 12, width - 13, height - 13), radius=32, outline=accent, width=4)
     x0, y0 = outer + quiet, qr_top
     finder = lambda x, y: (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
@@ -172,7 +175,7 @@ def make_branded_qr(payload, foreground, background, prompt=None, transparency=0
             if bit:
                 x1, y1 = x0 + x * module, y0 + y * module
                 if finder(x, y):
-                    draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=dark)
+                    draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=(*dark, 255))
                 else:
                     draw.rounded_rectangle((x1, y1, x1 + module - 1, y1 + module - 1), radius=module // 8, fill=dark)
     try:
@@ -181,7 +184,7 @@ def make_branded_qr(payload, foreground, background, prompt=None, transparency=0
         font_footer = ImageFont.load_default()
     footer = "Made with IronWolf"
     box = draw.textbbox((0, 0), footer, font=font_footer)
-    draw.text(((width - (box[2] - box[0])) / 2, footer_y), footer, font=font_footer, fill=dark)
+    draw.text(((width - (box[2] - box[0])) / 2, footer_y), footer, font=font_footer, fill=(*dark, 255))
     dashboard = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=3)
     dashboard.add_data("https://ironwolf-bot.up.railway.app/")
     dashboard.make(fit=True)
@@ -210,7 +213,8 @@ def generate_qr():
             return jsonify(error="The content is too long (maximum 2,500 characters)."), 400
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
-        image = make_branded_qr(payload, foreground, background)
+        transparency = max(0, min(100, int(data.get("transparency", 0))))
+        image = make_branded_qr(payload, foreground, background, transparency)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
