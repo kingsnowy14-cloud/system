@@ -126,6 +126,9 @@ def check_csrf():
 def shell(content, title="IronWolf Website Builder"):
     return render_template_string("""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b10"><title>{{ title }}</title><style>{{ style|safe }}</style></head><body><div class="wrap"><nav><a class="brand" href="/"><span>IRON</span>WOLF · WEB BUILDER</a>{% if user %}<div class="row"><span class="muted small">{{ user }}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Abmelden</button></form></div>{% endif %}</nav>{{ content|safe }}</div></body></html>""", title=title, style=BASE_STYLE, content=content, user=session.get("username"), csrf=csrf_token())
 
+def public_shell(content, title="Website"):
+    return render_template_string("""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b10"><title>{{ title }}</title><style>{{ style|safe }}</style></head><body><main class="wrap" style="max-width:1180px;padding-top:22px">{{ content|safe }}</main></body></html>""", title=title, style=BASE_STYLE, content=content)
+
 def require_login():
     if not session.get("user_id"):
         return redirect(url_for("login"))
@@ -217,7 +220,7 @@ def editor_page(project, message=""):
     @media(max-width:680px){{.studio{{grid-template-columns:1fr;height:auto}}.preview-wrap{{min-height:65vh}}.preview-frame{{min-height:60vh}}.inspector{{grid-column:auto}}}}
     </style>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-      <div><div class="eyebrow">IRONWOLF STUDIO · VISUAL BUILDER</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
+      <div><div class="eyebrow">WEBSITE EDITOR</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
       <div class="row"><span class="pill">{'LIVE' if published else 'ENTWURF'}</span><a class="button secondary" href="/projects">Zurück</a>
       <form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Unpublish' if published else 'Publish'}</button></form></div>
     </div>
@@ -234,16 +237,14 @@ def editor_page(project, message=""):
         <textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
         <button type="button" id="ai-apply" style="width:100%">✦ Nachricht an KI senden</button>
         <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
-        <button type="button" class="secondary" id="discord-analyze" style="width:100%">◎ Discord-Server analysieren & 3 Vorlagen</button>
-        <p id="discord-analysis-status" class="tiny">Analysiert Servername, Rollen und öffentliche Kanalstruktur.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
-        <h2>Website-Seiten</h2><div class="row"><select id="page-select" aria-label="Seite auswählen"></select><button type="button" class="secondary" id="add-page">+ Seite</button></div>
+        <h2>Seiten</h2><div id="page-tabs" class="row" style="gap:6px"></div><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button>
         <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p><div id="section-list"></div>
       </aside>
       <main class="preview-wrap"><div class="preview-bar"><span>WEBSITE-ARBEITSFLÄCHE · Klicke Texte zum Bearbeiten</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
         <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
       <aside class="studio-panel inspector">
-        <div class="eyebrow">WEBNODE STYLE EDITOR</div><h2>Elemente & Design</h2>
+        <div class="eyebrow">SEITENEINSTELLUNGEN</div><h2>Inhalt & Design</h2>
         <label>Titel</label><input name="title" maxlength="100" required value="{html.escape(project['title'], quote=True)}">
         <label>Untertitel</label><input name="subtitle" maxlength="220" value="{html.escape(project['subtitle'], quote=True)}">
         <label>Beschreibung</label><textarea name="body" maxlength="12000">{html.escape(project['body'])}</textarea>
@@ -253,9 +254,7 @@ def editor_page(project, message=""):
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Hintergrund</h2>
         <label>Hintergrundfarbe</label><input name="background_color" type="color" value="{html.escape(project['background_color'] or '#0b1020', quote=True)}">
         <label>Bild als Hintergrund</label><input name="background_url" id="background-url" value="{html.escape(project['background_url'] or '', quote=True)}" placeholder="https://…">
-        <label>IronWolf Studios-Link (Zieladresse)</label><input name="brand_url" value="{html.escape(project['brand_url'] or 'https://ironwolf-bot.up.railway.app', quote=True)}" placeholder="https://…">
-        <p class="tiny">Der Markenname „IronWolf Studios“ bleibt immer sichtbar.</p>
-        <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
+         <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
         <p class="tiny">PNG, JPG oder WebP · maximal 10 MB</p>
         <button type="submit" style="width:100%">Änderungen speichern</button>
       </aside>
@@ -278,12 +277,11 @@ def editor_page(project, message=""):
       }})}}
       let pages=[];try{{pages=JSON.parse(document.getElementById('pages-json').value||'[]')}}catch(e){{pages=[]}}
       if(!pages.length)pages=[{{name:'Startseite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections:sections}}];let activePage=0;
-      const pageSelect=document.getElementById('page-select');
+      const pageTabs=document.getElementById('page-tabs');
       function syncPage(){{let p=pages[activePage];p.title=form.elements.title.value;p.subtitle=form.elements.subtitle.value;p.body=form.elements.body.value;p.sections=sections}}
       function loadPage(){{let p=pages[activePage];form.elements.title.value=p.title||'';form.elements.subtitle.value=p.subtitle||'';form.elements.body.value=p.body||'';sections=p.sections||[];field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}}
-      function drawPages(){{pageSelect.replaceChildren();pages.forEach((p,i)=>{{let o=document.createElement('option');o.value=i;o.textContent=p.name;pageSelect.append(o)}});pageSelect.value=activePage}}
-      pageSelect.onchange=()=>{{syncPage();activePage=Number(pageSelect.value);loadPage()}};
-      document.getElementById('add-page').onclick=()=>{{syncPage();let n=pages.length+1;pages.push({{name:'Neue Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
+      function drawPages(){{pageTabs.replaceChildren();pages.forEach((p,i)=>{{let b=document.createElement('button');b.type='button';b.className=i===activePage?'':'secondary';b.textContent=p.name;b.style.margin='3px 4px 3px 0';b.onclick=()=>{{syncPage();activePage=i;drawPages();loadPage()}};pageTabs.append(b)}})}}
+      document.getElementById('add-page').onclick=()=>{{syncPage();let n=pages.length+1;pages.push({{name:'Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
       form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages)}};drawPages();
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
@@ -296,14 +294,6 @@ def editor_page(project, message=""):
         if(Array.isArray(data.sections)){{sections=data.sections.slice(0,12);field.value=JSON.stringify(sections);draw()}}
         document.getElementById('ai-status').textContent='Änderung direkt auf der Website übernommen. Speichern nicht vergessen.';
       }});
-      document.getElementById('discord-analyze').onclick=async()=>{{
-        const status=document.getElementById('discord-analysis-status'),btn=document.getElementById('discord-analyze');
-        btn.disabled=true;status.textContent='Discord-Server wird analysiert …';
-        try{{const res=await fetch('/project/{project['id']}/analyze-discord',{{headers:{{'X-CSRF-Token':'{csrf}'}}}});const data=await res.json();if(!res.ok)throw new Error(data.error||'Analyse fehlgeschlagen');
-          document.getElementById('ai-prompt').value='Erstelle drei klar unterschiedliche, vollständig bearbeitbare Website-Vorlagen für diesen Discord-Server. Berücksichtige Servername, Rollen und Kanäle: '+JSON.stringify(data.analysis)+'. Vorlage 1: Community/Welcome, Vorlage 2: Gaming/Events, Vorlage 3: modern-professionelles Portal. Gib mir drei unterscheidbare Entwürfe.';
-          status.textContent='Serveranalyse fertig: '+data.analysis.channels.length+' Kanäle und '+data.analysis.roles.length+' Rollen erkannt. Starte jetzt die KI für die drei Vorschläge.';
-        }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
-      }};
       document.getElementById('ai-apply').onclick=async()=>{{
         const prompt=document.getElementById('ai-prompt').value.trim(),status=document.getElementById('ai-status'),btn=document.getElementById('ai-apply');
         if(!prompt){{status.textContent='Bitte zuerst eine Änderungsanweisung schreiben.';return}}
@@ -382,8 +372,8 @@ def render_site(project, preview=False):
       })});
     })();
     </script>""" if preview else ""
-    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site">{page_nav}<section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"""
-    return shell(content, project["title"])
+    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site">{page_nav}<section class="site-hero"><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"""
+    return public_shell(content, project["title"])
 
 @app.route("/healthz")
 def healthz():
@@ -475,14 +465,32 @@ def projects():
             (session["guild_id"], session["user_id"])).fetchall()
     cards = ''.join(f'<a class="card" href="/project/{r["id"]}"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span></a>' for r in rows)
     csrf = csrf_token()
+    server_analysis = {}
+    analysis_error = ""
+    try:
+        analysis_response = requests.get(BOT_API + "/internal/website-builder/guild/" + str(session["guild_id"]) + "/analysis",
+            headers={"Authorization": "Bearer " + BOT_TOKEN}, timeout=10)
+        analysis_response.raise_for_status()
+        server_analysis = analysis_response.json()
+    except (requests.RequestException, ValueError):
+        analysis_error = "Die Serveranalyse war gerade nicht erreichbar. Du kannst trotzdem eine Vorlage auswählen."
+    analysis_text = " Discord-Serveranalyse: " + json.dumps(server_analysis, ensure_ascii=False)[:5000] if server_analysis else ""
     templates = [
         ("community", "Community & Verein", "Discord-Community, Rollen, Regeln, Team und Beitritt", "Erstelle eine hochwertige Community-Website mit Willkommen-Hero, Vorstellung, Team/Rollen, Regeln, wichtigen Kanälen und Call-to-Action zum Discord-Server.", "Community"),
         ("gaming", "Gaming & E-Sports", "Gaming-Clan, Turniere, Events und Ranglisten", "Erstelle eine dynamische Gaming-/E-Sports-Website mit starkem Hero, Games, Team, Turnieren, Events, News und Discord-Beitritt.", "Gaming"),
         ("business", "Modernes Business", "Professionelles Portal, Portfolio oder Service-Unternehmen", "Erstelle eine elegante professionelle Website mit Leistungsübersicht, Vorteilen, Referenzen, Über-uns und Kontakt-Call-to-Action.", "Business"),
     ]
-    cards_html = ''.join(f"""<article class="card template-card"><div class="template-shot shot-{key}"><div class="shot-nav">IRONWOLF <span>Home　 About　 Contact</span></div><div class="shot-hero"><small>{label.upper()}</small><h2>{'Deine Community' if key=='community' else ('Next Level Gaming' if key=='gaming' else 'Dein Unternehmen')}</h2><p>{'Gemeinsam stärker. Werde Teil unserer Community.' if key=='community' else ('Play. Compete. Win.' if key=='gaming' else 'Digitale Lösungen mit Anspruch.')}</p><span class="shot-cta">Jetzt entdecken</span></div><div class="shot-cards"><i></i><i></i><i></i></div></div><div class="eyebrow">STARTVORLAGE</div><h2>{label}</h2><p>{desc}</p><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="{key}"><input type="hidden" name="name" value="{label}"><input type="hidden" name="prompt" value="{html.escape(prompt, quote=True)}"><button style="width:100%">Diese Vorlage wählen →</button></form></article>""" for key,label,desc,prompt,_ in templates)
+    profile = (str(server_analysis.get("name", "")) + " " +
+        " ".join(str(x.get("name", "")) if isinstance(x, dict) else str(x) for x in server_analysis.get("roles", [])[:40]) + " " +
+        " ".join(str(x.get("name", "")) if isinstance(x, dict) else str(x) for x in server_analysis.get("channels", [])[:60])).lower()
+    def template_score(key):
+        if key == "gaming": return sum(w in profile for w in ("game", "gaming", "rank", "turnier", "esport", "valorant", "minecraft", "fortnite"))
+        if key == "community": return 2 + sum(w in profile for w in ("community", "welcome", "regeln", "support", "member", "ticket"))
+        return sum(w in profile for w in ("business", "shop", "service", "portfolio", "projekt", "partner"))
+    templates.sort(key=lambda t: template_score(t[0]), reverse=True)
+    cards_html = ''.join(f"""<article class="card template-card"><div class="template-shot shot-{key}"><div class="shot-nav">IRONWOLF <span>Home　 About　 Contact</span></div><div class="shot-hero"><small>{label.upper()}</small><h2>{'Deine Community' if key=='community' else ('Next Level Gaming' if key=='gaming' else 'Dein Unternehmen')}</h2><p>{'Gemeinsam stärker. Werde Teil unserer Community.' if key=='community' else ('Play. Compete. Win.' if key=='gaming' else 'Digitale Lösungen mit Anspruch.')}</p><span class="shot-cta">Jetzt entdecken</span></div><div class="shot-cards"><i></i><i></i><i></i></div></div><div class="eyebrow">STARTVORLAGE</div><h2>{label}</h2><p>{desc}</p><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="{key}"><input type="hidden" name="name" value="{label}"><input type="hidden" name="prompt" value="{html.escape((prompt + analysis_text)[:1200], quote=True)}"><button style="width:100%">Diese Vorlage wählen →</button></form></article>""" for key,label,desc,prompt,_ in templates)
     own = f"""<form class="card" method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="own"><div class="eyebrow">FREIE GESTALTUNG</div><h2>Eigene Website erstellen</h2><p>Starte ohne Vorlage. Beschreibe deine Idee und die KI baut den ersten Entwurf.</p><label>Website-Name</label><input name="name" maxlength="80" placeholder="Meine eigene Website" required><label>Deine Idee</label><textarea name="prompt" maxlength="1200" placeholder="Was soll die Website können? Welchen Stil und welche Inhalte wünschst du dir?"></textarea><button style="width:100%">Mit eigener Idee starten →</button></form>"""
-    return shell('<div class="eyebrow">DEINE PROJEKTE</div><h1>Womit möchtest du starten?</h1><p>Wähle direkt eine der drei vorbereiteten Richtungen oder beginne komplett frei. Jede Vorlage bleibt im Editor vollständig anpassbar.</p><style>.template-card{min-height:440px;display:flex;flex-direction:column}.template-card p{flex:1}.template-shot{height:210px;border-radius:13px;margin:-8px -8px 18px;overflow:hidden;padding:13px;background:linear-gradient(140deg,#172e4c,#101426);border:1px solid #ffffff18}.shot-gaming{background:linear-gradient(140deg,#30174d,#11152d)}.shot-business{background:linear-gradient(140deg,#34475a,#101b28)}.shot-nav{font-size:9px;display:flex;justify-content:space-between;color:#d9f6ff}.shot-nav span{font-size:8px;color:#a8bdd2}.shot-hero{text-align:center;padding:26px 8px 12px}.shot-hero small{font-size:8px;color:#7feaff;letter-spacing:2px}.shot-hero h2{font-size:22px;margin:6px 0}.shot-hero p{font-size:10px;margin:4px}.shot-cta{display:inline-block;font-size:9px;padding:5px 10px;background:#67dced;color:#09111e;border-radius:20px;margin-top:8px}.shot-cards{display:flex;gap:7px;margin-top:10px}.shot-cards i{height:22px;flex:1;background:#ffffff13;border-radius:5px}</style><div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
+    return shell('<div class="eyebrow">SERVERANALYSE</div><h1>Deine Website-Vorschläge</h1><p>IronWolf hat deinen ausgewählten Discord-Server analysiert und die drei passendsten Startpunkte sortiert. Du kannst jede Vorlage anpassen oder frei beginnen.</p>' + (analysis_error ? '<p class="tiny">' + html.escape(analysis_error) + '</p>' : '') + (server_analysis ? '<p class="tiny">Server: ' + html.escape(str(server_analysis.get("name") or "Discord-Server")) + ' · ' + str(len(server_analysis.get("channels", []))) + ' Kanäle · ' + str(len(server_analysis.get("roles", []))) + ' Rollen erkannt</p>' : '') + '<div class="eyebrow">DIE 3 EMPFEHLUNGEN</div>'<style>.template-card{min-height:440px;display:flex;flex-direction:column}.template-card p{flex:1}.template-shot{height:210px;border-radius:13px;margin:-8px -8px 18px;overflow:hidden;padding:13px;background:linear-gradient(140deg,#172e4c,#101426);border:1px solid #ffffff18}.shot-gaming{background:linear-gradient(140deg,#30174d,#11152d)}.shot-business{background:linear-gradient(140deg,#34475a,#101b28)}.shot-nav{font-size:9px;display:flex;justify-content:space-between;color:#d9f6ff}.shot-nav span{font-size:8px;color:#a8bdd2}.shot-hero{text-align:center;padding:26px 8px 12px}.shot-hero small{font-size:8px;color:#7feaff;letter-spacing:2px}.shot-hero h2{font-size:22px;margin:6px 0}.shot-hero p{font-size:10px;margin:4px}.shot-cta{display:inline-block;font-size:9px;padding:5px 10px;background:#67dced;color:#09111e;border-radius:20px;margin-top:8px}.shot-cards{display:flex;gap:7px;margin-top:10px}.shot-cards i{height:22px;flex:1;background:#ffffff13;border-radius:5px}</style><div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
 
 @app.route("/project/create", methods=["POST"])
 def create_project():
