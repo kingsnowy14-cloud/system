@@ -88,9 +88,7 @@ def generate_ai_art(prompt):
     )
     body = json.dumps({
         "prompt": instruction,
-        "width": 768,
-        "height": 1024,
-        "num_steps": 4
+        "steps": 4
     }).encode("utf-8")
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
     req = urllib.request.Request(
