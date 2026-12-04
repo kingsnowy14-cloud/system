@@ -65,7 +65,7 @@ async function handle(req,res){
  }
  if(pathname==="/api/clear-server"&&req.method==="POST"){const s=requireSession(req,res);if(!s)return;sessions.get(s.id).selectedGuild=null;return json(res,200,{ok:true})}
  if(pathname==="/app.js"&&!getSession(req))return send(res,401,"Anmeldung erforderlich");
- let file=pathname==="/"?(getSession(req)?"index.html":"login.html"):decodeURIComponent(pathname).replace(/^\/+/, "");
+ let file=(pathname==="/"||pathname==="/index.html")?(getSession(req)?"index.html":"login.html"):decodeURIComponent(pathname).replace(/^\/+/, "");
  const target=path.resolve(root,file);if(!target.startsWith(root+path.sep))return send(res,403,"Forbidden");
  fs.readFile(target,(err,data)=>{if(err)return send(res,404,"Not found");res.writeHead(200,{"content-type":types[path.extname(target)]||"application/octet-stream","cache-control":"no-cache"});res.end(data)});
 }
