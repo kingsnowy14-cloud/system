@@ -582,6 +582,11 @@ def create_project():
         "community": "Gestalte eine hochwertige, freundliche Discord-Community-Website im modernen Dark-Glass-Stil. Erstelle eine starke Willkommens-Startseite, klare Community-Mission, Team und Rollen, Regeln, Hilfe/Support, wichtige Kanäle und einen prominenten Discord-Beitritts-CTA. Schreibe konkrete deutsche Texte statt Platzhalter und nutze 4-6 gut strukturierte Inhaltsbereiche mit kurzen Überschriften.",
         "gaming": "Gestalte eine visuell starke Gaming- und E-Sports-Website mit dunklem Neon-Look, prägnantem Hero, Games, Clan-Team, Turnieren, Spielplan, Ergebnissen, News und Discord-Beitritts-CTA. Schreibe konkrete deutsche Texte und nutze 4-6 klar getrennte Inhaltsbereiche.",
         "business": "Gestalte eine elegante Premium-Business-Website mit hochwertigem minimalistischem Design, starkem Nutzenversprechen, Leistungen, Vorteilen, Arbeitsprozess, Referenzen/Projekten, Über-uns und Kontakt-CTA. Schreibe professionelle deutsche Texte und nutze 4-6 klare Inhaltsbereiche.",
+        "streamer": "Erstelle eine Creator-Website mit großem Stream-Hero, Creator-Profil, Live-Zeiten, Highlights, Socials und Community. Nutze Neon-Magenta, dunkles Design und passende Gaming-Bilder.",
+        "portfolio": "Erstelle ein hochwertiges Kreativ-Portfolio mit großem Fotografie-Hero, Projektgalerie, Leistungen, Über mich und Kontakt. Nutze warme neutrale Farben und großzügige Bildflächen.",
+        "restaurant": "Erstelle eine elegante Restaurant-Website mit appetitlichem Foto-Hero, Speisekarte, Öffnungszeiten, Reservierung und Kontakt. Nutze warme Farben und hochwertige Food-Fotografie.",
+        "event": "Erstelle eine energiegeladene Festival-Website mit Event-Foto-Hero, Programm, Highlights, Zeitplan, Ticket-CTA und Anreiseinfos. Nutze kräftige Farben.",
+        "tech": "Erstelle eine moderne SaaS-Website mit Produkt-Hero, Funktionen, Vorteilen, Ablauf, Preisen und Demo-CTA. Nutze klares Tech-Design und passende Arbeitsplatzbilder.",
     }
     if template in template_prompts:
         prompt = (template_prompts[template] + ("\n\nZusätzliche Wünsche: " + prompt if prompt else "")).strip()[:1200]
@@ -593,7 +598,7 @@ def create_project():
                 "title": "Willkommen in unserer Community",
                 "subtitle": "Ein Ort zum Austauschen, Mitmachen und gemeinsamen Wachsen.",
                 "body": "Schön, dass du da bist! Entdecke unsere Community, lerne neue Menschen kennen und werde Teil einer aktiven Gemeinschaft.",
-                "button_text": "Community entdecken", "accent": "#55d9e8",
+                "button_text": "Community entdecken", "accent": "#55d9e8", "background_color": "#0b1824", "background_url": "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=1800&q=85",
                 "sections": [
                     {"type":"feature","heading":"Gemeinsam statt allein","text":"Bei uns stehen Respekt, Hilfsbereitschaft und ein freundlicher Umgang im Mittelpunkt."},
                     {"type":"feature","heading":"Finde deinen Platz","text":"Entdecke passende Themen, tausche dich aus und bring deine Ideen ein."},
@@ -604,7 +609,7 @@ def create_project():
                 "title": "Play. Compete. Belong.",
                 "subtitle": "Dein Team. Deine Spiele. Dein nächstes Level.",
                 "body": "Willkommen im Team! Hier findest du Mitspieler, gemeinsame Events und den perfekten Ort für deine nächste Gaming-Session.",
-                "button_text": "Team beitreten", "accent": "#a78bfa",
+                "button_text": "Team beitreten", "accent": "#a78bfa", "background_color": "#100d20", "background_url": "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=1800&q=85",
                 "sections": [
                     {"type":"feature","heading":"Unsere Games","text":"Entdecke unsere Spiele, finde Mitspieler und starte gemeinsam in die nächste Runde."},
                     {"type":"feature","heading":"Team & Community","text":"Lerne das Team kennen und werde Teil einer aktiven Gaming-Community."},
@@ -615,7 +620,7 @@ def create_project():
                 "title": "Ideen, die weiterbringen.",
                 "subtitle": "Durchdachte Lösungen. Klare Ergebnisse. Persönliche Zusammenarbeit.",
                 "body": "Wir verbinden Erfahrung, Kreativität und einen klaren Blick für das Wesentliche, damit aus guten Ideen überzeugende Ergebnisse werden.",
-                "button_text": "Kontakt aufnehmen", "accent": "#c7ad78",
+                "button_text": "Kontakt aufnehmen", "accent": "#c7ad78", "background_color": "#161a1b", "background_url": "https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=1800&q=85",
                 "sections": [
                     {"type":"feature","heading":"Was wir anbieten","text":"Individuelle Leistungen, die zu deinen Zielen passen – transparent geplant und professionell umgesetzt."},
                     {"type":"feature","heading":"So arbeiten wir","text":"Wir hören zu, entwickeln einen klaren Plan und begleiten die Umsetzung Schritt für Schritt."},
@@ -626,7 +631,7 @@ def create_project():
                 "title": "Dein Stream. Deine Community.",
                 "subtitle": "Live dabei sein, Highlights entdecken und gemeinsam wachsen.",
                 "body": "Willkommen auf meiner Creator-Seite! Hier findest du aktuelle Streams, Highlights und alle Wege, mit mir in Kontakt zu bleiben.",
-                "button_text": "Zum Live-Stream", "accent": "#ec65b5",
+                "button_text": "Zum Live-Stream", "accent": "#ec65b5", "background_color": "#1a1020", "background_url": "https://images.unsplash.com/photo-1593305841991-05c297ba4575?w=1800&q=85",
                 "sections": [
                     {"type":"image","heading":"Live auf Sendung","text":"Schau bei meinem nächsten Stream vorbei und werde Teil des Chats.","image_url":"https://images.unsplash.com/photo-1593305841991-05c297ba4575?w=1400&q=85"},
                     {"type":"feature","heading":"Stream-Zeiten","text":"Hier findest du aktuelle Termine und kommende Community-Sessions."},
@@ -637,7 +642,7 @@ def create_project():
                 "title": "Selected Work. Thoughtful Design.",
                 "subtitle": "Kreative Ideen, klare Konzepte und Arbeiten mit Charakter.",
                 "body": "Ich entwickle visuelle Erlebnisse mit Liebe zum Detail. Entdecke eine Auswahl meiner Arbeiten und erfahre mehr über meinen kreativen Prozess.",
-                "button_text": "Projekt anfragen", "accent": "#d6b58a",
+                "button_text": "Projekt anfragen", "accent": "#d6b58a", "background_color": "#1d1b19", "background_url": "https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=1800&q=85",
                 "sections": [
                     {"type":"image","heading":"Ausgewählte Arbeiten","text":"Ein Einblick in aktuelle Projekte und visuelle Experimente.","image_url":"https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=1400&q=85"},
                     {"type":"feature","heading":"Branding & Design","text":"Markenauftritte mit einer klaren visuellen Sprache und Wiedererkennungswert."},
@@ -648,7 +653,7 @@ def create_project():
                 "title": "Guter Geschmack. Gute Zeit.",
                 "subtitle": "Frische Zutaten, ehrliche Küche und ein Platz zum Genießen.",
                 "body": "Willkommen bei uns! Entdecke saisonale Küche, ausgewählte Getränke und eine entspannte Atmosphäre. Wir freuen uns auf deinen Besuch.",
-                "button_text": "Tisch anfragen", "accent": "#e6a15b",
+                "button_text": "Tisch anfragen", "accent": "#e6a15b", "background_color": "#21160f", "background_url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1800&q=85",
                 "sections": [
                     {"type":"image","heading":"Aus unserer Küche","text":"Mit Liebe zubereitet und am liebsten gemeinsam genossen.","image_url":"https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=85"},
                     {"type":"feature","heading":"Unsere Speisekarte","text":"Saisonale Gerichte, frische Zutaten und wechselnde Empfehlungen."},
@@ -659,7 +664,7 @@ def create_project():
                 "title": "Ein Wochenende. Unvergessliche Momente.",
                 "subtitle": "Musik, Menschen und Erlebnisse, die verbinden.",
                 "body": "Mach dich bereit für ein besonderes Event. Entdecke das Programm, plane deinen Besuch und sei live dabei.",
-                "button_text": "Tickets sichern", "accent": "#ff657a",
+                "button_text": "Tickets sichern", "accent": "#ff657a", "background_color": "#1d101c", "background_url": "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1800&q=85",
                 "sections": [
                     {"type":"image","heading":"Das Event-Erlebnis","text":"Freu dich auf besondere Momente, starke Acts und eine großartige Atmosphäre.","image_url":"https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1400&q=85"},
                     {"type":"feature","heading":"Programm","text":"Entdecke die Highlights und plane deine persönlichen Favoriten."},
@@ -670,7 +675,7 @@ def create_project():
                 "title": "Weniger Aufwand. Mehr Möglichkeiten.",
                 "subtitle": "Eine smarte Lösung für die nächste Stufe deines Projekts.",
                 "body": "Wir machen komplexe Abläufe einfacher. Entdecke eine durchdachte Plattform, die dir hilft, produktiver zu arbeiten und deine Ziele zu erreichen.",
-                "button_text": "Demo entdecken", "accent": "#49d6ed",
+                "button_text": "Demo entdecken", "accent": "#49d6ed", "background_color": "#0b1722", "background_url": "https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=1800&q=85",
                 "sections": [
                     {"type":"image","heading":"Eine Plattform. Viele Möglichkeiten.","text":"Ein klarer Überblick und Werkzeuge, die sich deinem Workflow anpassen.","image_url":"https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=1400&q=85"},
                     {"type":"feature","heading":"Einfach starten","text":"Ein intuitiver Einstieg bringt dich ohne Umwege zu deinen wichtigsten Funktionen."},
@@ -691,9 +696,9 @@ def create_project():
     slug = slugify(name)
     now = int(time.time())
     with db() as conn:
-        cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at,sections_json)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,button_text,button_url,accent,0,now,now,json.dumps(sections, ensure_ascii=False)))
+        cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at,sections_json,background_color,background_url)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,button_text,button_url,accent,0,now,now,json.dumps(sections, ensure_ascii=False),generated.get("background_color","#0b1020"),generated.get("background_url","")))
         project_id = cur.lastrowid
     return redirect(url_for("edit_project", project_id=project_id))
 
@@ -756,7 +761,7 @@ def save_project(project_id):
     if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", background_color): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
-    if background_url and not background_url.startswith("/uploads/"): abort(400)
+    if background_url and not (background_url.startswith("/uploads/") or re.fullmatch(r"https://images\\.unsplash\\.com/[^ ]+", background_url)): abort(400)
     if not re.match(r"^https://[^ ]+$", brand_url): abort(400)
     try:
         pages = json.loads(request.form.get("pages_json", "[]"))
