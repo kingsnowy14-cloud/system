@@ -267,7 +267,7 @@ def editor_page(project, message=""):
     .page-toolbar p{{margin:2px 0 0}}.page-tabs-top{{display:flex;gap:7px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-left:auto}}
     .page-tabs-top button{{margin:0;padding:8px 13px;border-radius:999px;white-space:nowrap}}
     .page-tabs-top button.active{{background:linear-gradient(120deg,#49e5ff,#9d8bff);color:#071321;border:0;font-weight:850}}
-    .inspector{{max-height:none}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
+    .page-tabs-top{{display:flex;gap:6px;flex-wrap:nowrap;align-items:center;justify-content:flex-end;margin-left:auto;min-width:0;max-width:70%;overflow-x:auto}}.page-tabs-top button{{margin:0;padding:6px 10px;border-radius:999px;white-space:nowrap;font-size:.72rem;flex:0 0 auto}}.preview-bar{{height:auto;min-height:48px;flex:0 0 auto;gap:8px}}.inspector{{max-height:none}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
     .tiny{{font-size:.75rem;color:var(--muted)}}.upload-label{{display:block;border:1px dashed rgba(73,229,255,.4);padding:10px;border-radius:10px;text-align:center;cursor:pointer;color:#a8eefa;font-size:.82rem}}
      .upload-label input{{display:none}}
     .page-toolbar{{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 12px;padding:10px 14px;flex-wrap:wrap}}.page-toolbar p{{margin:2px 0 0}}.page-tabs-top{{display:flex;gap:7px;flex-wrap:wrap;align-items:center}}.page-tabs-top button{{margin:0;padding:8px 13px;border-radius:999px;white-space:nowrap}}.page-tabs-top button.active{{background:linear-gradient(120deg,#49e5ff,#9d8bff);color:#071321;border:0;font-weight:850}}.save-template-form{{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}}.save-template-form input{{max-width:230px}}.save-template-form button{{margin:0}}.public-template-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin:18px 0 34px}}.public-template{{display:flex;flex-direction:column;gap:8px}}.public-template .tiny{{flex:1}}.public-template button{{width:100%}}.template-owner{{font-size:.72rem;color:var(--muted)}}
@@ -462,7 +462,7 @@ def render_site(project, preview=False):
       document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>{
         card.style.cursor='grab';card.draggable=true;
         card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'});
-        card.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();selectedBlock=card;opacity.value=String(Number(card.dataset.transparency)||0);document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff';menu.style.left=Math.min(e.clientX,innerWidth-260)+'px';menu.style.top=Math.min(e.clientY,innerHeight-340)+'px';menu.style.display='block'});
+        
         card.addEventListener('dragstart',e=>{draggedIndex=Number(card.dataset.sectionIndex);e.dataTransfer.effectAllowed='move'});
         card.addEventListener('dragover',e=>{if(draggedIndex!==null){e.preventDefault();e.dataTransfer.dropEffect='move'}});
         card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
@@ -471,7 +471,7 @@ def render_site(project, preview=False):
       document.addEventListener('contextmenu',e=>{e.preventDefault()});
       document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
-        const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||''}));
+        const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||'',button_text:card.querySelector('a.button')?.innerText||'',button_url:card.querySelector('a.button')?.getAttribute('href')||'',transparency:Number(card.dataset.transparency)||0}));
         parent.postMessage({type:'ironwolf-inline-edit',title:title?.innerText||'',subtitle:subtitle?.innerText||'',body:body?.innerText||'',sections},location.origin);
       })});
     })();
