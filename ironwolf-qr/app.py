@@ -73,17 +73,17 @@ def make_branded_qr(payload, foreground, background, prompt):
     p = (prompt or "").lower()
     fg, bg = foreground, background
     if any(w in p for w in ("neon", "cyan", "türkis", "turquoise")):
-        fg, bg = "#28D7E5", "#071521"
+        fg, bg = "#087F91", "#F1FCFD"
     if any(w in p for w in ("blau", "blue", "eis", "ice")):
-        fg, bg = "#58A6FF", "#081426"
+        fg, bg = "#145A9C", "#F1F7FF"
     if any(w in p for w in ("rot", "red", "feuer", "fire")):
-        fg, bg = "#FF5263", "#190B13"
+        fg, bg = "#A51C30", "#FFF4F4"
     if any(w in p for w in ("grün", "green", "lime")):
-        fg, bg = "#72E39A", "#081810"
+        fg, bg = "#176B3A", "#F1FFF5"
     if any(w in p for w in ("lila", "violett", "purple", "pink")):
-        fg, bg = "#C18BFF", "#160D25"
+        fg, bg = "#6335A0", "#FAF4FF"
     if any(w in p for w in ("gold", "golden", "gelb", "yellow")):
-        fg, bg = "#F2C66D", "#17130A"
+        fg, bg = "#73500D", "#FFFAE9"
 
     dark, light = hex_rgb(fg), hex_rgb(bg)
     qr = qrcode.QRCode(
