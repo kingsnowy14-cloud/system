@@ -154,7 +154,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     quiet = module * 5
     qr_size = n * module
     outer = 42
-    footer_gap, footer_text_height, dashboard_size = 24, 50, 120
+    footer_gap, footer_text_height, dashboard_size = 28, 76, 180
     width = qr_size + quiet * 2 + outer * 2
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
@@ -178,7 +178,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     # Keep the main QR completely plain: black modules on a white field.
     footer = "Made with IronWolf Studios"
     footer_max_width = width - 2 * outer - 24
-    font_size = 30
+    font_size = 42
     try:
         font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
         while font_size > 16 and draw.textbbox((0, 0), footer, font=font_footer)[2] > footer_max_width:
@@ -196,6 +196,15 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     mini = dashboard.make_image(fill_color=(0, 0, 0), back_color=(255, 255, 255)).convert("RGB")
     mini = mini.resize((dashboard_size, dashboard_size), Image.Resampling.NEAREST)
     canvas.paste(mini, ((width - dashboard_size) // 2, footer_y + footer_text_height + 8))
+    # Make white portions transparent while keeping black QR modules and lettering opaque.
+    opacity = max(0, min(100, int(transparency)))
+    white_alpha = int(255 * (100 - opacity) / 100)
+    pixels = canvas.load()
+    for py in range(height):
+        for px in range(width):
+            red, green, blue, alpha = pixels[px, py]
+            if red >= 245 and green >= 245 and blue >= 245:
+                pixels[px, py] = (red, green, blue, min(alpha, white_alpha))
     return canvas
 
 
@@ -218,7 +227,7 @@ def generate_qr():
             return jsonify(error="The content is too long (maximum 2,500 characters)."), 400
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
-        image = make_branded_qr(payload, "#000000", "#FFFFFF", 0)
+        image = make_branded_qr(payload, "#000000", "#FFFFFF", int(data.get("transparency", 0)))
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
