@@ -568,6 +568,43 @@ def create_project():
         prompt = (template_prompts[template] + ("\n\nZusätzliche Wünsche: " + prompt if prompt else "")).strip()[:1200]
     if not name: abort(400)
     generated = generate_site_content(prompt, name) if prompt else {}
+    if not generated and template in template_prompts:
+        defaults = {
+            "community": {
+                "title": "Willkommen in unserer Community",
+                "subtitle": "Ein Ort zum Austauschen, Mitmachen und gemeinsamen Wachsen.",
+                "body": "Schön, dass du da bist! Entdecke unsere Community, lerne neue Menschen kennen und werde Teil einer aktiven Gemeinschaft.",
+                "button_text": "Community entdecken", "accent": "#55d9e8",
+                "sections": [
+                    {"type":"feature","heading":"Gemeinsam statt allein","text":"Bei uns stehen Respekt, Hilfsbereitschaft und ein freundlicher Umgang im Mittelpunkt."},
+                    {"type":"feature","heading":"Finde deinen Platz","text":"Entdecke passende Themen, tausche dich aus und bring deine Ideen ein."},
+                    {"type":"text","heading":"Unsere Regeln","text":"Sei freundlich, respektvoll und fair. Achte auf andere Mitglieder und halte dich an die Community-Regeln."},
+                    {"type":"text","heading":"Werde Teil davon","text":"Wir freuen uns auf dich. Schau vorbei, stell dich vor und mach mit!"}
+                ]},
+            "gaming": {
+                "title": "Play. Compete. Belong.",
+                "subtitle": "Dein Team. Deine Spiele. Dein nächstes Level.",
+                "body": "Willkommen im Team! Hier findest du Mitspieler, gemeinsame Events und den perfekten Ort für deine nächste Gaming-Session.",
+                "button_text": "Team beitreten", "accent": "#a78bfa",
+                "sections": [
+                    {"type":"feature","heading":"Unsere Games","text":"Entdecke unsere Spiele, finde Mitspieler und starte gemeinsam in die nächste Runde."},
+                    {"type":"feature","heading":"Team & Community","text":"Lerne das Team kennen und werde Teil einer aktiven Gaming-Community."},
+                    {"type":"text","heading":"Events & Turniere","text":"Freu dich auf gemeinsame Sessions, Community-Abende und spannende Wettbewerbe."},
+                    {"type":"text","heading":"Bereit für dein nächstes Level?","text":"Tritt unserem Discord bei und spiel mit uns."}
+                ]},
+            "business": {
+                "title": "Ideen, die weiterbringen.",
+                "subtitle": "Durchdachte Lösungen. Klare Ergebnisse. Persönliche Zusammenarbeit.",
+                "body": "Wir verbinden Erfahrung, Kreativität und einen klaren Blick für das Wesentliche, damit aus guten Ideen überzeugende Ergebnisse werden.",
+                "button_text": "Kontakt aufnehmen", "accent": "#c7ad78",
+                "sections": [
+                    {"type":"feature","heading":"Was wir anbieten","text":"Individuelle Leistungen, die zu deinen Zielen passen – transparent geplant und professionell umgesetzt."},
+                    {"type":"feature","heading":"So arbeiten wir","text":"Wir hören zu, entwickeln einen klaren Plan und begleiten die Umsetzung Schritt für Schritt."},
+                    {"type":"text","heading":"Qualität mit Anspruch","text":"Verlässliche Kommunikation, sorgfältige Arbeit und Lösungen, die langfristig überzeugen."},
+                    {"type":"text","heading":"Lass uns sprechen","text":"Erzähl uns von deinem Vorhaben. Gemeinsam finden wir den passenden nächsten Schritt."}
+                ]}
+        }
+        generated = defaults[template]
     title = generated.get("title", name)
     subtitle = generated.get("subtitle", prompt[:180] if prompt else "Willkommen auf meiner neuen Website.")
     body = generated.get("body", prompt or "Hier beginnt deine Website. Passe diesen Text im Editor an.")
