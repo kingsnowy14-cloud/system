@@ -12510,27 +12510,44 @@ class SiteAnalyticsView(discord.ui.View):
                 )
 
     async def _change_period(self, interaction, period):
-        # Send an immediate ephemeral acknowledgement so Discord never times out.
+        # Acknowledge by editing the clicked public message itself. This is the
+        # most reliable Discord component response and avoids a second webhook
+        # response / follow-up dependency.
+        message = interaction.message
+        print(
+            f"[SITE ANALYTICS] Button click received: {period}; "
+            f"message={getattr(message, 'id', None)}; "
+            f"user={getattr(interaction.user, 'id', None)}",
+            flush=True,
+        )
+        if message is None:
+            try:
+                await interaction.response.send_message(
+                    "Die Analyse-Nachricht konnte nicht gefunden werden.",
+                    ephemeral=True,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            except Exception:
+                pass
+            print("[SITE ANALYTICS] Button interaction has no source message.", flush=True)
+            return
+
         try:
-            await interaction.response.send_message(
-                "⏳ Die Website-Statistik wird aktualisiert …",
-                ephemeral=True,
+            await interaction.response.edit_message(
+                content=f"⏳ **Website-Analyse wird auf {period} umgestellt …**",
+                view=self,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
         except discord.InteractionResponded:
-            pass
+            print("[SITE ANALYTICS] Interaction was already acknowledged.", flush=True)
         except Exception as exc:
             print(
-                f"[SITE ANALYTICS] Could not acknowledge button interaction: "
+                f"[SITE ANALYTICS] Immediate button acknowledgement failed: "
                 f"{type(exc).__name__}: {exc}",
                 flush=True,
             )
             return
 
-        message = interaction.message
-        if message is None:
-            print("[SITE ANALYTICS] Button interaction has no source message.", flush=True)
-            return
         asyncio.create_task(
             self._render_period(message, period),
             name=f"site-analytics-{period}",
