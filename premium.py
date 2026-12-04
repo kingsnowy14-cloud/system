@@ -170,25 +170,28 @@ def mark_expiry_dm_sent(user_id):
         _write_grants(grants)
 
 
-PREMIUM_FEATURES = {
-    "ticket": "Ticket-System Pro",
-    "branding": "Custom Branding",
-    "custom_bot": "Custom Bot Profile (server-specific)",
-    "security": "Security Pro",
-    "automation": "Automation Pro",
+FREE_FEATURES = {
     "invite_tracker": "Invite Tracker",
     "server_boost": "Server-Boost-System",
-    "applications": "Pro application system (unlimited panels and questions)",
-    "application_ai_estimate": "Gemini AI application writing-style estimate",
     "shift_tracker": "Schicht- und Zeiterfassungssystem",
     "auto_nickname": "AutoNickname (up to 50 rules)",
     "auto_role": "AutoRole (up to 10 member roles and 10 bot roles)",
     "wolfanalytics": "WolfAnalytics",
 }
 
+PREMIUM_FEATURES = {
+    "ticket": "Ticket-System Pro",
+    "branding": "Custom Branding",
+    "custom_bot": "Custom Bot Profile (server-specific)",
+    "security": "Security Pro",
+    "automation": "Automation Pro",
+    "applications": "Pro application system (unlimited panels and questions)",
+    "application_ai_estimate": "Gemini AI application writing-style estimate",
+}
+
 PLAN_FEATURES = {
-    "free": frozenset(),
-    "premium": frozenset(PREMIUM_FEATURES),
+    "free": frozenset(FREE_FEATURES),
+    "premium": frozenset(PREMIUM_FEATURES) | frozenset(FREE_FEATURES),
 }
 
 
@@ -211,13 +214,15 @@ def account_plan(user_id):
 
 
 def has_feature(user_id, feature):
+    if feature in FREE_FEATURES:
+        return True
     if feature not in PREMIUM_FEATURES:
         return False
     return feature in PLAN_FEATURES[account_plan(user_id)]
 
 
 def feature_label(feature):
-    return PREMIUM_FEATURES.get(feature, "Unbekanntes Premium-Modul")
+    return FREE_FEATURES.get(feature) or PREMIUM_FEATURES.get(feature, "Unbekanntes Premium-Modul")
 
 
 def guild_trial_active(guild_config):
@@ -233,6 +238,8 @@ def guild_trial_active(guild_config):
 
 
 def guild_has_feature(guild_config, feature):
+    if feature in FREE_FEATURES:
+        return True
     if not isinstance(guild_config, dict) or feature not in PREMIUM_FEATURES:
         return False
     override_plan = guild_config.get("premium_server_override")
