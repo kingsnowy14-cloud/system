@@ -1,10 +1,7 @@
 import base64
 import io
-import json
 import os
 import re
-import urllib.error
-import urllib.request
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -71,59 +68,76 @@ def wolf_mark(draw, cx, cy, size, color):
     draw.polygon([(cx-.13*s,cy+.12*s),(cx+.13*s,cy+.12*s),(cx,cy+.30*s)], fill=(255,255,255))
 
 
-def generate_ai_art(prompt):
-    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
-    api_token = os.environ.get("CLOUDFLARE_API_TOKEN")
-    if not account_id or not api_token:
-        raise RuntimeError("Free artwork generation is not connected yet. Please try again later.")
-    model = os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
-    description = (prompt or "Futuristic IronWolf design").strip()[:240]
-    instruction = (
-        "Create a premium vertical poster background for a custom QR code. "
-        "Theme and art direction: " + description + ". "
-        "Make it cinematic, richly detailed, layered and visually striking, with scenery "
-        "around the outer edges. Do not draw any QR code, barcode, lettering, logo, words, "
-        "numbers or watermark. Leave the exact center visually calm and uncluttered because "
-        "a real scannable QR code will be placed there afterwards. Portrait composition."
-    )
-    body = json.dumps({
-        "prompt": instruction,
-        "steps": 4
-    }).encode("utf-8")
-    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
-    req = urllib.request.Request(
-        url, data=body,
-        headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=100) as response:
-            raw = response.read()
-            content_type = response.headers.get("Content-Type", "")
-        if "application/json" in content_type:
-            result = json.loads(raw.decode("utf-8"))
-            image_data = result.get("result")
-            if isinstance(image_data, dict):
-                image_data = image_data.get("image")
-            if isinstance(image_data, str):
-                raw = base64.b64decode(image_data)
-        return Image.open(io.BytesIO(raw)).convert("RGB")
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "ignore")[:400]
-        app.logger.error("Free image generation returned HTTP %s: %s", exc.code, detail)
-        if exc.code in (401, 403):
-            raise RuntimeError("Free artwork generation is not authorized. Check the connected service credentials and permissions.") from exc
-        if exc.code == 429:
-            raise RuntimeError("The free image-generation daily limit has been reached. Please try again later.") from exc
-        raise RuntimeError("Custom artwork could not be generated right now. Please try again.") from exc
-    except RuntimeError:
-        raise
-    except Exception as exc:
-        app.logger.exception("Free image generation request failed")
-        raise RuntimeError("The design could not be created right now. Please try again.") from exc
+def make_local_art(width, height, theme, accent):
+    """Generate original themed poster artwork locally, without an external AI API."""
+    import math
+    import random
+    rng = random.Random(theme + str(width) + str(height))
+    palettes = {
+        "dino": ((8, 35, 25), (34, 91, 48), (117, 169, 75)),
+        "ship": ((5, 17, 38), (24, 66, 111), (91, 177, 225)),
+        "space": ((12, 8, 35), (54, 35, 102), (161, 133, 232)),
+        "cyber": ((3, 15, 29), (4, 76, 91), (18, 211, 210)),
+        "fantasy": ((35, 13, 31), (104, 48, 61), (222, 164, 83)),
+        "default": ((9, 20, 35), (28, 54, 82), accent),
+    }
+    top, bottom, glow = palettes.get(theme, palettes["default"])
+    image = Image.new("RGB", (width, height))
+    pix = image.load()
+    for y in range(height):
+        t = y / max(1, height - 1)
+        for x in range(width):
+            vignette = max(0.52, 1 - 0.42 * math.sqrt(((x-width/2)/(width/2))**2 + ((y-height/2)/(height/2))**2))
+            pix[x, y] = tuple(int((top[i]*(1-t)+bottom[i]*t)*vignette) for i in range(3))
+    d = ImageDraw.Draw(image, "RGBA")
+    for i in range(7):
+        margin = 14 + i * 13
+        d.rounded_rectangle((margin, margin, width-margin, height-margin), radius=35+i*5,
+                            outline=(*glow, max(18, 75-i*7)), width=2)
+    for _ in range(150):
+        x, y = rng.randrange(width), rng.randrange(height)
+        r = rng.choice((1, 1, 2, 3))
+        d.ellipse((x-r, y-r, x+r, y+r), fill=(*glow, rng.randrange(35, 145)))
+    if theme == "dino":
+        for side in (0, 1):
+            bx = 8 if side == 0 else width-8
+            direction = 1 if side == 0 else -1
+            for j in range(10):
+                y = 35 + j * max(35, height//13)
+                tx, ty = bx + direction*rng.randint(55, 125), y+rng.randint(-35, 35)
+                d.line((bx, y, tx, ty), fill=(*glow, 120), width=5)
+                for k in range(1, 6):
+                    xx, yy = bx+(tx-bx)*k/6, y+(ty-y)*k/6
+                    d.ellipse((xx-15, yy-8, xx+15, yy+8), fill=(42, 133, 76, 95))
+        d.ellipse((width*.68, height*.06, width*1.12, height*.27), outline=(*glow, 130), width=5)
+    elif theme in ("space", "ship"):
+        for cx, cy, radius in ((width*.16,height*.18,38),(width*.83,height*.32,58),(width*.2,height*.78,24)):
+            d.ellipse((cx-radius,cy-radius,cx+radius,cy+radius), fill=(*glow,42), outline=(*glow,170), width=4)
+            d.arc((cx-radius*1.5,cy-radius*.45,cx+radius*1.5,cy+radius*.45), 190, 350, fill=(*glow,160), width=3)
+    elif theme == "cyber":
+        for side in (0, 1):
+            x, sign = (12, 1) if side == 0 else (width-12, -1)
+            for y in range(45, height, 95):
+                d.line((x,y,x+sign*65,y,x+sign*65,y+42), fill=(*glow,125), width=3)
+                d.ellipse((x+sign*60,y-5,x+sign*70,y+5), fill=(*glow,180))
+        for y in range(0,height,36):
+            d.line((0,y,width,y), fill=(*glow,18), width=1)
+    elif theme == "fantasy":
+        for side in (0, 1):
+            x, sign = (28, 1) if side == 0 else (width-28, -1)
+            for y in (height*.16, height*.42, height*.72, height*.9):
+                d.polygon([(x,y-28),(x+sign*16,y),(x,y+28),(x-sign*16,y)],
+                          fill=(*glow,45), outline=(*glow,190))
+        d.arc((width*.12,height*.02,width*.88,height*.32), 195, 345, fill=(*glow,120), width=3)
+    else:
+        for _ in range(12):
+            x = rng.choice((rng.randrange(0, width//4), rng.randrange(width*3//4, width)))
+            y = rng.randrange(height)
+            d.arc((x-35,y-35,x+35,y+35), 20, 310, fill=(*glow,95), width=3)
+    return image.convert("RGB")
 
 
-def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
+def make_branded_qr(payload, foreground, background, prompt):
     # Each prompt selects a visual theme, not just a color: themed frame art,
     # module geometry, accents and a matching palette surround the untouched QR.
     p = (prompt or "").lower()
@@ -176,23 +190,13 @@ def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 10 + dashboard_size + 18
-    # Use AI-generated themed artwork as the surrounding background when available.
-    if ai_art is not None:
-        canvas = ImageOps.fit(ai_art.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
-    else:
-        canvas = Image.new("RGB", (width, height), light)
+    # IronWolf creates its own original artwork locally; no paid image API is used.
+    canvas = make_local_art(width, height, theme, accent)
     draw = ImageDraw.Draw(canvas)
-    if ai_art is not None:
-        card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
-        draw.rounded_rectangle(card, radius=22, fill=(255, 255, 255), outline=accent, width=4)
-        footer_panel = (10, footer_y - 8, width - 10, height - 12)
-        draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255))
-    else:
-        draw.rounded_rectangle((14, 14, width - 15, height - 15), radius=30, outline=accent, width=5)
-        draw.rounded_rectangle((outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16), radius=24, fill=light, outline=accent, width=5)
-        draw.rounded_rectangle((18, footer_y - 10, width - 19, height - 20), radius=22, fill=light, outline=accent, width=2)
-        draw.rounded_rectangle((width // 2 - 54, 22, width // 2 + 54, 29), radius=4, fill=accent)
-        draw.line((28, footer_y - 19, width - 29, footer_y - 19), fill=accent, width=2)
+    card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
+    draw.rounded_rectangle(card, radius=22, fill=(255, 255, 255), outline=accent, width=4)
+    footer_panel = (10, footer_y - 8, width - 10, height - 12)
+    draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255))
 
     # Decorative border and corner artwork live outside the QR quiet zone.
     draw.rounded_rectangle((8, 8, width - 9, height - 9), radius=28, outline=accent, width=4)
@@ -289,8 +293,7 @@ def generate_qr():
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
         prompt = data.get("design_prompt", "").strip() or "Modern IronWolf futuristic design"
-        ai_art = generate_ai_art(prompt)
-        image = make_branded_qr(payload, foreground, background, prompt, ai_art=ai_art)
+        image = make_branded_qr(payload, foreground, background, prompt)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
@@ -302,7 +305,7 @@ def generate_qr():
         return jsonify(error=str(exc)), 503
     except Exception:
         app.logger.exception("QR generation failed")
-        return jsonify(error="Der QR-Code konnte gerade nicht erstellt werden."), 500
+        return jsonify(error="The QR code could not be created right now. Please try again."), 500
 
 
 if __name__ == "__main__":
