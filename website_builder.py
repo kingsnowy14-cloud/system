@@ -35,6 +35,10 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "website_builder.sqlite3"
 UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+CHUNK_DIR = UPLOAD_DIR / ".chunks"
+CHUNK_DIR.mkdir(parents=True, exist_ok=True)
+MAX_IMAGE_BYTES = 500 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 
 app = Flask("ironwolf_website_builder")
 app.secret_key = os.getenv("WEBSITE_BUILDER_SECRET_KEY") or secrets.token_hex(32)
@@ -43,7 +47,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=True,
     PERMANENT_SESSION_LIFETIME=timedelta(days=14),
-    MAX_CONTENT_LENGTH=12 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=10 * 1024 * 1024,
 )
 
 BASE_STYLE = """
@@ -203,6 +207,7 @@ def slugify(value):
 def editor_page(project, message=""):
     csrf = csrf_token()
     published = bool(project["published"])
+    public_url = request.url_root.rstrip("/") + url_for("published_site", slug=project["slug"]) if published else ""
     content = f"""
     <style>
     body{{overflow:hidden}}.wrap{{width:100%;max-width:none;margin:0;padding:12px 18px 18px}}
@@ -222,8 +227,9 @@ def editor_page(project, message=""):
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
       <div><div class="eyebrow">WEBSITE EDITOR</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
       <div class="row"><span class="pill">{'LIVE' if published else 'ENTWURF'}</span><a class="button secondary" href="/projects">Zurück</a>
-      <form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Unpublish' if published else 'Publish'}</button></form></div>
+      <form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Veröffentlichung aufheben' if published else 'Publish'}</button></form></div>
     </div>
+    {f'<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;border-color:#49e5ff66"><div><strong>Deine Website ist veröffentlicht!</strong><p class="tiny" style="margin:3px 0 0"><a href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">{html.escape(public_url)}</a></p></div><div class="row"><button type="button" class="secondary" id="copy-public-url" data-url="{html.escape(public_url, quote=True)}">Link kopieren</button><a class="button" href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">Website öffnen ↗</a></div></div>' if published else ''}
     {f'<div class="card">{html.escape(message)}</div>' if message else ''}
     <form id="site-form" method="post" action="/project/{project['id']}/save">
     <input type="hidden" name="csrf" value="{csrf}">
@@ -239,7 +245,7 @@ def editor_page(project, message=""):
         <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
         <h2>Seiten</h2><div id="page-tabs" class="row" style="gap:6px"></div><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button>
-        <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p><div id="section-list"></div>
+        <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p>
       </aside>
       <main class="preview-wrap"><div class="preview-bar"><span>WEBSITE-ARBEITSFLÄCHE · Klicke Texte zum Bearbeiten</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
         <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
@@ -255,7 +261,8 @@ def editor_page(project, message=""):
         <label>Hintergrundfarbe</label><input name="background_color" type="color" value="{html.escape(project['background_color'] or '#0b1020', quote=True)}">
         <label>Bild als Hintergrund</label><input name="background_url" id="background-url" value="{html.escape(project['background_url'] or '', quote=True)}" placeholder="https://…">
          <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
-        <p class="tiny">PNG, JPG oder WebP · maximal 10 MB</p>
+        <p class="tiny">PNG, JPG oder WebP · maximal 500 MB. Große Bilder werden in Teilen übertragen.</p>
+        <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Seiteninhalte</h2><p class="tiny">Bearbeite die Text- und Bildbereiche der ausgewählten Seite.</p><div id="section-list"></div>
         <button type="submit" style="width:100%">Änderungen speichern</button>
       </aside>
     </div></form>
