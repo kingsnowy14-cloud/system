@@ -227,9 +227,10 @@ def editor_page(project, message=""):
       <aside class="studio-panel">
         <div class="eyebrow">AI ASSISTANT</div><h2>Was möchtest du bauen?</h2>
         <p class="tiny">Schreibe deine Änderungswünsche wie in Base44. Die KI überarbeitet Inhalte und Seitenbereiche.</p>
-        <textarea id="ai-prompt" placeholder="z. B. Erstelle eine moderne Startseite mit großem Hero, drei Services und Kontaktbereich …"></textarea>
-        <button type="button" id="ai-apply" style="width:100%">✦ Mit KI bearbeiten</button>
-        <p id="ai-status" class="tiny">Dein KI-Assistent wartet auf deine Anweisung.</p>
+        <div id="ai-chat" style="display:flex;flex-direction:column;gap:9px;max-height:34vh;overflow:auto;padding:8px 2px;margin:8px 0"><div class="card" style="padding:11px;margin:0"><strong>IronWolf AI</strong><p class="tiny" style="margin:4px 0 0">Hallo! Ich kann deine komplette Website gestalten. Sag mir einfach, was ich ändern oder neu erstellen soll.</p></div></div>
+        <textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
+        <button type="button" id="ai-apply" style="width:100%">✦ Nachricht an KI senden</button>
+        <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
         <button type="button" class="secondary" id="discord-analyze" style="width:100%">◎ Discord-Server analysieren & 3 Vorlagen</button>
         <p id="discord-analysis-status" class="tiny">Analysiert Servername, Rollen und öffentliche Kanalstruktur.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
@@ -292,13 +293,17 @@ def editor_page(project, message=""):
       document.getElementById('ai-apply').onclick=async()=>{{
         const prompt=document.getElementById('ai-prompt').value.trim(),status=document.getElementById('ai-status'),btn=document.getElementById('ai-apply');
         if(!prompt){{status.textContent='Bitte zuerst eine Änderungsanweisung schreiben.';return}}
-        btn.disabled=true;status.textContent='KI erstellt deinen Entwurf …';
+        const chat=document.getElementById('ai-chat');
+        const userBubble=document.createElement('div');userBubble.className='card';userBubble.style.cssText='padding:10px;margin:0;background:rgba(73,229,255,.09)';userBubble.innerHTML='<strong>Du</strong>';const userText=document.createElement('p');userText.className='tiny';userText.style.margin='4px 0 0';userText.textContent=prompt;userBubble.append(userText);chat.append(userBubble);chat.scrollTop=chat.scrollHeight;
+        btn.disabled=true;status.textContent='IronWolf AI arbeitet an deiner Website …';
         try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
           Object.entries(data.fields||{{}}).forEach(([k,v])=>{{let el=form.elements.namedItem(k);if(el)el.value=v}});
           if(Array.isArray(data.sections)){{sections=data.sections;field.value=JSON.stringify(sections);draw()}}
-          status.textContent='KI-Vorschlag übernommen. Speichere die Änderungen, um sie zu sichern.';document.getElementById('ai-prompt').value='';
+          const reply=document.createElement('div');reply.className='card';reply.style.cssText='padding:10px;margin:0';reply.innerHTML='<strong>IronWolf AI</strong>';const replyText=document.createElement('p');replyText.className='tiny';replyText.style.margin='4px 0 0';replyText.textContent='Fertig – ich habe den Entwurf angepasst. Du kannst rechts weiter bearbeiten oder direkt Elemente auf der Vorschau anklicken. Speichere, um alles zu sichern.';reply.append(replyText);chat.append(reply);chat.scrollTop=chat.scrollHeight;
+          status.textContent='Vorschlag übernommen · Bitte speichern.';document.getElementById('ai-prompt').value='';
         }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
       }};
+      document.getElementById('ai-prompt').addEventListener('keydown',e=>{{if(e.key==='Enter'&&!e.shiftKey){{e.preventDefault();document.getElementById('ai-apply').click()}}}});
       document.getElementById('background-upload').onchange=async e=>{{
         const file=e.target.files[0];if(!file)return;const status=document.getElementById('ai-status');status.textContent='Bild wird hochgeladen …';
         const fd=new FormData();fd.append('image',file);fd.append('csrf','{csrf}');
@@ -441,8 +446,14 @@ def projects():
             (session["guild_id"], session["user_id"])).fetchall()
     cards = ''.join(f'<a class="card" href="/project/{r["id"]}"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span></a>' for r in rows)
     csrf = csrf_token()
-    create = f"""<section class="card"><h2>Neue Website erstellen</h2><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><label>Name des Projekts</label><input name="name" maxlength="80" placeholder="Mein Portfolio" required><label>Was möchtest du bauen?</label><textarea name="prompt" maxlength="1200" placeholder="Beschreibe deine Website: Zweck, Stil, Inhalte und Zielgruppe."></textarea><button>Website erstellen</button></form></section>"""
-    return shell('<div class="eyebrow">DEINE PROJEKTE</div><h1>Websites verwalten</h1>' + create + '<div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
+    templates = [
+        ("community", "Community & Verein", "Discord-Community, Rollen, Regeln, Team und Beitritt", "Erstelle eine hochwertige Community-Website mit Willkommen-Hero, Vorstellung, Team/Rollen, Regeln, wichtigen Kanälen und Call-to-Action zum Discord-Server.", "Community"),
+        ("gaming", "Gaming & E-Sports", "Gaming-Clan, Turniere, Events und Ranglisten", "Erstelle eine dynamische Gaming-/E-Sports-Website mit starkem Hero, Games, Team, Turnieren, Events, News und Discord-Beitritt.", "Gaming"),
+        ("business", "Modernes Business", "Professionelles Portal, Portfolio oder Service-Unternehmen", "Erstelle eine elegante professionelle Website mit Leistungsübersicht, Vorteilen, Referenzen, Über-uns und Kontakt-Call-to-Action.", "Business"),
+    ]
+    cards_html = ''.join(f"""<form class="card template-card" method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="{key}"><input type="hidden" name="name" value="{label}"><input type="hidden" name="prompt" value="{html.escape(prompt, quote=True)}"><div class="eyebrow">STARTVORLAGE</div><h2>{label}</h2><p>{desc}</p><button style="width:100%">Diese Vorlage wählen →</button></form>""" for key,label,desc,prompt,_ in templates)
+    own = f"""<form class="card" method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="own"><div class="eyebrow">FREIE GESTALTUNG</div><h2>Eigene Website erstellen</h2><p>Starte ohne Vorlage. Beschreibe deine Idee und die KI baut den ersten Entwurf.</p><label>Website-Name</label><input name="name" maxlength="80" placeholder="Meine eigene Website" required><label>Deine Idee</label><textarea name="prompt" maxlength="1200" placeholder="Was soll die Website können? Welchen Stil und welche Inhalte wünschst du dir?"></textarea><button style="width:100%">Mit eigener Idee starten →</button></form>"""
+    return shell('<div class="eyebrow">DEINE PROJEKTE</div><h1>Womit möchtest du starten?</h1><p>Wähle direkt eine der drei vorbereiteten Richtungen oder beginne komplett frei. Jede Vorlage bleibt im Editor vollständig anpassbar.</p><style>.template-card{min-height:245px;display:flex;flex-direction:column;justify-content:space-between}.template-card p{flex:1}</style><div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
 
 @app.route("/project/create", methods=["POST"])
 def create_project():
@@ -452,6 +463,14 @@ def create_project():
     if not session.get("guild_id"): abort(403)
     name = request.form.get("name", "").strip()[:80]
     prompt = request.form.get("prompt", "").strip()[:1200]
+    template = request.form.get("template", "own")
+    template_prompts = {
+        "community": "Erstelle eine moderne, einladende Discord-Community-Website mit Willkommen-Hero, Community-Beschreibung, Team/Rollen, Regeln, wichtigen Kanälen und Discord-Beitritts-CTA.",
+        "gaming": "Erstelle eine hochwertige Gaming-/E-Sports-Website mit starkem Hero, Games, Team, Turnieren, Events, News und Discord-Beitritts-CTA.",
+        "business": "Erstelle eine professionelle Business-/Portfolio-Website mit Hero, Leistungen, Vorteilen, Referenzen, Über-uns und Kontakt-CTA.",
+    }
+    if template in template_prompts:
+        prompt = (prompt + " " + template_prompts[template]).strip()[:1200]
     if not name: abort(400)
     generated = generate_site_content(prompt, name) if prompt else {}
     title = generated.get("title", name)
