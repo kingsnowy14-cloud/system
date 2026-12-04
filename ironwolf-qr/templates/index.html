@@ -8,7 +8,7 @@
 <style>
 :root{color-scheme:dark;--bg:#080d16;--panel:#111b2b;--panel2:#0b1422;--line:#283b54;--muted:#91a2ba;--text:#f4f7fb;--blue:#69b5ff;--cyan:#62e1e6}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% -15%,#173b60 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
-.shell{max-width:1120px;margin:auto;padding:0 24px}header{height:78px;border-bottom:1px solid #ffffff12;display:flex;align-items:center}.nav{display:flex;align-items:center;justify-content:space-between;width:100%}.brand{display:flex;align-items:center;gap:12px;font-weight:900;letter-spacing:.07em}.wolf{width:42px;height:42px;border:1px solid #5ca9ff88;border-radius:13px;display:grid;place-items:center;background:linear-gradient(145deg,#193c63,#101827);color:#b9e2ff;font-size:21px;box-shadow:0 0 25px #2874bf33}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.2em}.navlink{color:#aab8ca;font-size:12px;letter-spacing:.12em}
+a{text-decoration:none}.shell{max-width:1120px;margin:auto;padding:0 24px}header{height:78px;border-bottom:1px solid #ffffff12;display:flex;align-items:center}.nav{display:flex;align-items:center;justify-content:space-between;width:100%}.brand{display:flex;align-items:center;gap:12px;font-weight:900;letter-spacing:.07em}.wolf{width:42px;height:42px;border:1px solid #5ca9ff88;border-radius:13px;display:grid;place-items:center;background:linear-gradient(145deg,#193c63,#101827);color:#b9e2ff;font-size:21px;box-shadow:0 0 25px #2874bf33}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.2em}.navlink{color:#aab8ca;font-size:12px;letter-spacing:.12em}
 .hero{text-align:center;padding:58px 0 34px}.eyebrow{display:inline-flex;padding:7px 13px;border:1px solid #35577a;border-radius:99px;color:#a8d7ff;background:#14263b;font-size:11px;font-weight:850;letter-spacing:.14em;text-transform:uppercase}h1{font-size:clamp(38px,6vw,62px);line-height:1.04;letter-spacing:-.055em;margin:18px 0 13px}.grad{background:linear-gradient(90deg,#f5f8ff,#8ac5ff 55%,#7ce4e8);-webkit-background-clip:text;background-clip:text;color:transparent}.hero p{max-width:620px;margin:0 auto;color:var(--muted);font-size:16px}
 .workspace{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(320px,.92fr);gap:20px;align-items:start;padding-bottom:48px}.card{background:linear-gradient(160deg,#141f30,#0f1724);border:1px solid var(--line);border-radius:20px;box-shadow:0 20px 70px #0005}.formcard,.preview{padding:24px}.preview{position:sticky;top:20px}.cardhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:19px}.cardhead h2{font-size:17px;margin:0}.step{color:#8297b2;font-size:10px;font-weight:850;letter-spacing:.14em}
 .types{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-bottom:21px}.type{border:1px solid var(--line);border-radius:11px;padding:10px 4px;background:#0d1521;color:#aab8ca;cursor:pointer;font:inherit;font-size:12px}.type span{display:block;font-size:18px;margin-bottom:3px}.type.active{border-color:#65a8ff;background:#18314d;color:#eaf5ff;box-shadow:inset 0 0 0 1px #65a8ff33}
@@ -32,25 +32,21 @@ label{display:block;color:#c9d4e3;font-size:12px;font-weight:750;margin:0 0 7px}
 <div id="dynamic-fields"><div class="field"><label for="value">Website-URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
 <div class="chat">
 <div class="chathead"><div class="chaticon">✦</div><div><b>IronWolf Design-Chat</b><small>Beschreibe, wie dein QR-Code aussehen soll</small></div></div>
-<p>Zum Beispiel: „Mach ihn neonblau, dunkel und mit runden Ecken“ oder „Gold auf Schwarz“.</p>
+<p>Wähle ein Motiv per Chat: Dino, Raumschiff, Weltraum, Cyberpunk, Fantasy oder etwas ganz Eigenes. Die Farbauswahl übernimmt dein Motiv automatisch.</p>
 <div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Wie soll dein QR-Code aussehen?"><button id="apply-design" type="button">Anwenden</button></div>
-<div class="chips"><button class="chip" type="button" data-prompt="Neonblau auf dunklem Hintergrund, runde Module">Neonblau</button><button class="chip" type="button" data-prompt="Gold auf Schwarz, elegant">Gold</button><button class="chip" type="button" data-prompt="Lila auf dunklem Hintergrund, runde Module">Lila</button><button class="chip" type="button" data-prompt="Grün auf dunklem Hintergrund">Grün</button></div>
+<div class="chips"><button class="chip" type="button" data-prompt="Cooles Dinosaurier-Design, Urzeit-Dschungel, kräftiges Dino-Grün">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristisches Raumschiff-Design, metallisch, Sci-Fi">🚀 Raumschiff</button><button class="chip" type="button" data-prompt="Weltraum-Design mit Galaxie, Sternen und kosmischem Violett">🌌 Weltraum</button><button class="chip" type="button" data-prompt="Cyberpunk Neon-Design, futuristisch und leuchtend">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy Drachen-Design, mystisch und magisch">🐉 Fantasy</button></div>
 <div class="chatreply" id="chat-reply" aria-live="polite"></div>
-</div>
-<div class="two">
-<div class="field"><label>QR-Code-Farbe</label><div class="colorbox"><input id="foreground" type="color" value="#172A43"><span>Vordergrund</span></div></div>
-<div class="field"><label>Hintergrund</label><div class="colorbox"><input id="background" type="color" value="#FFFFFF"><span>Hintergrund</span></div></div>
 </div>
 <button class="primary" id="generate">✦ Branded QR-Code generieren →</button><p class="error" id="error" role="alert"></p>
 </div>
 <aside class="card preview">
 <div class="cardhead"><h2>Deine Vorschau</h2><span class="step">02 / PREVIEW</span></div>
-<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Dein Wolf-QR wartet</b><p>Inhalt eingeben, Design auswählen und deinen persönlichen IronWolf-QR erstellen.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ PNG herunterladen</a></div></div>
+<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Dein Wolf-QR wartet</b><p>Inhalt eingeben und im Design-Chat dein Wunschmotiv beschreiben.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ PNG herunterladen</a></div></div>
 <p class="privacy">🐺 Mit Wolf-Logo · IronWolf Studios · Made with IronWolf Studios</p>
 </aside>
 </section>
 <section class="features">
-<div class="feature"><i>🐺</i><b>Dein IronWolf-Branding</b><p>Wolf-Emblem und IronWolf Studios auf jedem QR-Design.</p></div><div class="feature"><i>✦</i><b>Design per Chat</b><p>Beschreibe Farben und Stil einfach in deinen eigenen Worten.</p></div><div class="feature"><i>↓</i><b>Scanbar & downloadbar</b><p>Dein fertiger QR-Code mit Branding als PNG.</p></div>
+<div class="feature"><i>🐺</i><b>Dein IronWolf-Branding</b><p>Wolf-Emblem und IronWolf Studios auf jedem QR-Design.</p></div><div class="feature"><i>✦</i><b>Design per Chat</b><p>Motiv auswählen oder eigenen Look beschreiben – ganz ohne manuelle Farbauswahl.</p></div><div class="feature"><i>↓</i><b>Scanbar & downloadbar</b><p>Dein fertiger QR-Code mit Branding als PNG.</p></div>
 </section>
 </main>
 <footer><div class="shell foot"><span>© 2026 IronWolf Studios · IronWolf QR</span><span>MADE WITH IRONWOLF STUDIOS</span></div></footer>
@@ -76,7 +72,7 @@ document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click"
 document.getElementById("generate").addEventListener("click",async()=>{
  const button=document.getElementById("generate"),error=document.getElementById("error");
  const value=id=>document.getElementById(id)?.value||"";
- const payload={kind,foreground:value("foreground"),background:value("background"),design_prompt:value("design-prompt")};
+ const payload={kind,design_prompt:value("design-prompt")};
  ["value","ssid","password","security","email","subject","body","phone"].forEach(key=>{if(document.getElementById(key))payload[key]=value(key);});
  button.disabled=true;button.textContent="Wird gestaltet …";error.style.display="none";
  try{
