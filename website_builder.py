@@ -1,0 +1,336 @@
+"""Independent IronWolf Website Builder service.
+
+Run as its own Railway service: python website_builder.py
+The editor stores structured content only; user-submitted code is never executed.
+"""
+import html
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+
+import requests
+from flask import Flask, abort, redirect, render_template_string, request, session, url_for
+from waitress import serve
+
+APP_NAME = "IronWolf Website Builder"
+DISCORD_API = "https://discord.com/api/v10"
+BOT_API = os.getenv("IRONWOLF_BOT_API_URL", "https://ironwolf-bot.up.railway.app").rstrip("/")
+BOT_TOKEN = os.getenv("WEBSITE_BUILDER_API_TOKEN", "")
+CLIENT_ID = os.getenv("WEBSITE_BUILDER_CLIENT_ID", "")
+CLIENT_SECRET = os.getenv("WEBSITE_BUILDER_CLIENT_SECRET", "")
+REDIRECT_URI = os.getenv("WEBSITE_BUILDER_REDIRECT_URI", "")
+DATA_DIR = Path(os.getenv("WEBSITE_BUILDER_DATA_DIR", "/data"))
+if not DATA_DIR.exists():
+    DATA_DIR = Path(__file__).resolve().parent / "instance"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DB_PATH = DATA_DIR / "website_builder.sqlite3"
+
+app = Flask("ironwolf_website_builder")
+app.secret_key = os.getenv("WEBSITE_BUILDER_SECRET_KEY") or secrets.token_hex(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=True,
+    PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 14,
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+)
+
+BASE_STYLE = """
+:root{color-scheme:dark;--bg:#090b10;--panel:#111722;--line:#273244;--gold:#e5b94f;--muted:#9ba8ba;--text:#f4f6fb}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#1d2634 0,#090b10 48%);color:var(--text);font:15px/1.6 Inter,system-ui,Segoe UI,sans-serif}
+a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1160px;margin:auto;padding:32px 22px}
+nav{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:42px}.brand{font-weight:850;letter-spacing:.08em}.brand span{color:var(--gold)}
+h1{font-size:clamp(2rem,5vw,3.8rem);line-height:1.08;letter-spacing:-.04em;margin:12px 0 18px}h2{font-size:1.35rem;margin:0 0 12px}p{color:var(--muted)}
+.hero{padding:42px 0 34px;max-width:820px}.eyebrow{color:var(--gold);font-size:.78rem;letter-spacing:.2em;text-transform:uppercase;font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px}.card{background:linear-gradient(145deg,#151e2b,#0e141e);border:1px solid var(--line);border-radius:18px;padding:22px;margin:14px 0;box-shadow:0 16px 48px #0003}
+label{display:block;color:#cbd4e2;font-weight:650;margin:12px 0 6px}input,textarea,select{width:100%;background:#090e16;border:1px solid #344155;border-radius:10px;padding:12px;color:var(--text);font:inherit}textarea{min-height:130px;resize:vertical}
+button,.button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:10px;padding:11px 17px;background:var(--gold);color:#17130a;font-weight:800;cursor:pointer;margin:8px 8px 0 0}
+.secondary{background:#202b3b;color:#e8edf5;border:1px solid #344155}.muted{color:var(--muted)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pill{display:inline-block;padding:4px 9px;border-radius:999px;background:#273244;color:#dbe4f1;font-size:.8rem}
+.small{font-size:.88rem}.danger{color:#ff9999}.site{--site-accent:#e5b94f}.site-hero{padding:70px 28px;text-align:center;border-radius:22px;background:linear-gradient(135deg,#172235,#0b1019);border:1px solid var(--line)}
+.site-hero h1{max-width:850px;margin:14px auto}.site-content{max-width:780px;margin:30px auto;white-space:pre-wrap}.footer{border-top:1px solid var(--line);margin-top:60px;padding-top:20px;color:var(--muted)}
+@media(max-width:650px){.wrap{padding:22px 15px}nav{align-items:flex-start}.hero{padding-top:20px}}
+"""
+
+def db():
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    with db() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS projects(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+            name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, prompt TEXT DEFAULT '',
+            title TEXT NOT NULL, subtitle TEXT DEFAULT '', body TEXT DEFAULT '', button_text TEXT DEFAULT '',
+            button_url TEXT DEFAULT '', accent TEXT DEFAULT '#e5b94f', published INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(24)
+    return session["csrf"]
+
+def check_csrf():
+    if not secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
+        abort(400, "Ungültige Formularanfrage. Bitte lade die Seite neu.")
+
+def shell(content, title="IronWolf Website Builder"):
+    return render_template_string("""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b10"><title>{{ title }}</title><style>{{ style|safe }}</style></head><body><div class="wrap"><nav><a class="brand" href="/"><span>IRON</span>WOLF · WEB BUILDER</a>{% if user %}<div class="row"><span class="muted small">{{ user }}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Abmelden</button></form></div>{% endif %}</nav>{{ content|safe }}</div></body></html>""", title=title, style=BASE_STYLE, content=content, user=session.get("username"), csrf=csrf_token())
+
+def require_login():
+    if not session.get("user_id"):
+        return redirect(url_for("login"))
+    return None
+
+def bot_guild_ids():
+    if not BOT_TOKEN:
+        raise RuntimeError("WEBSITE_BUILDER_API_TOKEN ist nicht konfiguriert.")
+    response = requests.get(BOT_API + "/internal/website-builder/guilds",
+        headers={"Authorization": "Bearer " + BOT_TOKEN}, timeout=8)
+    response.raise_for_status()
+    return {str(value) for value in response.json().get("guild_ids", [])}
+
+def managed_guilds(access_token):
+    response = requests.get(DISCORD_API + "/users/@me/guilds",
+        headers={"Authorization": "Bearer " + access_token}, timeout=10)
+    response.raise_for_status()
+    bot_ids = bot_guild_ids()
+    result = []
+    for guild in response.json():
+        try:
+            perms = int(guild.get("permissions", "0"))
+        except (TypeError, ValueError):
+            perms = 0
+        if str(guild.get("id")) in bot_ids and (perms & 0x8 or perms & 0x20):
+            result.append(guild)
+    return result
+
+def project_for(project_id):
+    row = db().execute("SELECT * FROM projects WHERE id=? AND guild_id=? AND owner_id=?",
+        (project_id, session.get("guild_id"), session.get("user_id"))).fetchone()
+    if row is None:
+        abort(404)
+    return row
+
+def slugify(value):
+    value = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return (value[:48] or "meine-website") + "-" + secrets.token_hex(3)
+
+def editor_page(project, message=""):
+    csrf = csrf_token()
+    published = bool(project["published"])
+    content = f"""
+    <div class="eyebrow">Projekt bearbeiten</div><h1>{html.escape(project['name'])}</h1>
+    <p>Bearbeite Inhalte, speichere Änderungen und prüfe deine Website in der Vorschau.</p>
+    {f'<div class="card">{html.escape(message)}</div>' if message else ''}
+    <div class="grid"><section class="card"><h2>Inhalt & Design</h2>
+    <form method="post" action="/project/{project['id']}/save"><input type="hidden" name="csrf" value="{csrf}">
+    <label>Website-Titel</label><input name="title" maxlength="100" required value="{html.escape(project['title'], quote=True)}">
+    <label>Untertitel</label><input name="subtitle" maxlength="220" value="{html.escape(project['subtitle'], quote=True)}">
+    <label>Text / Beschreibung</label><textarea name="body" maxlength="12000">{html.escape(project['body'])}</textarea>
+    <label>Button-Text</label><input name="button_text" maxlength="50" value="{html.escape(project['button_text'], quote=True)}">
+    <label>Button-Link (https://)</label><input name="button_url" maxlength="500" value="{html.escape(project['button_url'], quote=True)}">
+    <label>Akzentfarbe</label><input name="accent" type="color" value="{html.escape(project['accent'], quote=True)}">
+    <button>Änderungen speichern</button></form></section>
+    <section class="card"><h2>Veröffentlichen</h2><p>Status: <span class="pill">{'Online' if published else 'Entwurf'}</span></p>
+    <p>Deine öffentliche Website erhält einen eigenen Link. Du kannst sie jederzeit wieder offline nehmen.</p>
+    <div class="row"><a class="button secondary" href="/preview/{html.escape(project['slug'])}" target="_blank">Vorschau öffnen</a>
+    {f'<a class="button" href="/site/{html.escape(project["slug"])}" target="_blank">Website öffnen</a>' if published else ''}
+    </div><form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Veröffentlichung aufheben' if published else 'Jetzt veröffentlichen'}</button></form>
+    <p class="small muted">Projekt-Link: /site/{html.escape(project['slug'])}</p></section></div>
+    <p><a href="/projects">← Zur Projektübersicht</a></p>"""
+    return shell(content, project["name"] + " · Editor")
+
+def render_site(project, preview=False):
+    if not preview and not project["published"]:
+        abort(404)
+    accent = project["accent"] if re.fullmatch(r"#[0-9a-fA-F]{6}", project["accent"] or "") else "#e5b94f"
+    button = ""
+    if project["button_text"] and project["button_url"].startswith(("https://", "http://")):
+        button = f'<a class="button" href="{html.escape(project["button_url"], quote=True)}" rel="noopener noreferrer">{html.escape(project["button_text"])}</a>'
+    content = f"""<style>:root{{--gold:{accent}}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section><section class="site-content">{html.escape(project['body'])}</section><footer class="footer">Erstellt mit IronWolf Website Builder</footer></main>"""
+    return shell(content, project["title"])
+
+@app.route("/healthz")
+def healthz():
+    try:
+        with db() as conn:
+            conn.execute("SELECT 1")
+        return {"status": "ok", "service": "ironwolf-website-builder"}, 200
+    except Exception:
+        return {"status": "unhealthy"}, 503
+
+@app.route("/")
+def index():
+    if not session.get("user_id"):
+        content = """<section class="hero"><div class="eyebrow">YOUR IDEA · YOUR WEBSITE</div><h1>Deine Website.<br><span style="color:var(--gold)">Deine Regeln.</span></h1><p>Erstelle, gestalte und veröffentliche deine eigene Website – unabhängig vom IronWolf Control Center. Melde dich mit Discord an und wähle einen Server, auf dem IronWolf installiert ist.</p><a class="button" href="/login">Mit Discord anmelden</a><p class="small">Zugang nur für Server-Administratoren bzw. Mitglieder mit „Server verwalten“.</p></section><div class="grid"><div class="card"><h2>Einfacher Editor</h2><p>Texte, Farben, Links und Inhalte direkt bearbeiten.</p></div><div class="card"><h2>Live-Vorschau</h2><p>Sieh dir Änderungen an, bevor du veröffentlichst.</p></div><div class="card"><h2>Eigene Veröffentlichung</h2><p>Jedes Projekt bekommt eine eigene öffentliche Website-Adresse.</p></div></div>"""
+        return shell(content)
+    return redirect(url_for("guilds"))
+
+@app.route("/login")
+def login():
+    if not CLIENT_ID or not CLIENT_SECRET or not REDIRECT_URI:
+        return shell('<div class="card"><h1>Discord-Anmeldung noch nicht eingerichtet</h1><p>Der Betreiber muss die OAuth2-Variablen für den Website Builder konfigurieren.</p></div>'), 503
+    state = secrets.token_urlsafe(32)
+    session["oauth_state"] = state
+    query = urlencode({"client_id": CLIENT_ID, "redirect_uri": REDIRECT_URI,
+        "response_type": "code", "scope": "identify guilds", "state": state, "prompt": "consent"})
+    return redirect("https://discord.com/oauth2/authorize?" + query)
+
+@app.route("/callback")
+def callback():
+    code, state = request.args.get("code", ""), request.args.get("state", "")
+    expected = session.pop("oauth_state", "")
+    if not code or not expected or not secrets.compare_digest(state, expected):
+        abort(400, "Discord OAuth state validation failed.")
+    try:
+        token_response = requests.post(DISCORD_API + "/oauth2/token", data={
+            "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "grant_type": "authorization_code",
+            "code": code, "redirect_uri": REDIRECT_URI},
+            headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=12)
+        token_response.raise_for_status()
+        token_data = token_response.json()
+        profile = requests.get(DISCORD_API + "/users/@me",
+            headers={"Authorization": "Bearer " + token_data["access_token"]}, timeout=10)
+        profile.raise_for_status()
+    except (requests.RequestException, ValueError, KeyError):
+        return shell('<div class="card"><h1>Anmeldung fehlgeschlagen</h1><p>Discord ist gerade nicht erreichbar. Bitte versuche es erneut.</p></div>'), 502
+    session.clear()
+    session.permanent = True
+    session["user_id"] = str(profile.json()["id"])
+    session["username"] = str(profile.json().get("global_name") or profile.json().get("username") or "Discord User")[:100]
+    session["access_token"] = token_data["access_token"]
+    session["expires_at"] = time.time() + int(token_data.get("expires_in", 604800))
+    session["csrf"] = secrets.token_urlsafe(24)
+    return redirect(url_for("guilds"))
+
+@app.route("/guilds")
+def guilds():
+    gate = require_login()
+    if gate: return gate
+    try:
+        items = managed_guilds(session["access_token"])
+    except requests.RequestException:
+        return shell('<div class="card"><h1>Server konnten nicht geprüft werden</h1><p>Bitte später erneut versuchen.</p></div>'), 503
+    except RuntimeError as exc:
+        return shell('<div class="card"><h1>Bot-Verknüpfung fehlt</h1><p>' + html.escape(str(exc)) + '</p></div>'), 503
+    session["allowed_guilds"] = [str(g["id"]) for g in items]
+    if not items:
+        return shell('<div class="card"><h1>Kein freigeschalteter Server</h1><p>Du brauchst Administrator- oder „Server verwalten“-Rechte auf einem Discord-Server, auf dem IronWolf installiert ist.</p><a class="button" href="/logout-link">Abmelden</a></div>')
+    cards = ''.join(f'<form class="card" method="post" action="/guild/select"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="guild_id" value="{html.escape(str(g["id"]), quote=True)}"><h2>{html.escape(g["name"])}</h2><p>IronWolf ist installiert · Serververwaltung bestätigt</p><button>Server auswählen</button></form>' for g in items)
+    return shell('<div class="eyebrow">DISCORD VERBINDUNG</div><h1>Wähle deinen Server</h1><div class="grid">' + cards + '</div>')
+
+@app.route("/guild/select", methods=["POST"])
+def select_guild():
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    gid = request.form.get("guild_id", "")
+    if gid not in session.get("allowed_guilds", []):
+        abort(403)
+    session["guild_id"] = gid
+    return redirect(url_for("projects"))
+
+@app.route("/projects")
+def projects():
+    gate = require_login()
+    if gate: return gate
+    if not session.get("guild_id"): return redirect(url_for("guilds"))
+    rows = db().execute("SELECT * FROM projects WHERE guild_id=? AND owner_id=? ORDER BY updated_at DESC",
+        (session["guild_id"], session["user_id"])).fetchall()
+    cards = ''.join(f'<a class="card" href="/project/{r["id"]}"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span></a>' for r in rows)
+    csrf = csrf_token()
+    create = f"""<section class="card"><h2>Neue Website erstellen</h2><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><label>Name des Projekts</label><input name="name" maxlength="80" placeholder="Mein Portfolio" required><label>Was möchtest du bauen?</label><textarea name="prompt" maxlength="1200" placeholder="Beschreibe deine Website: Zweck, Stil, Inhalte und Zielgruppe."></textarea><button>Website erstellen</button></form></section>"""
+    return shell('<div class="eyebrow">DEINE PROJEKTE</div><h1>Websites verwalten</h1>' + create + '<div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
+
+@app.route("/project/create", methods=["POST"])
+def create_project():
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    if not session.get("guild_id"): abort(403)
+    name = request.form.get("name", "").strip()[:80]
+    prompt = request.form.get("prompt", "").strip()[:1200]
+    if not name: abort(400)
+    title = name
+    subtitle = prompt[:180] if prompt else "Willkommen auf meiner neuen Website."
+    body = prompt or "Hier beginnt deine Website. Passe diesen Text im Editor an."
+    slug = slugify(name)
+    now = int(time.time())
+    with db() as conn:
+        cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,"Kontakt aufnehmen","", "#e5b94f",0,now,now))
+        project_id = cur.lastrowid
+    return redirect(url_for("edit_project", project_id=project_id))
+
+@app.route("/project/<int:project_id>")
+def edit_project(project_id):
+    gate = require_login()
+    if gate: return gate
+    return editor_page(project_for(project_id))
+
+@app.route("/project/<int:project_id>/save", methods=["POST"])
+def save_project(project_id):
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    project_for(project_id)
+    title = request.form.get("title", "").strip()[:100]
+    subtitle = request.form.get("subtitle", "").strip()[:220]
+    body = request.form.get("body", "").strip()[:12000]
+    button_text = request.form.get("button_text", "").strip()[:50]
+    button_url = request.form.get("button_url", "").strip()[:500]
+    accent = request.form.get("accent", "#e5b94f")
+    if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
+    if button_url and not button_url.startswith(("https://", "http://")): abort(400)
+    with db() as conn:
+        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,updated_at=?
+            WHERE id=? AND guild_id=? AND owner_id=?""",
+            (title,subtitle,body,button_text,button_url,accent,int(time.time()),project_id,session["guild_id"],session["user_id"]))
+    return editor_page(project_for(project_id), "Änderungen gespeichert.")
+
+@app.route("/project/<int:project_id>/publish", methods=["POST"])
+def publish_project(project_id):
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    project_for(project_id)
+    with db() as conn:
+        conn.execute("UPDATE projects SET published=CASE WHEN published=1 THEN 0 ELSE 1 END,updated_at=? WHERE id=? AND guild_id=? AND owner_id=?",
+            (int(time.time()),project_id,session["guild_id"],session["user_id"]))
+    return redirect(url_for("edit_project", project_id=project_id))
+
+@app.route("/preview/<slug>")
+def preview(slug):
+    project = db().execute("SELECT * FROM projects WHERE slug=?", (slug,)).fetchone()
+    if project is None or project["owner_id"] != session.get("user_id") or project["guild_id"] != session.get("guild_id"):
+        abort(404)
+    return render_site(project, preview=True)
+
+@app.route("/site/<slug>")
+def published_site(slug):
+    project = db().execute("SELECT * FROM projects WHERE slug=? AND published=1", (slug,)).fetchone()
+    if project is None: abort(404)
+    return render_site(project)
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    check_csrf()
+    session.clear()
+    return redirect(url_for("index"))
+
+@app.errorhandler(404)
+def not_found(_error):
+    return shell('<div class="card"><h1>Seite nicht gefunden</h1><p>Dieser Link ist nicht verfügbar.</p><a href="/">Zur Startseite</a></div>'), 404
+
+if __name__ == "__main__":
+    init_db()
+    port = int(os.getenv("PORT", "8081"))
+    print(f"[WEBSITE BUILDER] Starting on 0.0.0.0:{port}", flush=True)
+    serve(app, host="0.0.0.0", port=port, threads=8)
