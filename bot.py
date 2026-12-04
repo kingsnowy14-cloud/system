@@ -10915,8 +10915,9 @@ async def on_ready():
     global _birthday_worker_task
     global _server_statistics_task
     global _ironwolf_global_stats_task
-    release_changes = record_module_changes()
-    await announce_private_release(release_changes)
+    # Keep the local module-change audit, but do not post automatic release
+    # announcements to Discord on every startup/deployment.
+    record_module_changes()
     if _automation_worker_task is None or _automation_worker_task.done():
         _automation_worker_task = asyncio.create_task(premium_automation_worker(), name="premium-automation-worker")
     if _team_ban_expiry_task is None or _team_ban_expiry_task.done():
