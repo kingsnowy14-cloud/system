@@ -69,49 +69,6 @@ app.config.update(
     MAX_CONTENT_LENGTH=8 * 1024 * 1024,
 )
 
-@app.route("/internal/website-builder/guilds", methods=["GET"])
-def website_builder_installed_guilds():
-    """Private service-to-service endpoint; exposes IDs only to the separate builder."""
-    expected = os.getenv("WEBSITE_BUILDER_API_TOKEN", "")
-    supplied = request.headers.get("Authorization", "")
-    if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
-        abort(401)
-    if _bot is None or not getattr(_bot, "is_ready", lambda: False)():
-        return {"error": "bot_not_ready"}, 503
-    return {"guild_ids": [str(guild.id) for guild in _bot.guilds]}, 200
-
-
-@app.route("/internal/website-builder/guild/<guild_id>/analysis", methods=["GET"])
-def website_builder_guild_analysis(guild_id):
-    """Return a minimal server profile for AI website suggestions."""
-    expected = os.getenv("WEBSITE_BUILDER_API_TOKEN", "")
-    supplied = request.headers.get("Authorization", "")
-    if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
-        abort(401)
-    if _bot is None or not getattr(_bot, "is_ready", lambda: False)():
-        return {"error": "bot_not_ready"}, 503
-    try:
-        guild = _bot.get_guild(int(guild_id))
-    except (TypeError, ValueError):
-        abort(404)
-    if guild is None:
-        abort(404)
-    channels = []
-    for channel in getattr(guild, "channels", []):
-        if getattr(channel, "type", None) in (0, 5, 15, 16):
-            channels.append({"name": str(channel.name)[:90], "type": str(getattr(channel, "type", "text"))})
-    roles = [{"name": str(role.name)[:90], "color": f"#{int(role.color):06x}"}
-             for role in getattr(guild, "roles", []) if not getattr(role, "is_default", lambda: False)()]
-    return {
-        "name": str(guild.name)[:100],
-        "description": str(getattr(guild, "description", "") or "")[:500],
-        "member_count": int(getattr(guild, "member_count", 0) or 0),
-        "channels": channels[:80],
-        "roles": roles[:40],
-        "features": [str(x)[:60] for x in getattr(guild, "features", [])[:30]],
-    }, 200
-
-
 @app.route("/healthz", methods=["GET"])
 def healthz():
     """Lightweight Railway/GitHub Actions health check; does not expose secrets."""
@@ -12982,22 +12939,6 @@ def start_dashboard(bot, config, save_json, guild_config):
         print("[DASHBOARD] AI image generator routes registered.", flush=True)
     except Exception as exc:
         print(f"[DASHBOARD] AI image generator route registration failed: {type(exc).__name__}: {exc}", flush=True)
-    # Permanently remove only the retired AI website-builder data. Dashboard
-    # databases, settings, generated modules, and other user data are untouched.
-    try:
-        import shutil
-        data_dir = data_path("ironwolf_studios_sites.json").parent.resolve()
-        for filename in (
-            "ironwolf_studios_sites.json",
-            "ironwolf_studios_sites.tmp",
-            "ironwolf_studios_legacy_reset_v3.done",
-            "ironwolf_studios_all_sites_reset_20261202.done",
-        ):
-            (data_dir / filename).unlink(missing_ok=True)
-        shutil.rmtree(data_dir / "ironwolf_studios_media", ignore_errors=True)
-        print("[DASHBOARD] Retired AI website-builder data and uploaded media purged.", flush=True)
-    except Exception as exc:
-        print(f"[DASHBOARD] Website-builder data purge failed: {type(exc).__name__}: {exc}", flush=True)
     if not _env("DASHBOARD_SECRET_KEY"):
         print("[DASHBOARD] WARNING: DASHBOARD_SECRET_KEY is not set; sessions will reset on restart.", flush=True)
     port = int(os.getenv("PORT", "8080"))
