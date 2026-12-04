@@ -479,7 +479,7 @@ def render_site(project, preview=False):
       window.addEventListener('pointerup',e=>{if(e.button===2)rightDrag=false});
       window.addEventListener('blur',()=>{rightDrag=false});
       // Eigenes Kontextmenü nur innerhalb der Website-Vorschau öffnen.
-      window.addEventListener('pointerup',e=>{if(e.button===0){const resized=[...document.querySelectorAll('.site [data-section-index]')].filter(card=>card.style.height||card.dataset.height);if(resized.length){const sections=resized.map(card=>({index:Number(card.dataset.sectionIndex),height:Math.round(card.getBoundingClientRect().height)}));sections.forEach(item=>send({action:'set_height',index:item.index,value:item.height}));}}});
+      window.addEventListener('pointerup',e=>{if(e.button===0){const resized=[...document.querySelectorAll('.site [data-section-index]')].filter(card=>card.style.height);if(resized.length){const sections=resized.map(card=>({index:Number(card.dataset.sectionIndex),height:Math.round(card.getBoundingClientRect().height)}));sections.forEach(item=>send({action:'set_height',index:item.index,value:item.height}));}}});
       window.addEventListener('contextmenu',e=>{
         const target=e.target instanceof Element?e.target:null;const site=target&&target.closest('.site');if(!site||!site.contains(target))return;
         e.preventDefault();e.stopPropagation();
