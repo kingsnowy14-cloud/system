@@ -12316,10 +12316,8 @@ def _site_analytics_query(site, hours, legacy_dashboard=False):
         )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS site_page_views (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            site TEXT NOT NULL,
-            visited_at TEXT NOT NULL,
-            visitor_id TEXT NOT NULL,
-            path TEXT NOT NULL
+            site TEXT NOT NULL, visited_at TEXT NOT NULL,
+            visitor_id TEXT NOT NULL, path TEXT NOT NULL
         )""")
         if site == "dashboard" and legacy_dashboard and hours > 24:
             days = 30 if hours > 24 * 7 else 7
@@ -12340,19 +12338,116 @@ def _site_analytics_query(site, hours, legacy_dashboard=False):
     return int(views or 0), int(visitors or 0)
 
 
-def _build_site_analytics_embed(period="all"):
+def _site_analytics_series(site, period):
+    now = datetime.now(timezone.utc)
+    if period == "24h":
+        count, step = 24, timedelta(hours=1)
+    elif period == "7d":
+        count, step = 7, timedelta(days=1)
+    else:
+        count, step = 30, timedelta(days=1)
+    start = now - count * step
+    buckets = [0] * count
+    with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=3) as conn:
+        conn.execute("PRAGMA busy_timeout=3000")
+        if site == "dashboard" and period != "24h":
+            rows = conn.execute(
+                "SELECT day, COALESCE(SUM(views),0) FROM page_views WHERE day>=? GROUP BY day",
+                ((now.date() - timedelta(days=count - 1)).isoformat(),),
+            ).fetchall()
+            values = {str(day): int(value or 0) for day, value in rows}
+            for i in range(count):
+                day = (start + i * step).date().isoformat()
+                buckets[i] = values.get(day, 0)
+        else:
+            rows = conn.execute(
+                "SELECT visited_at FROM site_page_views WHERE site=? AND visited_at>=?",
+                (site, start.isoformat(timespec="seconds")),
+            ).fetchall()
+            for (stamp,) in rows:
+                try:
+                    visited = datetime.fromisoformat(stamp)
+                    index = int((visited - start).total_seconds() // step.total_seconds())
+                    if 0 <= index < count:
+                        buckets[index] += 1
+                except (TypeError, ValueError):
+                    continue
+    return buckets
+
+
+def _build_site_analytics_chart(period):
+    from PIL import Image, ImageDraw, ImageFont
+    sites = [
+        ("dashboard", "Dashboard", (80, 170, 255)),
+        ("qr", "QR Studio", (65, 205, 150)),
+        ("creative", "Creative Studio", (190, 130, 255)),
+    ]
+    series = [(name, label, color, _site_analytics_series(name, period))
+              for name, label, color in sites]
+    width, height = 1200, 620
+    image = Image.new("RGB", (width, height), (19, 23, 32))
+    draw = ImageDraw.Draw(image)
+    try:
+        title_font = ImageFont.truetype("DejaVuSans-Bold.ttf",  thirty := 30)
+        label_font = ImageFont.truetype("DejaVuSans.ttf", 18)
+        small_font = ImageFont.truetype("DejaVuSans.ttf", 14)
+    except OSError:
+        title_font = label_font = small_font = ImageFont.load_default()
+    draw.text((42, 28), "IRONWOLF · WEBSITE TRAFFIC", font=title_font, fill=(245, 247, 250))
+    subtitle = {"24h": "Aufrufe pro Stunde · letzte 24 Stunden",
+                "7d": "Aufrufe pro Tag · letzte 7 Tage",
+                "30d": "Aufrufe pro Tag · letzte 30 Tage"}[period]
+    draw.text((44, 75), subtitle, font=label_font, fill=(165, 175, 190))
+    left, top, right, bottom = 78, 145, 1150, 520
+    max_value = max([v for _, _, _, values in series for v in values] + [1])
+    scale_max = max(1, int(max_value * 1.18))
+    for tick in range(5):
+        y = bottom - (bottom - top) * tick / 4
+        value = scale_max * tick / 4
+        draw.line((left, y, right, y), fill=(48, 56, 70), width=1)
+        draw.text((24, y - 9), f"{value:.0f}", font=small_font, fill=(145, 155, 170))
+    count = len(series[0][3])
+    group_width = (right - left) / count
+    bar_width = max(3, min(15, group_width * 0.19))
+    for index in range(count):
+        center = left + group_width * (index + 0.5)
+        for series_index, (_, _, color, values) in enumerate(series):
+            value = values[index]
+            bar_height = (bottom - top) * value / scale_max
+            x = center + (series_index - 1) * (bar_width + 3)
+            draw.rounded_rectangle(
+                (x, bottom - bar_height, x + bar_width, bottom),
+                radius=3, fill=color,
+            )
+        if count <= 7 or index % (3 if count == 24 else 5) == 0 or index == count - 1:
+            if period == "24h":
+                label = f"{index:02d}h"
+            else:
+                label = (now - (count - 1 - index) * timedelta(days=1)).strftime("%d.%m")
+            draw.text((center - 18, bottom + 12), label, font=small_font, fill=(165, 175, 190))
+    legend_y = 570
+    x = 420
+    for _, label, color, _ in series:
+        draw.rounded_rectangle((x, legend_y, x + 18, legend_y + 12), radius=3, fill=color)
+        draw.text((x + 26, legend_y - 4), label, font=label_font, fill=(225, 230, 238))
+        x += 230
+    output = io.BytesIO()
+    image.save(output, format="PNG", optimize=True)
+    output.seek(0)
+    return output
+
+
+def _build_site_analytics_embed(period="30d"):
     periods = {
         "24h": (24, "Letzte 24 Stunden", 24, "pro Stunde"),
         "7d": (168, "Letzte 7 Tage", 7, "pro Tag"),
         "30d": (720, "Letzte 30 Tage", 30, "pro Tag"),
     }
-    selected = [periods[period]] if period in periods else list(periods.values())
+    hours, title, divisor, unit = periods.get(period, periods["30d"])
     embed = discord.Embed(
         title="🐺 IRONWOLF · WEBSITE INSIGHTS",
-        description=(
-            "📈 Live-Auswertung deiner drei Plattformen\\n"
-            "Wähle unten einen Zeitraum – die gesamte Analyse passt sich direkt an."
-        ),
+        description=f"📈 **{title}** · Live-Auswertung deiner drei Plattformen\n"
+                    "Nutze die Zeitraum-Knöpfe unter der Grafik, um die Ansicht umzuschalten.",
         color=discord.Color.from_rgb(181, 243, 75),
         timestamp=datetime.now(timezone.utc),
     )
@@ -12361,49 +12456,33 @@ def _build_site_analytics_embed(period="all"):
         ("qr", "🔳 QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
         ("creative", "🎨 Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
     ]
-    total_views = 0
-    total_visitors = 0
+    totals = [0, 0]
     for site, label, url in sites:
-        metrics = []
-        site_views = 0
-        site_visitors = 0
-        for hours, title, divisor, unit in selected:
-            views, visitors = _site_analytics_query(
-                site, hours, legacy_dashboard=(site == "dashboard")
-            )
-            site_views += views
-            site_visitors += visitors
-            average = views / divisor
-            metrics.append(
-                f"**{title}**\\n"
-                f"👁️ **{views:,}** Aufrufe  ·  👤 **{visitors:,}** Besucher\\n"
-                f"⚡ Ø **{average:,.1f}** Aufrufe {unit}"
-            )
-        total_views += site_views
-        total_visitors += site_visitors
-        embed.add_field(name=f"{label}  ↗", value="\\n\\n".join(metrics), inline=False)
-    overall = []
-    for hours, title, divisor, unit in selected:
-        views = sum(
-            _site_analytics_query(site, hours, legacy_dashboard=(site == "dashboard"))[0]
-            for site, _, _ in sites
+        views, visitors = _site_analytics_query(site, hours, legacy_dashboard=(site == "dashboard"))
+        totals[0] += views
+        totals[1] += visitors
+        average = views / divisor
+        embed.add_field(
+            name=f"{label} · [Website öffnen]({url})",
+            value=f"👁️ **{views:,}** Aufrufe  ·  👤 **{visitors:,}** Besucher\n"
+                  f"⚡ Ø **{average:,.1f}** Aufrufe {unit}",
+            inline=False,
         )
-        visitors = sum(
-            _site_analytics_query(site, hours, legacy_dashboard=(site == "dashboard"))[1]
-            for site, _, _ in sites
-        )
-        overall.append(
-            f"**{title}:** {views:,} Aufrufe  ·  {visitors:,} Besucher-Summen  ·  Ø {views/divisor:,.1f} {unit}"
-        )
-    embed.add_field(name="🏆 GESAMTÜBERSICHT", value="\\n".join(overall), inline=False)
+    embed.add_field(
+        name="🏆 GESAMTÜBERSICHT",
+        value=f"**{totals[0]:,}** Aufrufe · **{totals[1]:,}** Besucher-Summen\n"
+              f"⚡ Ø **{totals[0] / divisor:,.1f}** Aufrufe {unit}",
+        inline=False,
+    )
+    embed.set_image(url="attachment://ironwolf_website_traffic.png")
     embed.set_footer(
-        text="Besucher = anonyme Browser-Kennungen · QR & Creative Studio werden ab Aktivierung erfasst"
+        text="Besucher = anonyme Browser-Kennungen · QR & Creative Studio ab Aktivierung erfasst"
     )
     return embed
 
 
 class SiteAnalyticsView(discord.ui.View):
-    def __init__(self, period="all"):
+    def __init__(self, period="30d"):
         super().__init__(timeout=None)
         self.period = period
         self._sync_styles()
@@ -12420,10 +12499,15 @@ class SiteAnalyticsView(discord.ui.View):
     async def _change_period(self, interaction, period):
         self.period = period
         self._sync_styles()
+        chart = _build_site_analytics_chart(period)
+        file = discord.File(chart, filename="ironwolf_website_traffic.png")
         await interaction.response.edit_message(
             embed=_build_site_analytics_embed(period),
+            attachments=[file],
             view=self,
         )
+        data["ironwolf_site_analytics_period"] = period
+        save_json(DATA_FILE, data)
 
     @discord.ui.button(label="24 Stunden", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:24h")
     async def last_24h(self, interaction, button):
@@ -12433,16 +12517,12 @@ class SiteAnalyticsView(discord.ui.View):
     async def last_7d(self, interaction, button):
         await self._change_period(interaction, "7d")
 
-    @discord.ui.button(label="30 Tage", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:30d")
+    @discord.ui.button(label="30 Tage", emoji="📊", style=discord.ButtonStyle.success, custom_id="ironwolf:site-analytics:30d")
     async def last_30d(self, interaction, button):
         await self._change_period(interaction, "30d")
 
-    @discord.ui.button(label="Alle Zeiträume", emoji="🔄", style=discord.ButtonStyle.success, custom_id="ironwolf:site-analytics:all")
-    async def all_periods(self, interaction, button):
-        await self._change_period(interaction, "all")
 
-
-_site_analytics_view = SiteAnalyticsView()
+_site_analytics_view = SiteAnalyticsView("30d")
 
 
 async def _site_analytics_report_loop():
@@ -12452,7 +12532,14 @@ async def _site_analytics_report_loop():
             channel = bot.get_channel(_SITE_ANALYTICS_CHANNEL_ID)
             if channel is None:
                 channel = await bot.fetch_channel(_SITE_ANALYTICS_CHANNEL_ID)
-            embed = _build_site_analytics_embed(_site_analytics_view.period)
+            period = data.get("ironwolf_site_analytics_period", "30d")
+            if period not in {"24h", "7d", "30d"}:
+                period = "30d"
+            _site_analytics_view.period = period
+            _site_analytics_view._sync_styles()
+            chart = _build_site_analytics_chart(period)
+            file = discord.File(chart, filename="ironwolf_website_traffic.png")
+            embed = _build_site_analytics_embed(period)
             message_id = data.get(_SITE_ANALYTICS_MESSAGE_KEY)
             message = None
             if message_id:
@@ -12461,11 +12548,17 @@ async def _site_analytics_report_loop():
                 except (discord.NotFound, ValueError, TypeError):
                     message = None
             if message is None:
-                message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                message = await channel.send(
+                    embed=embed, file=file, view=_site_analytics_view,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
                 data[_SITE_ANALYTICS_MESSAGE_KEY] = message.id
                 save_json(DATA_FILE, data)
             else:
-                await message.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                await message.edit(
+                    embed=embed, attachments=[file], view=_site_analytics_view,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
             print(f"[SITE ANALYTICS] Report refreshed in channel {_SITE_ANALYTICS_CHANNEL_ID}.", flush=True)
         except Exception as exc:
             print(f"[SITE ANALYTICS] Report update failed: {type(exc).__name__}: {exc}", flush=True)
@@ -12476,6 +12569,11 @@ async def _site_analytics_report_loop():
 async def start_site_analytics_reporter():
     global _site_analytics_report_task
     if _site_analytics_report_task is None or _site_analytics_report_task.done():
+        saved_period = data.get("ironwolf_site_analytics_period", "30d")
+        if saved_period not in {"24h", "7d", "30d"}:
+            saved_period = "30d"
+        _site_analytics_view.period = saved_period
+        _site_analytics_view._sync_styles()
         bot.add_view(_site_analytics_view)
         _site_analytics_report_task = asyncio.create_task(
             _site_analytics_report_loop(), name="ironwolf-site-analytics-report"
