@@ -175,7 +175,8 @@ def make_branded_qr(payload, foreground, background, transparency=0):
                     draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=(*dark, 255))
                 else:
                     draw.rounded_rectangle((x1, y1, x1 + module - 1, y1 + module - 1), radius=module // 8, fill=dark)
-    # No footer text: show only the two QR codes.\n    dashboard = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=3)
+    # No footer text: show only the two QR codes.
+    dashboard = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=3)
     dashboard.add_data("https://ironwolf-bot.up.railway.app/")
     dashboard.make(fit=True)
     mini = dashboard.make_image(fill_color=(0, 0, 0), back_color=(255, 255, 255)).convert("RGB")
