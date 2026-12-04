@@ -12303,7 +12303,6 @@ async def ironwolf_guild_directory_on_remove(guild):
 _SITE_ANALYTICS_CHANNEL_ID = 1566196935667359754
 _SITE_ANALYTICS_MESSAGE_KEY = "ironwolf_site_analytics_message_id"
 _site_analytics_report_task = None
-_site_uptime_monitor_task = None
 
 
 def _site_analytics_query(site, hours, legacy_dashboard=False):
@@ -12376,188 +12375,76 @@ def _site_analytics_series(site, period):
     return buckets
 
 
-_UPTIME_SITES = [
-    ("dashboard", "Dashboard", "https://ironwolf-bot.up.railway.app/"),
-    ("qr", "QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
-    ("creative", "Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
-]
-_UPTIME_DB = str(data_path("ironwolf_uptime.sqlite3"))
-
-
-def _uptime_init():
-    with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS checks (
-            site TEXT NOT NULL, checked_at TEXT NOT NULL, is_up INTEGER NOT NULL,
-            PRIMARY KEY(site, checked_at)
-        )""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS meta (
-            key TEXT PRIMARY KEY, value TEXT NOT NULL
-        )""")
-        conn.execute(
-            "INSERT OR IGNORE INTO meta(key,value) VALUES('measurement_started',?)",
-            (datetime.now(timezone.utc).isoformat(timespec="seconds"),),
-        )
-        conn.commit()
-
-
-def _uptime_probe(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "IronWolf-Uptime/1.0"})
-    try:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            return 200 <= response.status < 400
-    except Exception:
-        return False
-
-
-def _uptime_record(site, checked_at, is_up):
-    with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO checks(site,checked_at,is_up) VALUES(?,?,?)",
-            (site, checked_at, int(is_up)),
-        )
-        conn.commit()
-
-
-def _uptime_snapshot(site, hours):
-    now = datetime.now(timezone.utc)
-    cutoff = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
-    with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
-        rows = conn.execute(
-            "SELECT checked_at,is_up FROM checks WHERE site=? AND checked_at>=? ORDER BY checked_at",
-            (site, cutoff),
-        ).fetchall()
-        started = conn.execute(
-            "SELECT value FROM meta WHERE key='measurement_started'"
-        ).fetchone()
-    samples = []
-    for stamp, ok in rows:
-        try:
-            samples.append((datetime.fromisoformat(stamp), bool(ok)))
-        except (TypeError, ValueError):
-            pass
-    if not samples:
-        return {"availability": None, "online_since": None, "outages": 0,
-                "downtime": 0, "longest": 0, "last_outage": None,
-                "samples": 0, "started": started[0] if started else None}
-    availability = 100.0 * sum(ok for _, ok in samples) / len(samples)
-    # A downtime incident is counted only when at least four consecutive
-    # one-minute checks fail, matching the requested 4-minute threshold.
-    incidents = []
-    run_start = None
-    run_len = 0
-    for stamp, ok in samples:
-        if not ok:
-            if run_start is None:
-                run_start = stamp
-            run_len += 1
-        elif run_start is not None:
-            if run_len >= 4:
-                incidents.append((run_start, stamp, run_len))
-            run_start, run_len = None, 0
-    if run_start is not None and run_len >= 4:
-        incidents.append((run_start, now, run_len))
-    # Online since the most recent failed check, or since monitoring began.
-    last_down = next((stamp for stamp, ok in reversed(samples) if not ok), None)
-    online_since = next(
-        (stamp for stamp, ok in samples if ok and (last_down is None or stamp > last_down)),
-        None,
-    )
-    downtime = sum(max(0, (end - start).total_seconds()) for start, end, _ in incidents)
-    longest = max((duration for _, _, duration in incidents), default=0) * 60
-    last_outage = incidents[-1] if incidents else None
-    return {
-        "availability": availability, "online_since": online_since,
-        "outages": len(incidents), "downtime": downtime, "longest": longest,
-        "last_outage": last_outage, "samples": len(samples),
-        "started": started[0] if started else None,
-    }
-
-
-def _fmt_duration(seconds):
-    seconds = max(0, int(seconds))
-    days, rem = divmod(seconds, 86400)
-    hours, rem = divmod(rem, 3600)
-    minutes = rem // 60
-    if days:
-        return f"{days}d {hours}h {minutes}m"
-    if hours:
-        return f"{hours}h {minutes}m"
-    return f"{minutes}m"
-
-
-def _fmt_ago(stamp):
-    if not stamp:
-        return "Noch keine"
-    delta = datetime.now(timezone.utc) - stamp
-    return "gerade eben" if delta.total_seconds() < 60 else f"vor {_fmt_duration(delta.total_seconds())}"
-
-
 def _build_site_analytics_chart(period):
     now = datetime.now(timezone.utc)
     sites = [
-        ("dashboard", "DASHBOARD", (83, 169, 255)),
-        ("qr", "QR-CODE STUDIO", (67, 202, 151)),
-        ("creative", "CREATIVE STUDIO", (190, 137, 255)),
+        ("dashboard", "Dashboard", (75, 166, 255)),
+        ("qr", "QR-Code Studio", (58, 205, 151)),
+        ("creative", "Creative Studio", (183, 132, 255)),
     ]
     series = [(key, label, color, _site_analytics_series(key, period))
               for key, label, color in sites]
-    width, height = 1400, 700
+    width, height = 1400, 680
     image = Image.new("RGB", (width, height), (16, 21, 30))
     draw = ImageDraw.Draw(image)
     try:
         title_font = ImageFont.truetype("DejaVuSans-Bold.ttf", 34)
-        label_font = ImageFont.truetype("DejaVuSans.ttf", 19)
-        small_font = ImageFont.truetype("DejaVuSans.ttf", 15)
+        subtitle_font = ImageFont.truetype("DejaVuSans.ttf", 19)
+        label_font = ImageFont.truetype("DejaVuSans.ttf", 15)
         value_font = ImageFont.truetype("DejaVuSans-Bold.ttf", 16)
     except OSError:
-        title_font = label_font = small_font = value_font = ImageFont.load_default()
-    draw.text((52, 34), "IRONWOLF  /  WEBSITE TRAFFIC", font=title_font, fill=(244,247,251))
-    subtitle = {"24h":"SEITENAUFRUFE · STÜNDLICH","7d":"SEITENAUFRUFE · TÄGLICH","30d":"SEITENAUFRUFE · LETZTE 30 TAGE"}[period]
-    draw.text((55, 88), subtitle, font=label_font, fill=(157,171,188))
-    # Compact KPI strip
-    totals = [sum(values) for _,_,_,values in series]
-    kpi_y = 140
-    for idx, ((_, label, color, _), total) in enumerate(zip(series, totals)):
-        x = 55 + idx * 435
-        draw.rounded_rectangle((x,kpi_y,x+405,kpi_y+82),radius=15,fill=(27,34,46),outline=(49,60,76),width=1)
-        draw.rounded_rectangle((x+18,kpi_y+19,x+25,kpi_y+63),radius=3,fill=color)
-        draw.text((x+42,kpi_y+14),label,font=small_font,fill=(164,177,193))
-        draw.text((x+42,kpi_y+39),f"{total:,} AUFRUFE",font=value_font,fill=(245,247,250))
-    left, top, right, bottom = 92, 275, 1335, 575
-    max_value = max([v for _,_,_,values in series for v in values] + [1])
-    scale_max = max(1, int(max_value * 1.15))
+        title_font = subtitle_font = label_font = value_font = ImageFont.load_default()
+
+    # Soft layered panels for a clean dashboard-style graphic.
+    draw.rounded_rectangle((24, 20, width-24, height-20), radius=28, fill=(23, 30, 42), outline=(47, 59, 76), width=2)
+    draw.text((62, 48), "IRONWOLF  /  WEBSITE ANALYTICS", font=title_font, fill=(245, 248, 252))
+    subtitle = {"24h": "Aufrufe pro Stunde · letzte 24 Stunden",
+                "7d": "Aufrufe pro Tag · letzte 7 Tage",
+                "30d": "Aufrufe pro Tag · letzte 30 Tage"}[period]
+    draw.text((65, 102), subtitle, font=subtitle_font, fill=(157, 174, 194))
+
+    totals = [sum(values) for _, _, _, values in series]
+    total_all = sum(totals)
+    # Three KPI tiles.
+    tile_x = [62, 485, 908]
+    for x, (_, label, color, values), total in zip(tile_x, series, totals):
+        draw.rounded_rectangle((x, 155, x+390, 240), radius=16, fill=(31, 40, 55), outline=(57, 69, 87), width=1)
+        draw.ellipse((x+20, 180, x+34, 194), fill=color)
+        draw.text((x+48, 174), label, font=label_font, fill=(183, 195, 210))
+        draw.text((x+48, 199), f"{total:,} Aufrufe".replace(",", "."), font=value_font, fill=(247, 249, 252))
+
+    left, top, right, bottom = 100, 305, 1300, 555
+    max_value = max([v for _, _, _, values in series for v in values] + [1])
+    scale_max = max(1, int(max_value * 1.18))
     for tick in range(5):
         y = bottom - (bottom-top)*tick/4
         value = scale_max*tick/4
-        draw.line((left,y,right,y),fill=(43,52,67),width=1)
-        draw.text((28,y-9),f"{value:.0f}",font=small_font,fill=(132,146,164))
-    count=len(series[0][3])
-    group_width=(right-left)/count
-    bar_width=max(4,min(18,group_width*0.19))
+        draw.line((left, y, right, y), fill=(47, 58, 74), width=1)
+        draw.text((42, y-10), f"{value:.0f}", font=label_font, fill=(135, 151, 171))
+
+    count = len(series[0][3])
+    group_width = (right-left)/count
+    bar_width = max(4, min(18, group_width*0.20))
     for index in range(count):
-        center=left+group_width*(index+0.5)
-        for series_index,(_,_,color,values) in enumerate(series):
-            value=values[index]
-            bar_height=(bottom-top)*value/scale_max
-            x=center+(series_index-1)*(bar_width+4)
+        center = left + group_width*(index+0.5)
+        for series_index, (_, _, color, values) in enumerate(series):
+            value = values[index]
+            bar_height = (bottom-top)*value/scale_max
+            x = center + (series_index-1)*(bar_width+4)
             if value:
-                draw.rounded_rectangle((x,bottom-bar_height,x+bar_width,bottom),radius=4,fill=color)
+                draw.rounded_rectangle((x, bottom-bar_height, x+bar_width, bottom), radius=4, fill=color)
+        if count <= 7 or index % (3 if period == "24h" else 5) == 0 or index == count-1:
+            if period == "24h":
+                label = f"{index:02d}:00"
             else:
-                draw.rounded_rectangle((x,bottom-2,x+bar_width,bottom),radius=2,fill=(55,65,80))
-        if count<=7 or index%(3 if count==24 else 5)==0 or index==count-1:
-            label=(f"{index:02d}:00" if period=="24h" else
-                   (now-(count-1-index)*timedelta(days=1)).strftime("%d.%m"))
-            draw.text((center-20,bottom+13),label,font=small_font,fill=(150,163,180))
-    # Legend
-    x=390
-    for _,label,color,_ in series:
-        draw.rounded_rectangle((x,645,x+18,659),radius=4,fill=color)
-        draw.text((x+27,640),label,font=small_font,fill=(211,219,229))
-        x+=235
-    output=io.BytesIO()
-    image.save(output,format="PNG",optimize=True)
-    output.seek(0)
-    return output
+                label = (now - (count-1-index)*timedelta(days=1)).strftime("%d.%m")
+            draw.text((center-20, bottom+14), label, font=label_font, fill=(158, 173, 192))
+
+    draw.text((62, 615), f"GESAMT  {total_all:,} AUFRUFE".replace(",", "."), font=value_font, fill=(235, 241, 248))
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=True)
+    out.seek(0)
+    return out
 
 
 def _build_site_analytics_embed(period="30d"):
@@ -12569,14 +12456,14 @@ def _build_site_analytics_embed(period="30d"):
     hours, title, divisor, unit = periods.get(period, periods["30d"])
     embed = discord.Embed(
         title="🐺 IRONWOLF  |  WEBSITE-ANALYTICS",
-        description=f"📊 **{title}**  ·  Besucher und Seitenaufrufe deiner drei Plattformen",
-        color=discord.Color.from_rgb(139, 205, 72),
+        description=f"📊 **{title}**  ·  Besucher und Seitenaufrufe deiner drei Websites",
+        color=discord.Color.from_rgb(75, 190, 130),
         timestamp=datetime.now(timezone.utc),
     )
     sites = [
-        ("dashboard", "🌐 Dashboard", "https://ironwolf-bot.up.railway.app/"),
-        ("qr", "🔳 QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
-        ("creative", "🎨 Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
+        ("dashboard", "🌐 **Dashboard**", "https://ironwolf-bot.up.railway.app/"),
+        ("qr", "🔳 **QR-Code Studio**", "https://ironwolf-qrcode.up.railway.app/"),
+        ("creative", "🎨 **Creative Studio**", "https://ironwolf-draw-tool.up.railway.app/"),
     ]
     total_views = 0
     total_visitors = 0
@@ -12590,21 +12477,21 @@ def _build_site_analytics_embed(period="30d"):
         embed.add_field(
             name=f"{label}  ·  [Website öffnen ↗]({url})",
             value=(
-                f"👁️ **Aufrufe:** `{views:,}`   ·   👤 **Besucher:** `{visitors:,}`\n"
-                f"📈 **Durchschnitt:** Ø `{average:,.1f}` Aufrufe {unit}"
-            ),
+                f"👁️ **Aufrufe:** `{views:,}`     ·     👤 **Besucher:** `{visitors:,}`\n"
+                f"⚡ **Durchschnitt:** `{average:,.1f}` Aufrufe {unit}"
+            ).replace(",", "."),
             inline=False,
         )
     embed.add_field(
-        name="🏆 GESAMTÜBERSICHT",
+        name="🏆 **ALLE WEBSITES ZUSAMMEN**",
         value=(
-            f"👁️ **Aufrufe:** `{total_views:,}`   ·   👤 **Besucher-Summen:** `{total_visitors:,}`\n"
-            f"📈 **Durchschnitt:** Ø `{total_views / divisor:,.1f}` Aufrufe {unit}"
-        ),
+            f"👁️ **Aufrufe:** `{total_views:,}`     ·     👤 **Besucher-Summen:** `{total_visitors:,}`\n"
+            f"⚡ **Durchschnitt:** `{total_views / divisor:,.1f}` Aufrufe {unit}"
+        ).replace(",", "."),
         inline=False,
     )
     embed.set_image(url="attachment://ironwolf_website_traffic.png")
-    embed.set_footer(text="Besucher = anonyme Browser-Kennungen · Zeitraum über die Knöpfe wählen")
+    embed.set_footer(text="Besucher = anonyme Browser-Kennungen · QR- und Creative-Statistik ab Aktivierung")
     return embed
 
 
