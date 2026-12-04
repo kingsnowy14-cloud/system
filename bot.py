@@ -12458,8 +12458,10 @@ def _uptime_snapshot(site, hours):
         incidents.append((run_start, now, run_len))
     # Online since the most recent failed check, or since monitoring began.
     last_down = next((stamp for stamp, ok in reversed(samples) if not ok), None)
-    last_up = next((stamp for stamp, ok in reversed(samples) if ok), None)
-    online_since = last_up if last_down is None or (last_up and last_up > last_down) else None
+    online_since = next(
+        (stamp for stamp, ok in samples if ok and (last_down is None or stamp > last_down)),
+        None,
+    )
     downtime = sum(max(0, (end - start).total_seconds()) for start, end, _ in incidents)
     longest = max((duration for _, _, duration in incidents), default=0) * 60
     last_outage = incidents[-1] if incidents else None
@@ -12630,7 +12632,8 @@ def _build_site_analytics_embed(period="30d"):
 
 
 def _build_site_analytics_payload(period):
-    """Build the complete analytics message away from the Discord event loop."""
+    """Build the complete uptime status message and chart."""
+    _uptime_init()
     return _build_site_analytics_embed(period), _build_site_analytics_chart(period)
 
 
