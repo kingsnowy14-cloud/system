@@ -234,8 +234,8 @@ def editor_page(project, message=""):
         <button type="button" class="secondary" id="discord-analyze" style="width:100%">◎ Discord-Server analysieren & 3 Vorlagen</button>
         <p id="discord-analysis-status" class="tiny">Analysiert Servername, Rollen und öffentliche Kanalstruktur.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
-        <h2>Seitenbereiche</h2><div id="section-list"></div>
-        <button type="button" class="secondary" id="add-section" style="width:100%">+ Bereich hinzufügen</button>
+        <h2>Website-Seiten</h2><div class="row"><select id="page-select" aria-label="Seite auswählen"></select><button type="button" class="secondary" id="add-page">+ Seite</button></div>
+        <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p><div id="section-list"></div>
       </aside>
       <main class="preview-wrap"><div class="preview-bar"><span>WEBSITE-ARBEITSFLÄCHE · Klicke Texte zum Bearbeiten</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
         <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
@@ -263,18 +263,28 @@ def editor_page(project, message=""):
       let sections=[];try{{sections=JSON.parse(field.value||'[]')}}catch(e){{sections=[]}}
       function draw(){{list.replaceChildren();sections.forEach((s,i)=>{{
         const card=document.createElement('div');card.className='card';card.style.padding='9px';card.style.margin='8px 0';
-        const type=document.createElement('select');[['text','Text'],['feature','Feature'],['image','Bild']].forEach(([v,t])=>{{let o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)}});type.value=s.type||'text';type.onchange=()=>{{s.type=type.value;draw()}};
+        const type=document.createElement('select');[['text','Text'],['feature','Feature'],['image','Bild'],['button','Button']].forEach(([v,t])=>{{let o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)}});type.value=s.type||'text';type.onchange=()=>{{s.type=type.value;draw()}};
         const h=document.createElement('input');h.placeholder='Überschrift';h.value=s.heading||'';h.oninput=()=>s.heading=h.value;
         const t=document.createElement('textarea');t.placeholder='Inhalt';t.value=s.text||'';t.oninput=()=>s.text=t.value;
         const im=document.createElement('input');im.placeholder='Bild-URL';im.value=s.image_url||'';im.hidden=type.value!=='image';im.oninput=()=>s.image_url=im.value;
+        const bt=document.createElement('input');bt.placeholder='Button-Text';bt.value=s.button_text||'';bt.hidden=type.value!=='button';bt.oninput=()=>s.button_text=bt.value;
+        const bu=document.createElement('input');bu.placeholder='Button-Link (https://…)';bu.value=s.button_url||'';bu.hidden=type.value!=='button';bu.oninput=()=>s.button_url=bu.value;
         const controls=document.createElement('div');controls.className='row';
         [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['×',()=>{{sections.splice(i,1);draw()}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
-        card.append(type,h,t,im,controls);list.append(card);
+        card.append(type,h,t,im,bt,bu,controls);list.append(card);
       }})}}
-      document.getElementById('add-section').onclick=()=>{{sections.push({{type:'text',heading:'Neuer Bereich',text:'Dein Inhalt',image_url:''}});draw()}};
-      form.onsubmit=()=>field.value=JSON.stringify(sections);
+      let pages=[{{name:'Startseite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections:sections}}],activePage=0;
+      const pageSelect=document.getElementById('page-select');
+      function syncPage(){{let p=pages[activePage];p.title=form.elements.title.value;p.subtitle=form.elements.subtitle.value;p.body=form.elements.body.value;p.sections=sections}}
+      function loadPage(){{let p=pages[activePage];form.elements.title.value=p.title||'';form.elements.subtitle.value=p.subtitle||'';form.elements.body.value=p.body||'';sections=p.sections||[];field.value=JSON.stringify(sections);draw()}}
+      function drawPages(){{pageSelect.replaceChildren();pages.forEach((p,i)=>{{let o=document.createElement('option');o.value=i;o.textContent=p.name;pageSelect.append(o)}});pageSelect.value=activePage}}
+      pageSelect.onchange=()=>{{syncPage();activePage=Number(pageSelect.value);loadPage()}};
+      document.getElementById('add-page').onclick=()=>{{syncPage();let n=pages.length+1;pages.push({{name:'Neue Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
+      form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections)}};drawPages();
       window.addEventListener('message',ev=>{{
-        if(ev.origin!==window.location.origin||!ev.data||ev.data.type!=='ironwolf-inline-edit')return;
+        if(ev.origin!==window.location.origin||!ev.data)return;
+        if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':'Neuer Textbereich',text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:''}});field.value=JSON.stringify(sections);draw();document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
+        if(ev.data.type!=='ironwolf-inline-edit')return;
         const data=ev.data;
         if(typeof data.title==='string')form.elements.namedItem('title').value=data.title.slice(0,100);
         if(typeof data.subtitle==='string')form.elements.namedItem('subtitle').value=data.subtitle.slice(0,220);
@@ -451,9 +461,9 @@ def projects():
         ("gaming", "Gaming & E-Sports", "Gaming-Clan, Turniere, Events und Ranglisten", "Erstelle eine dynamische Gaming-/E-Sports-Website mit starkem Hero, Games, Team, Turnieren, Events, News und Discord-Beitritt.", "Gaming"),
         ("business", "Modernes Business", "Professionelles Portal, Portfolio oder Service-Unternehmen", "Erstelle eine elegante professionelle Website mit Leistungsübersicht, Vorteilen, Referenzen, Über-uns und Kontakt-Call-to-Action.", "Business"),
     ]
-    cards_html = ''.join(f"""<form class="card template-card" method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="{key}"><input type="hidden" name="name" value="{label}"><input type="hidden" name="prompt" value="{html.escape(prompt, quote=True)}"><div class="eyebrow">STARTVORLAGE</div><h2>{label}</h2><p>{desc}</p><button style="width:100%">Diese Vorlage wählen →</button></form>""" for key,label,desc,prompt,_ in templates)
+    cards_html = ''.join(f"""<article class="card template-card"><div class="template-shot shot-{key}"><div class="shot-nav">IRONWOLF <span>Home　 About　 Contact</span></div><div class="shot-hero"><small>{label.upper()}</small><h2>{'Deine Community' if key=='community' else ('Next Level Gaming' if key=='gaming' else 'Dein Unternehmen')}</h2><p>{'Gemeinsam stärker. Werde Teil unserer Community.' if key=='community' else ('Play. Compete. Win.' if key=='gaming' else 'Digitale Lösungen mit Anspruch.')}</p><span class="shot-cta">Jetzt entdecken</span></div><div class="shot-cards"><i></i><i></i><i></i></div></div><div class="eyebrow">STARTVORLAGE</div><h2>{label}</h2><p>{desc}</p><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="{key}"><input type="hidden" name="name" value="{label}"><input type="hidden" name="prompt" value="{html.escape(prompt, quote=True)}"><button style="width:100%">Diese Vorlage wählen →</button></form></article>""" for key,label,desc,prompt,_ in templates)
     own = f"""<form class="card" method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="own"><div class="eyebrow">FREIE GESTALTUNG</div><h2>Eigene Website erstellen</h2><p>Starte ohne Vorlage. Beschreibe deine Idee und die KI baut den ersten Entwurf.</p><label>Website-Name</label><input name="name" maxlength="80" placeholder="Meine eigene Website" required><label>Deine Idee</label><textarea name="prompt" maxlength="1200" placeholder="Was soll die Website können? Welchen Stil und welche Inhalte wünschst du dir?"></textarea><button style="width:100%">Mit eigener Idee starten →</button></form>"""
-    return shell('<div class="eyebrow">DEINE PROJEKTE</div><h1>Womit möchtest du starten?</h1><p>Wähle direkt eine der drei vorbereiteten Richtungen oder beginne komplett frei. Jede Vorlage bleibt im Editor vollständig anpassbar.</p><style>.template-card{min-height:245px;display:flex;flex-direction:column;justify-content:space-between}.template-card p{flex:1}</style><div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
+    return shell('<div class="eyebrow">DEINE PROJEKTE</div><h1>Womit möchtest du starten?</h1><p>Wähle direkt eine der drei vorbereiteten Richtungen oder beginne komplett frei. Jede Vorlage bleibt im Editor vollständig anpassbar.</p><style>.template-card{min-height:440px;display:flex;flex-direction:column}.template-card p{flex:1}.template-shot{height:210px;border-radius:13px;margin:-8px -8px 18px;overflow:hidden;padding:13px;background:linear-gradient(140deg,#172e4c,#101426);border:1px solid #ffffff18}.shot-gaming{background:linear-gradient(140deg,#30174d,#11152d)}.shot-business{background:linear-gradient(140deg,#34475a,#101b28)}.shot-nav{font-size:9px;display:flex;justify-content:space-between;color:#d9f6ff}.shot-nav span{font-size:8px;color:#a8bdd2}.shot-hero{text-align:center;padding:26px 8px 12px}.shot-hero small{font-size:8px;color:#7feaff;letter-spacing:2px}.shot-hero h2{font-size:22px;margin:6px 0}.shot-hero p{font-size:10px;margin:4px}.shot-cta{display:inline-block;font-size:9px;padding:5px 10px;background:#67dced;color:#09111e;border-radius:20px;margin-top:8px}.shot-cards{display:flex;gap:7px;margin-top:10px}.shot-cards i{height:22px;flex:1;background:#ffffff13;border-radius:5px}</style><div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>')
 
 @app.route("/project/create", methods=["POST"])
 def create_project():
