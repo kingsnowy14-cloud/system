@@ -365,6 +365,7 @@ def render_site(project, preview=False):
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
+    page_nav = '<nav style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin:0 auto 20px;padding:12px;border:1px solid rgba(160,184,230,.18);border-radius:14px;background:#0b1425">' + ''.join(f'<a href="?page={i}" style="font-size:13px;padding:5px 10px">{html.escape(str(p.get("name") or "Seite"))}</a>' for i,p in enumerate(pages)) + '</nav>' if len(pages)>1 else ''
     inline_editor = """<style>
       [contenteditable="true"]{outline:2px dashed #49e5ff!important;outline-offset:5px;border-radius:4px;cursor:text}
       [contenteditable="true"]:focus{outline:2px solid #8b7cff!important;background:#8b7cff12}
@@ -381,7 +382,7 @@ def render_site(project, preview=False):
       })});
     })();
     </script>""" if preview else ""
-    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"""
+    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site">{page_nav}<section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"""
     return shell(content, project["title"])
 
 @app.route("/healthz")
