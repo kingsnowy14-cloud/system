@@ -12377,6 +12377,7 @@ def _site_analytics_series(site, period):
 
 def _build_site_analytics_chart(period):
     from PIL import Image, ImageDraw, ImageFont
+    now = datetime.now(timezone.utc)
     sites = [
         ("dashboard", "Dashboard", (80, 170, 255)),
         ("qr", "QR Studio", (65, 205, 150)),
