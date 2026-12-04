@@ -178,13 +178,30 @@ def make_branded_qr(payload, foreground, background, transparency=0):
                     draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=(*dark, 255))
                 else:
                     draw.rounded_rectangle((x1, y1, x1 + module - 1, y1 + module - 1), radius=module // 8, fill=dark)
+    # Add the IronWolf emblem in a small white center badge. High error
+    # correction (H) keeps the QR robust while the logo makes it recognizable.
+    logo_size = int(qr_size * 0.155)
+    cx, cy = x0 + qr_size // 2, y0 + qr_size // 2
+    pad = max(10, module)
+    draw.ellipse((cx - logo_size // 2 - pad, cy - logo_size // 2 - pad,
+                  cx + logo_size // 2 + pad, cy + logo_size // 2 + pad),
+                 fill=(255, 255, 255, 255), outline=(*dark, 255), width=max(2, module // 5))
+    wolf_mark(draw, cx, cy, logo_size, (*dark, 255))
+
+    footer = "Made with IronWolf Studios"
+    footer_max_width = width - 2 * outer - 24
+    font_size = 30
     try:
-        font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", 32)
+        font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
+        while font_size > 16 and draw.textbbox((0, 0), footer, font=font_footer)[2] > footer_max_width:
+            font_size -= 1
+            font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
     except Exception:
         font_footer = ImageFont.load_default()
-    footer = "Made with IronWolf"
     box = draw.textbbox((0, 0), footer, font=font_footer)
-    draw.text(((width - (box[2] - box[0])) / 2, footer_y), footer, font=font_footer, fill=(*dark, 255))
+    text_width, text_height = box[2] - box[0], box[3] - box[1]
+    draw.text(((width - text_width) / 2, footer_y + max(0, (footer_text_height - text_height) / 2)),
+              footer, font=font_footer, fill=(*dark, 255))
     dashboard = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=3)
     dashboard.add_data("https://ironwolf-bot.up.railway.app/")
     dashboard.make(fit=True)
