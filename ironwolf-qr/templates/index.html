@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#080d16">
-<meta name="description" content="IronWolf QR von IronWolf Studios – gestalte deinen eigenen QR-Code.">
+<meta name="description" content="IronWolf QR by IronWolf Studios — create a custom branded QR code.">
 <title>IronWolf QR — IronWolf Studios</title>
 <style>
 :root{color-scheme:dark;--bg:#080d16;--panel:#111b2b;--panel2:#0b1422;--line:#283b54;--muted:#91a2ba;--text:#f4f7fb;--blue:#69b5ff;--cyan:#62e1e6}
@@ -70,31 +70,31 @@ footer{border-top-color:#1b4560;color:#7895ac}
 <body>
 <header><div class="shell nav"><a class="brand" href="/"><div class="wolf">🐺</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>IRONWOLF STUDIOS</small></div></a><a class="navlink" href="#generator">QR DESIGN STUDIO</a></div></header>
 <main class="shell">
-<section class="hero"><div class="eyebrow">✦ Dein QR. Dein Style. Deine Marke.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Beschreibe dein Motiv und Gemini erstellt ein eigenes KI-Hintergrundbild. Dein echter QR-Code sitzt gut lesbar in der Mitte.</p></section>
+<section class="hero"><div class="eyebrow">✦ YOUR QR. YOUR STYLE. YOUR BRAND.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Describe your idea and get custom artwork with your real, scannable QR code clearly placed in the center.</p></section>
 <section class="workspace" id="generator">
 <div class="card formcard">
-<div class="cardhead"><h2>QR-Code erstellen</h2><span class="step">01 / CREATE</span></div>
-<div class="types" role="group" aria-label="QR-Code-Typ">
-<button class="type active" data-kind="url"><span>↗</span>Link</button><button class="type" data-kind="text"><span>▤</span>Text</button><button class="type" data-kind="wifi"><span>⌁</span>WLAN</button><button class="type" data-kind="email"><span>✉</span>E-Mail</button><button class="type" data-kind="phone"><span>⌕</span>Telefon</button>
+<div class="cardhead"><h2>Create your QR code</h2><span class="step">01 / CREATE</span></div>
+<div class="types" role="group" aria-label="QR code type">
+<button class="type active" data-kind="url"><span>↗</span>Link</button><button class="type" data-kind="text"><span>▤</span>Text</button><button class="type" data-kind="wifi"><span>⌁</span>Wi-Fi</button><button class="type" data-kind="email"><span>✉</span>Email</button><button class="type" data-kind="phone"><span>⌕</span>Phone</button>
 </div>
-<div id="dynamic-fields"><div class="field"><label for="value">Website-URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
+<div id="dynamic-fields"><div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
 <div class="chat">
-<div class="chathead"><div class="chaticon">✦</div><div><b>IronWolf Design-Chat</b><small>Beschreibe, wie dein QR-Code aussehen soll</small></div></div>
-<p>Beschreibe dein Wunschmotiv. Gemini gestaltet ein individuelles Bild; IronWolf setzt anschließend deinen scanbaren QR-Code in die Mitte.</p>
-<div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Wie soll dein QR-Code aussehen?"><button id="apply-design" type="button">Anwenden</button></div>
+<div class="chathead"><div class="chaticon">✦</div><div><b>IronWolf Design Studio</b><small>Describe how you want your QR code to look</small></div></div>
+<p>Describe your desired theme. Custom artwork is created for you, then IronWolf places your scannable QR code in the center.</p>
+<div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Describe your design..."><button id="apply-design" type="button">Apply</button></div>
 <div class="chips"><button class="chip" type="button" data-prompt="Cooles Dinosaurier-Design, Urzeit-Dschungel, kräftiges Dino-Grün">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristisches Raumschiff-Design, metallisch, Sci-Fi">🚀 Raumschiff</button><button class="chip" type="button" data-prompt="Weltraum-Design mit Galaxie, Sternen und kosmischem Violett">🌌 Weltraum</button><button class="chip" type="button" data-prompt="Cyberpunk Neon-Design, futuristisch und leuchtend">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy Drachen-Design, mystisch und magisch">🐉 Fantasy</button></div>
 <div class="chatreply" id="chat-reply" aria-live="polite"></div>
 </div>
 <button class="primary" id="generate">✦ Branded QR-Code generieren →</button><p class="error" id="error" role="alert"></p>
 </div>
 <aside class="card preview">
-<div class="cardhead"><h2>Deine Vorschau</h2><span class="step">02 / PREVIEW</span></div>
-<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Dein KI-Design wartet</b><p>Inhalt eingeben und dein Wunschmotiv beschreiben. Gemini erstellt das Artwork.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ PNG herunterladen</a></div></div>
-<p class="privacy">KI-generiertes Motiv · Made with IronWolf</p>
+<div class="cardhead"><h2>Your preview</h2><span class="step">02 / PREVIEW</span></div>
+<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your design will appear here</b><p>Enter your content and describe your design to get started.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
+<p class="privacy">Custom artwork · Made with IronWolf</p>
 </aside>
 </section>
 <section class="features">
-<div class="feature"><i>🐺</i><b>Dein IronWolf-Branding</b><p>Gemini erstellt ein individuelles Hintergrundbild passend zu deiner Beschreibung.</p></div><div class="feature"><i>✦</i><b>Design per Chat</b><p>Dein Motiv wird als echtes KI-Bild generiert – der QR-Code bleibt separat und scanbar.</p></div><div class="feature"><i>↓</i><b>Scanbar & downloadbar</b><p>Mit gut lesbarem Footer und kleinem Dashboard-QR als PNG.</p></div>
+<div class="feature"><i>🐺</i><b>Your IronWolf branding</b><p>Custom background artwork tailored to your description.</p></div><div class="feature"><i>✦</i><b>Design studio</b><p>Your design is turned into custom artwork while your QR code stays separate and scannable.</p></div><div class="feature"><i>↓</i><b>Scannable & downloadable</b><p>Includes a clear footer and a small dashboard QR code in your PNG.</p></div>
 </section>
 </main>
 <footer><div class="shell foot"><span>© 2026 IronWolf Studios · IronWolf QR</span><span>MADE WITH IRONWOLF STUDIOS</span></div></footer>
@@ -102,23 +102,23 @@ footer{border-top-color:#1b4560;color:#7895ac}
 let kind="url";
 const fields=document.getElementById("dynamic-fields");
 const templates={
-url:'<div class="field"><label for="value">Website-URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div>',
-text:'<div class="field"><label for="value">Dein Text</label><textarea id="value" maxlength="2500" placeholder="Schreibe deinen Text hier ..."></textarea></div>',
-wifi:'<div class="field"><label for="ssid">WLAN-Name (SSID)</label><input id="ssid" maxlength="128" placeholder="Mein WLAN"></div><div class="field"><label for="password">WLAN-Passwort</label><input id="password" type="text" maxlength="128" placeholder="Passwort"></div><div class="field"><label for="security">Verschlüsselung</label><select id="security"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">Kein Passwort</option></select></div>',
-email:'<div class="field"><label for="email">E-Mail-Adresse</label><input id="email" type="email" placeholder="name@example.com"></div><div class="two"><div class="field"><label for="subject">Betreff</label><input id="subject" placeholder="Betreff"></div><div class="field"><label for="body">Nachricht</label><input id="body" placeholder="Nachricht"></div></div>',
-phone:'<div class="field"><label for="phone">Telefonnummer</label><input id="phone" type="tel" placeholder="+43 123 456789"></div>'
+url:'<div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div>',
+text:'<div class="field"><label for="value">Your text</label><textarea id="value" maxlength="2500" placeholder="Enter your text here..."></textarea></div>',
+wifi:'<div class="field"><label for="ssid">Wi-Fi name (SSID)</label><input id="ssid" maxlength="128" placeholder="My Wi-Fi"></div><div class="field"><label for="password">Wi-Fi password</label><input id="password" type="text" maxlength="128" placeholder="Password"></div><div class="field"><label for="security">Security</label><select id="security"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">Kein Password</option></select></div>',
+email:'<div class="field"><label for="email">Email address</label><input id="email" type="email" placeholder="name@example.com"></div><div class="two"><div class="field"><label for="subject">Subject</label><input id="subject" placeholder="Subject"></div><div class="field"><label for="body">Message</label><input id="body" placeholder="Message"></div></div>',
+phone:'<div class="field"><label for="phone">Phone number</label><input id="phone" type="tel" placeholder="+43 123 456789"></div>'
 };
 const typeDescriptions={
- url:"<b>Link – für Websites und Online-Inhalte</b>Leitet direkt zu deiner Website, deinem Online-Shop, Social-Media-Profil, einer Speisekarte oder einem Anmeldelink.",
- text:"<b>Text – für Infos, Hinweise und Nachrichten</b>Zeigt nach dem Scannen einen gespeicherten Text: zum Beispiel Öffnungszeiten, eine kurze Anleitung, Kontaktdaten oder eine persönliche Nachricht.",
- wifi:"<b>WLAN – damit Gäste sich einfach verbinden</b>Besucher scannen den Code und können dem WLAN beitreten, ohne Netzwerkname und Passwort selbst einzutippen. Ideal für Zuhause, Cafés, Hotels und Büros.",
- email:"<b>E-Mail – für schnelle Kontaktaufnahme</b>Öffnet eine vorbereitete E-Mail an dich – auf Wunsch schon mit Betreff und Nachricht. Praktisch für Support, Anfragen oder Feedback.",
- phone:"<b>Telefon – direkt anrufen</b>Öffnet die Telefonnummer im Smartphone, damit man dich mit einem Tipp anrufen kann. Gut für Visitenkarten, Fahrzeuge, Geschäfte oder Service-Schilder."
+ url:"<b>Link — for websites and online content</b>Send people directly to your website, online store, social profile, digital menu, or sign-up page.",
+ text:"<b>Text – für Infos, Hinweise und Messageen</b>Zeigt nach dem Scannen einen gespeicherten Text: zum Beispiel Öffnungszeiten, eine kurze Anleitung, Kontaktdaten oder eine persönliche Message.",
+ wifi:"<b>Wi-Fi — make connecting easy</b>Besucher scannen den Code und können dem WLAN beitreten, ohne Netzwerkname und Password selbst einzutippen. Ideal für Zuhause, Cafés, Hotels und Büros.",
+ email:"<b>Email — make it easy to get in touch</b>Öffnet eine vorbereitete E-Mail an dich – auf Wunsch schon mit Subject und Message. Praktisch für Support, Anfragen oder Feedback.",
+ phone:"<b>Phone — call with one tap</b>Öffnet die Phone number im Smartphone, damit man dich mit einem Tipp anrufen kann. Gut für Visitenkarten, Fahrzeuge, Geschäfte oder Service-Schilder."
 };
 document.querySelectorAll(".type").forEach(button=>button.addEventListener("click",()=>{kind=button.dataset.kind;document.querySelectorAll(".type").forEach(b=>b.classList.toggle("active",b===button));fields.innerHTML=templates[kind];document.getElementById("type-help").innerHTML=typeDescriptions[kind];document.getElementById("error").style.display="none";}));
 function applyDesign(prompt){
  const input=document.getElementById("design-prompt");input.value=prompt;
- document.getElementById("chat-reply").textContent="Design-Wunsch übernommen: „"+prompt+"“. Erstelle jetzt deinen QR-Code – der Stil wird angewendet.";
+ document.getElementById("chat-reply").textContent="Design applied: “"+prompt+"”. Generate your QR code to apply this style.";
  document.getElementById("chat-reply").style.display="block";
 }
 document.getElementById("apply-design").addEventListener("click",()=>{const p=document.getElementById("design-prompt").value.trim();if(p)applyDesign(p);});
