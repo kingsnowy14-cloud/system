@@ -10826,7 +10826,13 @@ async def _retry_application_command_sync():
         try:
             global_synced = await bot.tree.sync()
             guild_total = 0
+            economy_commands = getattr(bot, "_economy_commands_for_sync", [])
             for guild_obj in list(bot.guilds):
+                for command in economy_commands:
+                    try:
+                        bot.tree.add_command(command, guild=guild_obj)
+                    except app_commands.CommandAlreadyRegistered:
+                        pass
                 guild_synced = await bot.tree.sync(guild=guild_obj)
                 guild_total += len(guild_synced)
             bot._application_command_sync_ok = True
@@ -11195,6 +11201,8 @@ async def on_ready():
             command = bot.tree.remove_command(command_name)
             if command is not None:
                 economy_commands.append(command)
+        # Keep guild-scoped economy commands available to the retry worker too.
+        bot._economy_commands_for_sync = economy_commands
 
         global_synced = await bot.tree.sync()
         print(f"Synced {len(global_synced)} global slash commands.")
@@ -12206,4 +12214,4 @@ if __name__ == "__main__":
         )
         traceback.print_exc()
 
-    bot.run(TOKEN)
+    bot.run(TOKEN, reconnect=True)
