@@ -212,7 +212,7 @@ def generate_site_content(prompt, name):
     """Use Gemini to draft structured website copy; never execute generated code."""
     if not GEMINI_API_KEY:
         return {}
-    instruction = ("Create a complete German website draft. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of 2-6 objects with keys type, heading, text, image_url. type must be one of text, image, feature. Use concise useful content. image_url must be empty unless a safe https image URL is supplied by the user. button_url must be empty unless the user supplied a safe https URL. accent must be a six-digit hex color. Project name: " + name[:80] + ". User brief: " + prompt[:1200])
+    instruction = ("You are the precise editing assistant inside IronWolf Studios. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of objects with keys type, heading, text, image_url, button_text, button_url; type must be text, image, feature or button. Follow the users instruction literally and make only the changes requested. IMPORTANT: preserve every existing field, section, order, text, color, link and image unless the user explicitly asks to change it. Never replace the whole design for a small change. If the user asks for a full redesign, then redesign the complete page. If the user asks to add something, keep all existing content and add it. Use concise, high-quality German copy. Keep existing image_url values unchanged unless asked to change images; never invent image URLs. Keep button_url unchanged unless asked to change it; never invent links. accent must be a six-digit hex color. Project name: " + name[:80] + ". Current website/page and exact user instruction: " + prompt[:7000])
     try:
         response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
             params={"key": GEMINI_API_KEY},
@@ -280,7 +280,7 @@ def editor_page(project, message=""):
     <input type="hidden" name="csrf" value="{csrf}">
     <input type="hidden" name="sections_json" id="sections-json" value="{html.escape(project['sections_json'] or '[]', quote=True)}">
     <input type="hidden" name="pages_json" id="pages-json" value="{html.escape(project['pages_json'] or '[]', quote=True)}">
-    <div class="page-toolbar card"><div><div class="eyebrow">SEITEN-NAVIGATION</div><p class="tiny">Wähle die Seite, die du bearbeiten möchtest.</p></div><div id="page-tabs" class="page-tabs-top"></div></div>
+    <div class="page-toolbar card"><div class="page-toolbar-label"><div class="eyebrow">SEITEN</div><p class="tiny">Seite auswählen</p></div><div id="page-tabs" class="page-tabs-top"></div></div>
     <div class="studio">
       <aside class="studio-panel">
         <div class="eyebrow">DEIN KI-ASSISTENT</div><h2>Was soll ich ändern?</h2>
@@ -361,9 +361,10 @@ def editor_page(project, message=""):
         const chat=document.getElementById('ai-chat');
         const userBubble=document.createElement('div');userBubble.className='card';userBubble.style.cssText='padding:10px;margin:0;background:rgba(73,229,255,.09)';userBubble.innerHTML='<strong>Du</strong>';const userText=document.createElement('p');userText.className='tiny';userText.style.margin='4px 0 0';userText.textContent=prompt;userBubble.append(userText);chat.append(userBubble);chat.scrollTop=chat.scrollHeight;
         btn.disabled=true;status.textContent='IronWolf AI arbeitet an deiner Website …';
-        try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
+        try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt,active_page:{{name:pages[activePage]?.name||'Seite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections}}}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
           Object.entries(data.fields||{{}}).forEach(([k,v])=>{{let el=form.elements.namedItem(k);if(el)el.value=v}});
           if(Array.isArray(data.sections)){{sections=data.sections;field.value=JSON.stringify(sections);draw()}}
+          syncPage();document.getElementById('pages-json').value=JSON.stringify(pages);
           const reply=document.createElement('div');reply.className='card';reply.style.cssText='padding:10px;margin:0';reply.innerHTML='<strong>IronWolf AI</strong>';const replyText=document.createElement('p');replyText.className='tiny';replyText.style.margin='4px 0 0';replyText.textContent='Fertig – ich habe den Entwurf angepasst. Du kannst rechts weiter bearbeiten oder direkt Elemente auf der Vorschau anklicken. Speichere, um alles zu sichern.';reply.append(replyText);chat.append(reply);chat.scrollTop=chat.scrollHeight;
           status.textContent='Vorschlag übernommen · Bitte speichern.';document.getElementById('ai-prompt').value='';
         }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
@@ -848,8 +849,20 @@ def ai_edit_project(project_id):
     data = request.get_json(silent=True) or {}
     prompt = str(data.get("prompt") or "").strip()[:1200]
     if not prompt: return jsonify({"error": "Bitte eine Änderungsanweisung eingeben."}), 400
-    brief = ("Bestehende Website: " + project["title"] + ". Bisheriger Untertitel: " + project["subtitle"] +
-        ". Bisheriger Inhalt: " + project["body"][:1000] + ". Änderungswunsch: " + prompt)
+    current = {
+        "title": project["title"], "subtitle": project["subtitle"], "body": project["body"],
+        "button_text": project["button_text"], "button_url": project["button_url"],
+        "accent": project["accent"], "background_color": project["background_color"],
+        "background_url": project["background_url"],
+        "sections": json.loads(project["sections_json"] or "[]")
+    }
+    active_page = data.get("active_page")
+    if isinstance(active_page, dict):
+        current.update({key: active_page[key] for key in ("title", "subtitle", "body", "sections") if key in active_page})
+    brief = ("BEARBEITUNG EINER BESTEHENDEN WEBSITE. Der folgende JSON-Stand ist der aktuelle Inhalt. "
+        "Ändere ausschließlich, was der Nutzer ausdrücklich verlangt. Bewahre alle anderen Daten exakt. "
+        "Aktueller Stand: " + json.dumps(current, ensure_ascii=False) +
+        ". Nutzeranweisung (maßgeblich): " + prompt)
     generated = generate_site_content(brief, project["name"])
     if not generated:
         return jsonify({"error": "Der KI-Dienst ist gerade nicht verfügbar. Prüfe den Gemini-API-Schlüssel."}), 503
