@@ -12494,88 +12494,70 @@ def _fmt_ago(stamp):
 
 def _build_site_analytics_chart(period):
     now = datetime.now(timezone.utc)
-    count = {"24h": 24, "7d": 7, "30d": 30}.get(period, 30)
-    step = timedelta(hours=1) if period == "24h" else timedelta(days=1)
-    labels = [now - (count - 1 - i) * step for i in range(count)]
-    width, height = 1200, 520
-    image = Image.new("RGB", (width, height), (17, 22, 30))
+    sites = [
+        ("dashboard", "DASHBOARD", (83, 169, 255)),
+        ("qr", "QR-CODE STUDIO", (67, 202, 151)),
+        ("creative", "CREATIVE STUDIO", (190, 137, 255)),
+    ]
+    series = [(key, label, color, _site_analytics_series(key, period))
+              for key, label, color in sites]
+    width, height = 1400, 700
+    image = Image.new("RGB", (width, height), (16, 21, 30))
     draw = ImageDraw.Draw(image)
     try:
-        title = ImageFont.truetype("DejaVuSans-Bold.ttf", 30)
-        label = ImageFont.truetype("DejaVuSans.ttf", 17)
-        small = ImageFont.truetype("DejaVuSans.ttf", 13)
+        title_font = ImageFont.truetype("DejaVuSans-Bold.ttf", 34)
+        label_font = ImageFont.truetype("DejaVuSans.ttf", 19)
+        small_font = ImageFont.truetype("DejaVuSans.ttf", 15)
+        value_font = ImageFont.truetype("DejaVuSans-Bold.ttf", 16)
     except OSError:
-        title = label = small = ImageFont.load_default()
-    draw.text((42, 26), "IRONWOLF  /  UPTIME HISTORY", font=title, fill=(242,246,250))
-    draw.text((44, 70), {"24h":"Letzte 24 Stunden","7d":"Letzte 7 Tage","30d":"Letzte 30 Tage"}[period],
-              font=label, fill=(157,170,184))
-    row_y = [145, 245, 345]
-    colors = {"up":(69,190,126), "partial":(238,183,74), "down":(221,82,82), "none":(65,75,89)}
-    for (site, name, url), y in zip(_UPTIME_SITES, row_y):
-        draw.text((45,y-28), name, font=label, fill=(230,235,241))
-        width_bar = 1060 / count
-        with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
-            if period == "24h":
-                start = now - timedelta(hours=24)
-                rows = conn.execute(
-                    "SELECT checked_at,is_up FROM checks WHERE site=? AND checked_at>=? ORDER BY checked_at",
-                    (site,start.isoformat(timespec="seconds")),
-                ).fetchall()
-                buckets=[[] for _ in range(count)]
-                for stamp,ok in rows:
-                    try:
-                        idx=int((datetime.fromisoformat(stamp)-start).total_seconds()//3600)
-                        if 0<=idx<count: buckets[idx].append(bool(ok))
-                    except Exception: pass
+        title_font = label_font = small_font = value_font = ImageFont.load_default()
+    draw.text((52, 34), "IRONWOLF  /  WEBSITE TRAFFIC", font=title_font, fill=(244,247,251))
+    subtitle = {"24h":"SEITENAUFRUFE · STÜNDLICH","7d":"SEITENAUFRUFE · TÄGLICH","30d":"SEITENAUFRUFE · LETZTE 30 TAGE"}[period]
+    draw.text((55, 88), subtitle, font=label_font, fill=(157,171,188))
+    # Compact KPI strip
+    totals = [sum(values) for _,_,_,values in series]
+    kpi_y = 140
+    for idx, ((_, label, color, _), total) in enumerate(zip(series, totals)):
+        x = 55 + idx * 435
+        draw.rounded_rectangle((x,kpi_y,x+405,kpi_y+82),radius=15,fill=(27,34,46),outline=(49,60,76),width=1)
+        draw.rounded_rectangle((x+18,kpi_y+19,x+25,kpi_y+63),radius=3,fill=color)
+        draw.text((x+42,kpi_y+14),label,font=small_font,fill=(164,177,193))
+        draw.text((x+42,kpi_y+39),f"{total:,} AUFRUFE",font=value_font,fill=(245,247,250))
+    left, top, right, bottom = 92, 275, 1335, 575
+    max_value = max([v for _,_,_,values in series for v in values] + [1])
+    scale_max = max(1, int(max_value * 1.15))
+    for tick in range(5):
+        y = bottom - (bottom-top)*tick/4
+        value = scale_max*tick/4
+        draw.line((left,y,right,y),fill=(43,52,67),width=1)
+        draw.text((28,y-9),f"{value:.0f}",font=small_font,fill=(132,146,164))
+    count=len(series[0][3])
+    group_width=(right-left)/count
+    bar_width=max(4,min(18,group_width*0.19))
+    for index in range(count):
+        center=left+group_width*(index+0.5)
+        for series_index,(_,_,color,values) in enumerate(series):
+            value=values[index]
+            bar_height=(bottom-top)*value/scale_max
+            x=center+(series_index-1)*(bar_width+4)
+            if value:
+                draw.rounded_rectangle((x,bottom-bar_height,x+bar_width,bottom),radius=4,fill=color)
             else:
-                start_day=(now-timedelta(days=count-1)).date()
-                rows=conn.execute(
-                    "SELECT checked_at,is_up FROM checks WHERE site=? AND checked_at>=? ORDER BY checked_at",
-                    (site,datetime.combine(start_day,datetime.min.time(),tzinfo=timezone.utc).isoformat()),
-                ).fetchall()
-                buckets=[[] for _ in range(count)]
-                for stamp,ok in rows:
-                    try:
-                        idx=(datetime.fromisoformat(stamp).date()-start_day).days
-                        if 0<=idx<count: buckets[idx].append(bool(ok))
-                    except Exception: pass
-        for idx, samples in enumerate(buckets):
-            if not samples: color=colors["none"]
-            else:
-                ratio=sum(samples)/len(samples)
-                color=colors["up"] if ratio>=0.995 else colors["partial"] if ratio>=0.90 else colors["down"]
-            x=70+idx*width_bar
-            draw.rounded_rectangle((x,y,x+max(2,width_bar-3),y+34),radius=6,fill=color)
-        draw.text((70,y+42), labels[0].strftime("%d.%m %Hh" if period=="24h" else "%d.%m"),
-                  font=small,fill=(139,151,166))
-        draw.text((1065,y+42), labels[-1].strftime("%d.%m %Hh" if period=="24h" else "%d.%m"),
-                  font=small,fill=(139,151,166))
-    legend_y=475
-    legend=[("Stabil",colors["up"]),("Probleme",colors["partial"]),("Ausfall",colors["down"]),("Keine Daten",colors["none"])]
-    x=330
-    for text_label,color in legend:
-        draw.rounded_rectangle((x,legend_y,x+18,legend_y+14),radius=3,fill=color)
-        draw.text((x+25,legend_y-3),text_label,font=small,fill=(205,213,222))
-        x+=145
-    out=io.BytesIO()
-    image.save(out,format="PNG",optimize=True)
-    out.seek(0)
-    return out
-
-
-async def _site_uptime_monitor():
-    await bot.wait_until_ready()
-    await asyncio.to_thread(_uptime_init)
-    while not bot.is_closed():
-        stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")
-        for site,name,url in _UPTIME_SITES:
-            try:
-                is_up=await asyncio.to_thread(_uptime_probe,url)
-                await asyncio.to_thread(_uptime_record,site,stamp,is_up)
-            except Exception as exc:
-                print(f"[SITE UPTIME] {site}: {type(exc).__name__}: {exc}",flush=True)
-        await asyncio.sleep(60)
-
+                draw.rounded_rectangle((x,bottom-2,x+bar_width,bottom),radius=2,fill=(55,65,80))
+        if count<=7 or index%(3 if count==24 else 5)==0 or index==count-1:
+            label=(f"{index:02d}:00" if period=="24h" else
+                   (now-(count-1-index)*timedelta(days=1)).strftime("%d.%m"))
+            draw.text((center-20,bottom+13),label,font=small_font,fill=(150,163,180))
+    # Legend
+    x=390
+    for _,label,color,_ in series:
+        draw.rounded_rectangle((x,645,x+18,659),radius=4,fill=color)
+        draw.text((x+27,640),label,font=small_font,fill=(211,219,229))
+        x+=235
+    output=io.BytesIO()
+    image.save(output,format="PNG",optimize=True)
+    output.seek(0)
+    return output
 
 
 def _build_site_analytics_embed(period="30d"):
