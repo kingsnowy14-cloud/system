@@ -31,11 +31,11 @@ const server=http.createServer(async(req,res)=>{try{
   const r=await fetch(api,{headers:{'Accept':'application/json','User-Agent':'IronWolf-Creative-Studio/1.0'}});
   if(!r.ok)return json(res,502,{error:'Die Bildsuche ist momentan nicht verfügbar.'});
   const d=await r.json();const results=(d.results||[]).filter(x=>x.id&&x.thumbnail).map(x=>({id:x.id,title:x.title||'Ohne Titel',creator:x.creator||'Unbekannt',license:x.license||'Unbekannt',license_version:x.license_version||'',width:x.width||0,height:x.height||0,foreign_landing_url:x.foreign_landing_url||'https://openverse.org/'}));
-  for(const x of (d.results||[]))if(x.id&&x.thumbnail)openverseImages.set(x.id,x.thumbnail);
+  for(const x of (d.results||[]))if(x.id&&x.thumbnail)openverseImages.set(x.id,{thumb:x.thumbnail,full:x.url||x.thumbnail});
   return json(res,200,{results});
  }
  if(u.pathname==='/api/openverse-image'){
-  const id=u.searchParams.get('id')||'',src=openverseImages.get(id);if(!src){res.writeHead(404);return res.end('Image not found')}
+  const id=u.searchParams.get('id')||'',record=openverseImages.get(id),src=record?(u.searchParams.get('full')==='1'?(record.full||record.thumb):record.thumb):null;if(!src){res.writeHead(404);return res.end('Image not found')}
   let target;try{target=new URL(src)}catch{res.writeHead(400);return res.end('Bad image URL')}
   if(target.protocol!=='https:'){res.writeHead(400);return res.end('Invalid image URL')}
   const imageResponse=await fetch(target,{headers:{'User-Agent':'IronWolf-Creative-Studio/1.0'}});
