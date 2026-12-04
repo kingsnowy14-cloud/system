@@ -72,6 +72,17 @@ def make_branded_qr(payload, foreground, background, prompt):
     # Natural-language design wishes select safe, scan-friendly visual presets.
     p = (prompt or "").lower()
     fg, bg = foreground, background
+    # Motif prompts select an automatic, scan-friendly color identity.
+    if any(w in p for w in ("dino", "dinosaur", "urzeit", "dschungel")):
+        fg, bg = "#245B32", "#F2F8E8"
+    elif any(w in p for w in ("raumschiff", "spaceship", "sci-fi", "space ship")):
+        fg, bg = "#244D78", "#EDF5FC"
+    elif any(w in p for w in ("weltraum", "galaxie", "galaxy", "kosm", "universum")):
+        fg, bg = "#493477", "#F4F0FF"
+    elif any(w in p for w in ("cyberpunk", "neon")):
+        fg, bg = "#075C70", "#EAFBFF"
+    elif any(w in p for w in ("fantasy", "drache", "dragon")):
+        fg, bg = "#743A22", "#FFF4E9"
     if any(w in p for w in ("neon", "cyan", "türkis", "turquoise")):
         fg, bg = "#087F91", "#F1FCFD"
     if any(w in p for w in ("blau", "blue", "eis", "ice")):
