@@ -422,15 +422,24 @@ def editor_page(project, message=""):
         const prompt=document.getElementById('ai-prompt').value.trim(),status=document.getElementById('ai-status'),btn=document.getElementById('ai-apply');
         if(!prompt){{status.textContent='Bitte zuerst eine Änderungsanweisung schreiben.';return}}
         const chat=document.getElementById('ai-chat');
-        const userBubble=document.createElement('div');userBubble.className='card';userBubble.style.cssText='padding:10px;margin:0;background:rgba(73,229,255,.09)';userBubble.innerHTML='<strong>Du</strong>';const userText=document.createElement('p');userText.className='tiny';userText.style.margin='4px 0 0';userText.textContent=prompt;userBubble.append(userText);chat.append(userBubble);chat.scrollTop=chat.scrollHeight;
-        btn.disabled=true;status.textContent='IronWolf AI arbeitet an deiner Website …';
-        try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt,image_urls:uploadedAiImages,active_page:{{name:pages[activePage]?.name||'Seite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections}}}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
+        const userBubble=document.createElement('div');userBubble.className='card';userBubble.style.cssText='padding:10px;margin:0;background:rgba(73,229,255,.09)';userBubble.innerHTML='<strong>Du</strong>';const userText=document.createElement('p');userText.className='tiny';userText.style.margin='4px 0 0';userText.textContent=prompt;userBubble.append(userText);chat.append(userBubble);
+        const workingBubble=document.createElement('div');workingBubble.className='card';workingBubble.style.cssText='padding:10px;margin:0';workingBubble.innerHTML='<strong>IronWolf AI</strong>';const workingText=document.createElement('p');workingText.className='tiny';workingText.style.margin='4px 0 0';workingText.textContent='Ich arbeite an deiner Website …';workingBubble.append(workingText);chat.append(workingBubble);chat.scrollTop=chat.scrollHeight;
+        btn.disabled=true;status.textContent='KI arbeitet …';
+        try{{
+          const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt,image_urls:uploadedAiImages,active_page:{{name:pages[activePage]?.name||'Seite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections}}}})}});
+          const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
           Object.entries(data.fields||{{}}).forEach(([k,v])=>{{let el=form.elements.namedItem(k);if(el)el.value=v}});
           if(Array.isArray(data.sections)){{sections=data.sections;field.value=JSON.stringify(sections);draw()}}
-          syncPage();document.getElementById('pages-json').value=JSON.stringify(pages);
-          const reply=document.createElement('div');reply.className='card';reply.style.cssText='padding:10px;margin:0';reply.innerHTML='<strong>IronWolf AI</strong>';const replyText=document.createElement('p');replyText.className='tiny';replyText.style.margin='4px 0 0';replyText.textContent='Fertig – ich habe den Entwurf angepasst. Du kannst rechts weiter bearbeiten oder direkt Elemente auf der Vorschau anklicken. Speichere, um alles zu sichern.';reply.append(replyText);chat.append(reply);chat.scrollTop=chat.scrollHeight;
-          status.textContent='KI-Entwurf wird gespeichert …';document.getElementById('pages-json').value=JSON.stringify(pages);field.value=JSON.stringify(sections);form.requestSubmit();
-        }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
+          syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages);
+          workingText.textContent='Die Änderungen sind erstellt. Ich speichere jetzt deine Website …';status.textContent='Website wird gespeichert …';chat.scrollTop=chat.scrollHeight;
+          const saveResponse=await fetch(form.action,{{method:'POST',body:new FormData(form),headers:{{'X-Requested-With':'fetch'}}}});
+          const saveData=await saveResponse.json().catch(()=>({{}}));
+          if(!saveResponse.ok||!saveData.success)throw new Error(saveData.error||'Die KI hat Änderungen erstellt, aber das Speichern ist fehlgeschlagen. Bitte erneut versuchen.');
+          const preview=document.getElementById('site-preview');const previewUrl=new URL(preview.src,window.location.href);previewUrl.searchParams.set('refresh',String(Date.now()));preview.src=previewUrl.toString();
+          workingText.textContent='Fertig! Ich habe deine Website bearbeitet und alle Änderungen gespeichert. Die Vorschau wurde aktualisiert.';status.textContent='Website erfolgreich aktualisiert und gespeichert.';
+          document.getElementById('ai-prompt').value='';uploadedAiImages=[];document.getElementById('ai-image-list').textContent='Noch keine Bilder ausgewählt.';document.getElementById('ai-images').value='';
+        }}catch(e){{workingText.textContent='Das hat leider nicht geklappt: '+e.message;status.textContent=e.message;workingText.style.color='#ffaaaa'}}
+        finally{{btn.disabled=false;chat.scrollTop=chat.scrollHeight}}
       }};
       document.getElementById('ai-prompt').addEventListener('keydown',e=>{{if(e.key==='Enter'&&!e.shiftKey){{e.preventDefault();document.getElementById('ai-apply').click()}}}});
       document.getElementById('background-upload').onchange=async e=>{{
@@ -976,6 +985,8 @@ def save_project(project_id):
         conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,background_color=?,background_url=?,brand_url=?,updated_at=?,sections_json=?,pages_json=?
             WHERE id=? AND guild_id=? AND owner_id=?""",
             (title,subtitle,body,button_text,button_url,accent,background_color,background_url,brand_url,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),pages_json,project_id,session["guild_id"],session["user_id"]))
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify({"success": True, "message": "Website erfolgreich gespeichert."})
     return editor_page(project_for(project_id), "Änderungen gespeichert.")
 
 @app.route("/project/<int:project_id>/analyze-discord", methods=["GET"])
