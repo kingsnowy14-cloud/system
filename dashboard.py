@@ -1902,13 +1902,13 @@ def _module_navigation():
         ("tickets", "🎟️ Support Tickets", "/tickets"),
         ("quick-support", "🆘 Quick Support", "/quick-support"),
         ("messages", "✉️ Message Editor", "/messages"),
-        ("invite-tracker", "📨 Invite Tracker", "?section=invite_tracker#settings-panel"),
+        ("invite_tracker", "📨 Invite Tracker · FREE", "?section=invite_tracker#settings-panel"),
 
         ("__ai_category__", "🧑‍🤝‍🧑 TEAM & MANAGEMENT", ""),
         ("team-management", "👥 Team Management", "/team-management"),
         ("teamlist", "📋 Team List", "/teamlist"),
         ("absence-management", "📅 Absence Management", "/absence-management"),
-        ("shift-tracker", "⏱️ Shift Management · FREE", "/shifts"),
+        ("shifts", "⏱️ Shift Management · FREE", "/shifts"),
         ("commands", "🎛️ Manage Commands", "/commands"),
 
         ("__ai_category__", "🎭 ROLES & VERIFICATION", ""),
@@ -1932,7 +1932,7 @@ def _module_navigation():
         ("custom-bot", "🤖 Customize Bot Profile", "/custom-bot"),
 
         ("__ai_category__", "🛡️ SECURITY & MODERATION", ""),
-        ("security-lab", "🛡️ Security Center", "/security-lab"),
+        ("security-center", "🛡️ Security Center", "/security-center"),
         ("honeypot", "🍯 Honeypot", "/honeypot"),
         ("ping-protection", "📡 Ping Protection", "/ping-protection"),
         ("actions", "⚔️ Action Center", "/actions"),
@@ -1947,11 +1947,14 @@ def _module_navigation():
 
         ("__ai_category__", "🎮 GAMING", ""),
         ("games", "🎮 IronWolf Games", "/games"),
+        ("mini-games", "🧩 Mini-Games", "/mini-games"),
 
         ("__ai_category__", "📊 STATISTICS & SYSTEM", ""),
         ("statts", "📊 Statts · Overview", "/statts"),
         ("stats", "📈 Live Statistics", "/stats"),
         ("server-statistics", "🔊 Server Statistics", "/server-statistics"),
+        ("server-logs", "📜 Server Logs", "/server-logs"),
+        ("wolfchronicle", "🐺 WolfChronicle", "/wolfchronicle"),
         ("wolfanalytics", "🐺 WolfAnalytics", "/wolfanalytics"),
         ("audit-log", "📜 Audit Log", "/audit-log"),
         ("health", "🩺 System Status", "/health"),
@@ -8997,7 +9000,8 @@ def guild_page(guild_id):
             ("📝", "Applications", "Manage member and staff applications", "/applications"),
             ("🎟️", "Support Tickets", "Ticket panels and support teams", "/tickets"),
             ("🆘", "Quick Support", "Automatic support-team pings in tickets", "/quick-support"),
-            ("📨", "Invite Tracker (Free)", "Track member invitations and rewards", "?section=general#settings-panel"),
+            ("📨", "Invite Tracker · FREE", "Track member invitations and rewards", "?section=invite_tracker#settings-panel"),
+            ("🏡", "Property Sales", "Manage property listings and sales workflows", "/property-sales"),
         ]),
         ("🎭 Roles & Member Access", [
             ("🎭", "AutoRole", "Assign roles automatically to new members", "/auto-role"),
@@ -9030,12 +9034,16 @@ def guild_page(guild_id):
         ]),
         ("🎮 Gaming & Community Fun", [
             ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
+            ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
             ("🧩", "Mini-Games", "Counting, quizzes, hangman and more", "/mini-games"),
             ("🎮", "Gaming Verification", "Connect supported gaming accounts", "/verified-accounts"),
         ]),
         ("📊 Analytics & System", [
             ("📊", "Server Statistics", "Live counters in voice channels", "/server-statistics"),
             ("📈", "Live Statistics", "Activity and command usage", "/stats"),
+            ("📜", "Server Logs", "Configure and review server event logs", "/server-logs"),
+            ("🐺", "WolfChronicle", "Review security incidents and server events", "/wolfchronicle"),
+            ("📊", "Statts Overview", "Open the server statistics overview", "/statts"),
             ("🐺", "WolfAnalytics", "Advanced server analytics and reports", "/wolfanalytics"),
             ("⌘", "Commands", "Enable or disable Discord commands", "/commands"),
             ("⌘", "Command Log", "Configure command activity logging", "/command-log"),
@@ -9055,9 +9063,8 @@ def guild_page(guild_id):
         for icon, title, description, suffix in items:
             premium_feature_by_suffix = {
                 "/tickets": "ticket", "/branding": "branding",
-                "/custom-bot": "custom_bot",
-                "/automation": "automation", "/applications": "applications",
-                "/security-center": "security",
+                "/custom-bot": "custom_bot", "/automation": "automation",
+                "/applications": "applications", "/security-center": "security",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
             locked = bool(premium_feature and not guild_has_feature(cfg, premium_feature))
@@ -9106,12 +9113,13 @@ def guild_page(guild_id):
         body += '<section class="iw-section"><div class="iw-heading"><div><span class="iw-kicker">SUPPORT CENTER</span><h2>🆘 Quick Support & AI</h2><p>Open either support module directly from the server dashboard.</p></div></div>' + module_cards([("🆘", "Quick Support", "Configure automatic support pings in tickets", "/quick-support"), ("🤖", "AI Assistant", "Configure the public AI assistant and server knowledge", "/ai")], True) + '</section>'
         body += '<section class="iw-section" id="all-modules"><div class="iw-heading"><div><span class="iw-kicker">COMPLETE MODULE DIRECTORY</span><h2>🧩 All Server Modules</h2><p>Discover IronWolf features by category. Open any module to configure it for your server.</p></div></div>'
         premium_category_items = []
+        # Only features listed in premium.PREMIUM_FEATURES belong in the
+        # Premium section. Permanently free modules stay in their functional
+        # category even when they used to be Premium.
         premium_feature_by_suffix = {
-            "/tickets": "ticket", "/branding": "branding", "/custom-bot": "custom_bot",
-            "/automation": "automation", "/applications": "applications",
-            "/wolfanalytics": "wolfanalytics", "/shifts": "shift_tracker",
-            "/auto-role": "auto_role", "/auto-nickname": "auto_nickname",
-            "/server-boost": "server_boost", "/security-center": "security",
+            "/tickets": "ticket", "/branding": "branding",
+            "/custom-bot": "custom_bot", "/automation": "automation",
+            "/applications": "applications", "/security-center": "security",
         }
         for category_title, category_items in categories:
             free_items = []
