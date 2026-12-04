@@ -88,6 +88,11 @@ _oauth_state = None
 _guild_cache = {}
 _guild_cache_lock = threading.Lock()
 _GUILD_CACHE_TTL = 45
+
+# Avoid recounting potentially very large Discord member lists on every homepage request.
+_GUILD_HUMAN_COUNT_CACHE = {}
+_GUILD_HUMAN_COUNT_CACHE_LOCK = threading.Lock()
+_GUILD_HUMAN_COUNT_CACHE_TTL = 60
 _GUILD_CACHE_STALE_TTL = 300
 
 
@@ -4094,34 +4099,14 @@ def _dashboard_translation_pattern(language):
     return pattern, replacements
 
 def _translate_dashboard(value, language):
-    if not value:
+    if not value or language not in {"en", "de"}:
         return value
-    if language == "en":
-        # Apply local, deterministic phrase replacements for legacy German labels.
-        for source, translated in _DASHBOARD_ENGLISH_TRANSLATIONS:
-            # Match whole words/phrases only; avoid corrupting German compounds such as
-            # "Mitglieder" when translating the standalone label "Mitglied".
-            value = re.sub(
-                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
-                lambda _match, replacement=translated: replacement,
-                value,
-            )
-        # Keep page rendering fully local: never wait for external translation
-        # providers while serving a dashboard request.
+    # Compile the complete phrase catalogue once per language and replace all
+    # known phrases in one pass, rather than running a regex per phrase/node.
+    pattern, replacements = _dashboard_translation_pattern(language)
+    if pattern is None:
         return value
-    if language == "de":
-        # Apply the English -> German catalogue in the correct direction first.
-        # The cached provider then handles text not yet covered by the local catalogue.
-        for source, translated in _DASHBOARD_GERMAN_TRANSLATIONS:
-            value = re.sub(
-                r"(?<!\w)" + re.escape(source) + r"(?!\w)",
-                lambda _match, replacement=translated: replacement,
-                value,
-            )
-        # Known labels are translated from the local catalogue. Unknown text is
-        # left untouched rather than blocking page delivery on external APIs.
-        return value
-    return value
+    return pattern.sub(lambda match: replacements[match.group(0)], value)
 
 
 def _translate_german_html(value):
@@ -5004,6 +4989,25 @@ def security_headers(response):
     return response
 
 
+def _cached_guild_human_count(guild):
+    """Return a cached human-member count; refresh at most once per minute per guild."""
+    guild_id = str(getattr(guild, "id", ""))
+    now = time.monotonic()
+    with _GUILD_HUMAN_COUNT_CACHE_LOCK:
+        cached = _GUILD_HUMAN_COUNT_CACHE.get(guild_id)
+        if cached and now - cached[0] < _GUILD_HUMAN_COUNT_CACHE_TTL:
+            return cached[1]
+    count = sum(1 for member in guild.members if not getattr(member, "bot", False))
+    with _GUILD_HUMAN_COUNT_CACHE_LOCK:
+        _GUILD_HUMAN_COUNT_CACHE[guild_id] = (now, count)
+        if len(_GUILD_HUMAN_COUNT_CACHE) > 1000:
+            cutoff = now - _GUILD_HUMAN_COUNT_CACHE_TTL
+            for key, entry in list(_GUILD_HUMAN_COUNT_CACHE.items()):
+                if entry[0] < cutoff:
+                    _GUILD_HUMAN_COUNT_CACHE.pop(key, None)
+    return count
+
+
 def _largest_server_category_html(guilds, ready):
     """Render a dedicated homepage department for the largest admin-managed server."""
     candidates = []
@@ -5017,7 +5021,7 @@ def _largest_server_category_html(guilds, ready):
                 continue
             if not getattr(guild, "chunked", False):
                 continue
-            humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
+            humans = _cached_guild_human_count(guild)
             candidates.append((humans, str(getattr(guild, "name", "Discord-Server"))))
     largest_count, largest_name = max(candidates, default=(0, "No server available yet"))
 
@@ -5091,7 +5095,7 @@ def _top_ironwolf_servers_html(guilds, ready):
     for guild in guilds:
         if not getattr(guild, "chunked", False):
             continue
-        humans = sum(1 for member in guild.members if not getattr(member, "bot", False))
+        humans = _cached_guild_human_count(guild)
         candidates.append((humans, guild))
     candidates.sort(key=lambda item: (-item[0], str(item[1].name).casefold()))
     top = candidates[:3]
