@@ -68,7 +68,7 @@ def wolf_mark(draw, cx, cy, size, color):
     draw.polygon([(cx-.13*s,cy+.12*s),(cx+.13*s,cy+.12*s),(cx,cy+.30*s)], fill=(255,255,255))
 
 
-def make_local_art(width, height, theme, accent):
+def make_local_art(width, height, theme, accent, transparency=0):
     """Generate original themed poster artwork locally, without an external AI API."""
     import math
     import random
@@ -134,10 +134,14 @@ def make_local_art(width, height, theme, accent):
             x = rng.choice((rng.randrange(0, width//4), rng.randrange(width*3//4, width)))
             y = rng.randrange(height)
             d.arc((x-35,y-35,x+35,y+35), 20, 310, fill=(*glow,95), width=3)
-    return image.convert("RGB")
+    image = image.convert("RGBA")
+    opacity = max(0, min(100, int(transparency)))
+    alpha = int(255 * (100 - opacity) / 100)
+    image.putalpha(image.getchannel("A").point(lambda value: value * alpha // 255))
+    return image
 
 
-def make_branded_qr(payload, foreground, background, prompt):
+def make_branded_qr(payload, foreground, background, prompt, transparency=0):
     # Each prompt selects a visual theme, not just a color: themed frame art,
     # module geometry, accents and a matching palette surround the untouched QR.
     p = (prompt or "").lower()
@@ -191,7 +195,7 @@ def make_branded_qr(payload, foreground, background, prompt):
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 10 + dashboard_size + 18
     # IronWolf creates its own original artwork locally; no paid image API is used.
-    canvas = make_local_art(width, height, theme, accent)
+    canvas = make_local_art(width, height, theme, accent, transparency)
     draw = ImageDraw.Draw(canvas)
     card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
     draw.rounded_rectangle(card, radius=30, fill=(255, 255, 255), outline=accent, width=5)
@@ -293,7 +297,7 @@ def generate_qr():
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
         prompt = data.get("design_prompt", "").strip() or "Modern IronWolf futuristic design"
-        image = make_branded_qr(payload, foreground, background, prompt)
+        transparency = max(0, min(90, int(data.get("transparency", 0))))\n        image = make_branded_qr(payload, foreground, background, prompt, transparency)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
