@@ -212,7 +212,7 @@ def generate_site_content(prompt, name):
     """Use Gemini to draft structured website copy; never execute generated code."""
     if not GEMINI_API_KEY:
         return {}
-    instruction = ("You are the precise editing assistant inside IronWolf Studios. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of objects with keys type, heading, text, image_url, button_text, button_url; type must be text, image, feature or button. Follow the users instruction literally and make only the changes requested. IMPORTANT: preserve every existing field, section, order, text, color, link and image unless the user explicitly asks to change it. Never replace the whole design for a small change. If the user asks for a full redesign, then redesign the complete page. If the user asks to add something, keep all existing content and add it. Use concise, high-quality German copy. Keep existing image_url values unchanged unless asked to change images; never invent image URLs. Keep button_url unchanged unless asked to change it; never invent links. accent must be a six-digit hex color. Project name: " + name[:80] + ". Current website/page and exact user instruction: " + prompt[:7000])
+    instruction = ("You are the precise editing assistant inside IronWolf Studios. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of objects with keys type, heading, text, image_url, button_text, button_url, transparency; type must be text, image, feature or button. Preserve each section transparency value exactly unless the user asks to change it. Follow the users instruction literally and make only the changes requested. IMPORTANT: preserve every existing field, section, order, text, color, link and image unless the user explicitly asks to change it. Never replace the whole design for a small change. If the user asks for a full redesign, then redesign the complete page. If the user asks to add something, keep all existing content and add it. Use concise, high-quality German copy. Keep existing image_url values unchanged unless asked to change images; never invent image URLs. Keep button_url unchanged unless asked to change it; never invent links. accent must be a six-digit hex color. Project name: " + name[:80] + ". Current website/page and exact user instruction: " + prompt[:7000])
     try:
         response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
             params={"key": GEMINI_API_KEY},
@@ -226,11 +226,17 @@ def generate_site_content(prompt, name):
         for item in value.get("sections", [])[:8]:
             if not isinstance(item, dict): continue
             kind = item.get("type", "text")
-            if kind not in ("text", "image", "feature"): kind = "text"
+            if kind not in ("text", "image", "feature", "button"): kind = "text"
             image_url = str(item.get("image_url") or "")[:1000]
-            if not image_url.startswith("https://"): image_url = ""
+            if not image_url.startswith(("https://", "/uploads/")): image_url = ""
+            button_url = str(item.get("button_url") or "")[:500]
+            if not button_url.startswith(("https://", "http://")): button_url = ""
+            try: transparency = max(0, min(90, int(item.get("transparency", 0) or 0)))
+            except (TypeError, ValueError): transparency = 0
             sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
-                "text": str(item.get("text") or "")[:3000], "image_url": image_url})
+                "text": str(item.get("text") or "")[:3000], "image_url": image_url,
+                "button_text": str(item.get("button_text") or "")[:50], "button_url": button_url,
+                "transparency": transparency})
         return {"title": str(value.get("title") or name)[:100], "subtitle": str(value.get("subtitle") or "")[:220],
             "body": str(value.get("body") or "")[:12000], "button_text": str(value.get("button_text") or "")[:50],
             "button_url": str(value.get("button_url") or "")[:500], "accent": accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else "#e5b94f",
@@ -421,7 +427,8 @@ def render_site(project, preview=False):
         image_url = str(item.get("image_url") or "")
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
-        opacity = max(0, min(90, int(item.get("transparency", 0) or 0)))
+        try: opacity = max(0, min(90, int(item.get("transparency", 0) or 0)))
+        except (TypeError, ValueError): opacity = 0
         blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent};opacity:{1-opacity/100:.2f};min-height:min(52vh,520px);display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
