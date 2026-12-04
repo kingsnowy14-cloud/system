@@ -252,12 +252,49 @@ def guild_has_feature(guild_config, feature):
     return False
 
 
+DECEMBER_2026_PREMIUM_START = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+DECEMBER_2026_PREMIUM_END = datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def guild_premium_period(guild_config):
+    """Return the visible Premium period for a server, if it has Premium."""
+    if not isinstance(guild_config, dict):
+        return None
+    override = guild_config.get("premium_server_override") in {"premium", "premium_plus"}
+    if override:
+        # Existing grants with a pre-December timestamp are grandfathered.
+        # Older bulk grants without a timestamp are treated as legacy grants.
+        granted_raw = guild_config.get("premium_server_granted_at")
+        if not granted_raw:
+            return (None, None)
+        try:
+            granted = datetime.fromisoformat(str(granted_raw).replace("Z", "+00:00"))
+            if granted.tzinfo is None:
+                granted = granted.replace(tzinfo=timezone.utc)
+            if granted < DECEMBER_2026_PREMIUM_START:
+                return (granted, None)
+        except (TypeError, ValueError):
+            return (None, None)
+    now = _now()
+    if DECEMBER_2026_PREMIUM_START <= now < DECEMBER_2026_PREMIUM_END:
+        return (DECEMBER_2026_PREMIUM_START, DECEMBER_2026_PREMIUM_END)
+    if override and not guild_config.get("premium_server_granted_at"):
+        return (None, None)
+    return None
+
+
 def guild_plan(guild_config):
     if not isinstance(guild_config, dict):
         return "free"
     override = guild_config.get("premium_server_override")
     if override in {"premium", "premium_plus"}:
-        return "premium"
+        period = guild_premium_period(guild_config)
+        if period and period[1] is None:
+            return "premium"
+        if period:
+            return "premium"
     if guild_trial_active(guild_config):
+        return "premium"
+    if guild_premium_period(guild_config):
         return "premium"
     return "free"
