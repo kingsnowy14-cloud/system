@@ -286,7 +286,6 @@ def editor_page(project, message=""):
     <input type="hidden" name="csrf" value="{csrf}">
     <input type="hidden" name="sections_json" id="sections-json" value="{html.escape(project['sections_json'] or '[]', quote=True)}">
     <input type="hidden" name="pages_json" id="pages-json" value="{html.escape(project['pages_json'] or '[]', quote=True)}">
-    <div class="page-toolbar card"><div class="page-toolbar-label"><div class="eyebrow">SEITEN</div><p class="tiny">Seite auswählen</p></div><div id="page-tabs" class="page-tabs-top"></div></div>
     <div class="studio">
       <aside class="studio-panel">
         <div class="eyebrow">DEIN KI-ASSISTENT</div><h2>Was soll ich ändern?</h2>
@@ -296,10 +295,9 @@ def editor_page(project, message=""):
         <button type="button" id="ai-apply" style="width:100%">✦ Nachricht an KI senden</button>
         <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
-        <h2>Seiten</h2><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button><p class="tiny">Die Seitenauswahl findest du oben über der Vorschau.</p>
-        <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p>
+        <h2>Seiten</h2><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button><p class="tiny">Wechsle über die Seitenschaltflächen oben rechts direkt über der Vorschau.</p>
       </aside>
-      <main class="preview-wrap"><div class="preview-bar"><span>VORSCHAU · Texte direkt anklicken</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
+      <main class="preview-wrap"><div class="preview-bar"><span>VORSCHAU</span><div id="page-tabs" class="page-tabs-top" aria-label="Website-Seiten"></div><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
         <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
       <aside class="studio-panel inspector">
         <div class="eyebrow">DESIGN & INHALT</div><h2>Deine Website</h2>
@@ -314,7 +312,7 @@ def editor_page(project, message=""):
         <label>Bild als Hintergrund</label><input name="background_url" id="background-url" value="{html.escape(project['background_url'] or '', quote=True)}" placeholder="https://…">
          <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
         <p class="tiny">PNG, JPG oder WebP · maximal 500 MB. Große Bilder werden in Teilen übertragen.</p>
-        <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Seiteninhalte</h2><p class="tiny">Bearbeite die Text- und Bildbereiche der ausgewählten Seite.</p><div id="section-list"></div>
+        <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Inhaltsblöcke</h2><p class="tiny">Jeder Bereich deiner Website ist ein eigener Block. Bearbeite Überschrift, Text, Bild und Transparenz hier direkt.</p><div class="row" id="add-block-controls" style="gap:6px;margin:8px 0 12px;flex-wrap:wrap"><button type="button" class="secondary" data-add-block="text">＋ Text</button><button type="button" class="secondary" data-add-block="image">＋ Bild</button><button type="button" class="secondary" data-add-block="feature">＋ Abschnitt</button><button type="button" class="secondary" data-add-block="button">＋ Button</button></div><div id="section-list"></div>
         <button type="submit" style="width:100%">Änderungen speichern</button>
       </aside>
     </div></form>
@@ -322,8 +320,8 @@ def editor_page(project, message=""):
     (() => {{
       const form=document.getElementById('site-form'), field=document.getElementById('sections-json'), list=document.getElementById('section-list');
       let sections=[];try{{sections=JSON.parse(field.value||'[]')}}catch(e){{sections=[]}}
-      function draw(){{list.replaceChildren();sections.forEach((s,i)=>{{
-        const card=document.createElement('div');card.className='card';card.style.padding='9px';card.style.margin='8px 0';
+      function draw(){{list.replaceChildren();if(!sections.length){{const empty=document.createElement('p');empty.className='tiny';empty.textContent='Noch keine Inhaltsblöcke. Füge oben einen neuen Block hinzu.';list.append(empty)}}sections.forEach((s,i)=>{{
+        const card=document.createElement('div');card.className='card';card.style.padding='12px';card.style.margin='9px 0';card.style.border='1px solid rgba(73,229,255,.2)';
         const type=document.createElement('select');[['text','Text'],['feature','Feature'],['image','Bild'],['button','Button']].forEach(([v,t])=>{{let o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)}});type.value=s.type||'text';type.onchange=()=>{{s.type=type.value;draw()}};
         const h=document.createElement('input');h.placeholder='Überschrift';h.value=s.heading||'';h.oninput=()=>s.heading=h.value;
         const t=document.createElement('textarea');t.placeholder='Inhalt';t.value=s.text||'';t.oninput=()=>s.text=t.value;
@@ -335,7 +333,7 @@ def editor_page(project, message=""):
         transparency.oninput=()=>{{s.transparency=Number(transparency.value);transparencyLabel.textContent='Transparenz: '+s.transparency+'%';card.style.background='rgba(11,18,31,'+(1-s.transparency/100)+')'}};
         transparency.onchange=()=>{{field.value=JSON.stringify(sections);document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}};
         const controls=document.createElement('div');controls.className='row';
-        [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['×',()=>{{sections.splice(i,1);draw()}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
+        [['↑ Nach oben',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓ Nach unten',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['× Löschen',()=>{{if(confirm('Diesen Inhaltsblock löschen?')){{sections.splice(i,1);draw()}}}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
         card.append(type,h,t,im,bt,bu,transparencyLabel,transparency,controls);list.append(card);
       }})}}
       let pages=[];try{{pages=JSON.parse(document.getElementById('pages-json').value||'[]')}}catch(e){{pages=[]}}
@@ -353,6 +351,7 @@ def editor_page(project, message=""):
         row.append(select,rename,up,down,del);pageTabs.append(row);
       }})}}
       document.getElementById('add-page').onclick=()=>{{syncPage();if(pages.length>=20){{alert('Maximal 20 Seiten pro Website.');return}}let n=pages.length+1;pages.push({{name:'Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
+      document.querySelectorAll('[data-add-block]').forEach(btn=>btn.onclick=()=>{{const kind=btn.dataset.addBlock;sections.push({{type:kind,heading:kind==='image'?'Neues Bild':kind==='button'?'Neuer Button':kind==='feature'?'Neuer Abschnitt':'Neuer Textblock',text:'Hier deinen Inhalt eingeben.',image_url:'',button_text:'Mehr erfahren',button_url:'',transparency:0}});field.value=JSON.stringify(sections);draw();document.getElementById('ai-status').textContent='Neuer Inhaltsblock hinzugefügt. Bearbeite ihn unten und speichere.';list.lastElementChild?.scrollIntoView({{behavior:'smooth',block:'nearest'}})}};
       form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages)}};drawPages();
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
@@ -469,7 +468,7 @@ def render_site(project, preview=False):
         card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
         card.addEventListener('dragend',()=>{draggedIndex=null});
       });
-      document.addEventListener('contextmenu',e=>{if(e.target.closest('.site>.card[data-section-index]'))return;e.preventDefault();selectedBlock=null;menu.style.left=Math.min(e.clientX,innerWidth-260)+'px';menu.style.top=Math.min(e.clientY,innerHeight-340)+'px';menu.style.display='block';selectedLabel.style.opacity='.45';opacityWrap.style.opacity='.45'});
+      document.addEventListener('contextmenu',e=>{e.preventDefault()});
       document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
         const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||''}));
