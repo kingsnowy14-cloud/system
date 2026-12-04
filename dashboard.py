@@ -69,6 +69,18 @@ app.config.update(
     MAX_CONTENT_LENGTH=8 * 1024 * 1024,
 )
 
+@app.route("/internal/website-builder/guilds", methods=["GET"])
+def website_builder_installed_guilds():
+    """Private service-to-service endpoint; exposes IDs only to the separate builder."""
+    expected = os.getenv("WEBSITE_BUILDER_API_TOKEN", "")
+    supplied = request.headers.get("Authorization", "")
+    if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
+        abort(401)
+    if _bot is None or not getattr(_bot, "is_ready", lambda: False)():
+        return {"error": "bot_not_ready"}, 503
+    return {"guild_ids": [str(guild.id) for guild in _bot.guilds]}, 200
+
+
 @app.route("/healthz", methods=["GET"])
 def healthz():
     """Lightweight Railway/GitHub Actions health check; does not expose secrets."""
