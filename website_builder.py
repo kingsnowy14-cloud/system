@@ -324,11 +324,15 @@ def editor_page(project, message=""):
       }};
       document.getElementById('ai-prompt').addEventListener('keydown',e=>{{if(e.key==='Enter'&&!e.shiftKey){{e.preventDefault();document.getElementById('ai-apply').click()}}}});
       document.getElementById('background-upload').onchange=async e=>{{
-        const file=e.target.files[0];if(!file)return;const status=document.getElementById('ai-status');status.textContent='Bild wird hochgeladen …';
-        const fd=new FormData();fd.append('image',file);fd.append('csrf','{csrf}');
-        try{{const res=await fetch('/project/{project['id']}/upload',{{method:'POST',body:fd}});const data=await res.json();if(!res.ok)throw new Error(data.error||'Upload fehlgeschlagen');document.getElementById('background-url').value=data.url;status.textContent='Bild hochgeladen. Jetzt speichern.'}}
-        catch(err){{status.textContent=err.message}}
+        const file=e.target.files[0];if(!file)return;const status=document.getElementById('ai-status');const input=e.target;input.disabled=true;
+        if(file.size>500*1024*1024){{status.textContent='Das Bild ist größer als 500 MB.';input.disabled=false;return}}
+        if(!['image/png','image/jpeg','image/webp'].includes(file.type)){{status.textContent='Bitte PNG, JPG oder WebP auswählen.';input.disabled=false;return}}
+        const chunkSize=8*1024*1024,total=Math.ceil(file.size/chunkSize),uploadId=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
+        try{{let result=null;for(let i=0;i<total;i++){{const fd=new FormData();fd.append('chunk',file.slice(i*chunkSize,Math.min(file.size,(i+1)*chunkSize)),'chunk.bin');fd.append('csrf','{csrf}');fd.append('upload_id',uploadId);fd.append('chunk_index',String(i));fd.append('total_chunks',String(total));fd.append('total_size',String(file.size));fd.append('mime_type',file.type);status.textContent='Bild wird hochgeladen … '+Math.round((i+1)/total*100)+'%';const res=await fetch('/project/{project['id']}/upload-chunk',{{method:'POST',body:fd}});const data=await res.json();if(!res.ok)throw new Error(data.error||'Upload fehlgeschlagen');result=data}}
+          if(!result||!result.url)throw new Error('Upload wurde nicht vollständig abgeschlossen.');document.getElementById('background-url').value=result.url;status.textContent='Bild erfolgreich hochgeladen. Jetzt Änderungen speichern.'
+        }}catch(err){{status.textContent=err.message}}finally{{input.disabled=false;input.value=''}}
       }};
+      const copyButton=document.getElementById('copy-public-url');if(copyButton)copyButton.onclick=async()=>{{try{{await navigator.clipboard.writeText(copyButton.dataset.url);copyButton.textContent='Link kopiert ✓'}}catch(e){{copyButton.textContent='Kopieren nicht möglich'}}}};
       draw();
     }})();
     </script>"""
