@@ -773,7 +773,7 @@ def save_project(project_id):
     if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", background_color): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
-    if background_url and not (background_url.startswith("/uploads/") or re.fullmatch(r"https://images\\.unsplash\\.com/[^ ]+", background_url)): abort(400)
+    if background_url and not (background_url.startswith("/uploads/") or re.fullmatch(r"https://images\.unsplash\.com/[^ ]+", background_url)): abort(400)
     if not re.match(r"^https://[^ ]+$", brand_url): abort(400)
     try:
         pages = json.loads(request.form.get("pages_json", "[]"))
