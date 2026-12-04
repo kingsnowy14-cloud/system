@@ -9,7 +9,7 @@
 /* Professional editor additions */
 .internet-panel{display:flex;gap:8px;align-items:center;margin:14px 0;padding:12px;border:1px solid #35445a;border-radius:12px;background:#0d1622;flex-wrap:wrap}
 .internet-panel input{flex:1;min-width:170px;background:#080f19;color:#fff;border:1px solid #35445a;border-radius:8px;padding:10px}
-.image-context{position:fixed;z-index:60;display:none;width:min(290px,calc(100vw - 24px));padding:14px;background:#111a27;border:1px solid #53647b;border-radius:13px;box-shadow:0 18px 55px #000b}.image-context.open{display:block}.image-context label{display:block;color:#b9c6d6;font-size:11px;margin:9px 0 5px}.image-context input{width:100%;accent-color:#b5f34b}.image-context button{width:100%;margin-top:8px}.internet-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.image-context{position:fixed;z-index:60;display:none;right:18px;bottom:18px;width:min(310px,calc(100vw - 24px));padding:14px;background:#111a27;border:1px solid #53647b;border-radius:13px;box-shadow:0 18px 55px #000b}.image-context.open{display:block}.image-context label{display:block;color:#b9c6d6;font-size:11px;margin:9px 0 5px}.image-context input{width:100%;accent-color:#b5f34b}.image-context button{width:100%;margin-top:8px}.internet-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
 .internet-result{padding:0;overflow:hidden;text-align:left;background:#101b29;border:1px solid #35445a}
 .internet-result img{display:block;width:100%;height:112px;object-fit:cover;background:#fff}
 .internet-result strong,.internet-result small{display:block;padding:7px 9px 0}
@@ -23,7 +23,7 @@
 .tool .ico{font-family:Arial,sans-serif;font-weight:600}
 @media(max-width:680px){.internet-results{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
-<div class="app"><header class="top"><div class="brand"><div class="wolf">🐺</div><div>IRONWOLF <small>STUDIO</small></div></div><div class="project" id="projectName">Neues Kunstwerk</div><div class="spacer"></div><span class="status" id="saveStatus">Bereit · lokales Projekt</span><button id="imageHubBtn">🖼️ Bilder-Hub</button><button id="profileBtn">👤 Profil</button><button id="templatesBtn">▦ Vorlagen</button><button id="uploadBtn">＋ Bild einfügen</button><button class="primary" id="exportBtn">Als PNG exportieren ↗</button></header>
+<div class="app"><header class="top"><div class="brand"><div class="wolf">🐺</div><div>IRONWOLF <small>STUDIO</small></div></div><div class="project" id="projectName">Neues Kunstwerk</div><div class="spacer"></div><span class="status" id="saveStatus">Bereit · lokales Projekt</span><button id="imageHubBtn">🖼️ Bilder-Hub</button><button id="profileBtn">👤 Profil</button><button id="templatesBtn">▦ Vorlagen</button><button id="uploadBtn">＋ Bild einfügen</button><button id="openImageTools">🪄 Bild-Tools</button><button class="primary" id="exportBtn">Als PNG exportieren ↗</button></header>
 <div class="workspace"><nav class="tools">
 <button class="tool active" data-tool="select"><span class="ico">⌖</span>Auswahl</button><button class="tool" data-tool="brush"><span class="ico">✎</span>Pinsel</button><button class="tool" data-tool="eraser"><span class="ico">▱</span>Radierer</button><button class="tool" data-tool="text"><span class="ico">T</span>Text</button>
 <div class="tool-sep"></div><button class="tool" data-tool="rect"><span class="ico">▭</span>Rechteck</button><button class="tool" data-tool="roundrect"><span class="ico">▢</span>Rund</button><button class="tool" data-tool="circle"><span class="ico">○</span>Kreis</button><button class="tool" data-tool="ellipse"><span class="ico">⬭</span>Ellipse</button><button class="tool" data-tool="triangle"><span class="ico">△</span>Dreieck</button><button class="tool" data-tool="diamond"><span class="ico">◇</span>Raute</button><button class="tool" data-tool="pentagon"><span class="ico">⬠</span>Fünfeck</button><button class="tool" data-tool="hexagon"><span class="ico">⬡</span>Sechseck</button><button class="tool" data-tool="star"><span class="ico">☆</span>Stern</button><button class="tool" data-tool="arrow"><span class="ico">➜</span>Pfeil</button><button class="tool" data-tool="line"><span class="ico">／</span>Linie</button><button class="tool" data-tool="speech"><span class="ico">▱</span>Sprechblase</button>
@@ -74,7 +74,7 @@ $('brushSize').oninput=e=>$('brushVal').textContent=e.target.value;$('fontSize')
 $('bgColor').onchange=e=>{snapshot();ctx.save();ctx.globalCompositeOperation='destination-over';ctx.fillStyle=e.target.value;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.restore()};
 $('clearBtn').onclick=()=>{snapshot();ctx.clearRect(0,0,canvas.width,canvas.height)};
 $('undoBtn').onclick=()=>{if(history.length<2)return;redoStack.push(canvas.toDataURL());history.pop();restore(history[history.length-1])};$('redoBtn').onclick=()=>{if(!redoStack.length)return;let s=redoStack.pop();history.push(s);restore(s)};
-$('uploadBtn').onclick=()=>$('fileInput').click();$('fileInput').onchange=e=>{let f=e.target.files[0];if(!f)return;let u=URL.createObjectURL(f),im=new Image();im.onload=()=>{snapshot();let s=Math.min(canvas.width/im.width,canvas.height/im.height),w=im.width*s,h=im.height*s;placedImage={image:im,x:(canvas.width-w)/2,y:(canvas.height-h)/2,w,h,base:canvas.toDataURL(),opacity:100,outline:false,strength:65};ctx.drawImage(im,placedImage.x,placedImage.y,w,h);URL.revokeObjectURL(u);$('saveStatus').textContent='Bild eingefügt · Rechtsklick auf das Bild für Transparenz und Umrisse'};im.src=u;e.target.value=''};
+$('uploadBtn').onclick=()=>$('fileInput').click();$('fileInput').onchange=e=>{let f=e.target.files[0];if(!f)return;let u=URL.createObjectURL(f),im=new Image();im.onload=()=>{snapshot();let s=Math.min(canvas.width/im.width,canvas.height/im.height),w=im.width*s,h=im.height*s;placedImage={image:im,x:(canvas.width-w)/2,y:(canvas.height-h)/2,w,h,base:canvas.toDataURL(),opacity:100,outline:false,strength:65};ctx.drawImage(im,placedImage.x,placedImage.y,w,h);URL.revokeObjectURL(u);$('saveStatus').textContent='Bild eingefügt · Bild-Tools öffnen für Transparenz und Ausmal-Konturen';$('imageOpacity').value=100;$('imageOpacityValue').textContent=100;$('imageOutline').checked=false;$('outlineStrength').value=65;menu.classList.add('open')};im.src=u;e.target.value=''};
 $('exportBtn').onclick=()=>{let a=document.createElement('a');a.download='ironwolf-creative-design.png';a.href=canvas.toDataURL('image/png');a.click();$('saveStatus').textContent='PNG exportiert'};
 $('sizeSelect').onchange=e=>{let v=e.target.value;if(v==='custom'){let w=prompt('Breite in Pixeln',canvas.width),h=prompt('Höhe in Pixeln',canvas.height);if(!w||!h)return;v=w+'x'+h}let [w,h]=v.split('x').map(Number);let old=document.createElement('canvas');old.width=canvas.width;old.height=canvas.height;old.getContext('2d').drawImage(canvas,0,0);canvas.width=w;canvas.height=h;ctx.fillStyle='#151b27';ctx.fillRect(0,0,w,h);ctx.drawImage(old,0,0,w,h);snapshot();paper.style.aspectRatio=w+'/'+h;$('dimLabel').textContent=w+' × '+h+' px'};
 function setZoom(z){zoom=Math.max(.35,Math.min(1.5,z));paper.style.width=Math.min(1000,canvas.width)*zoom+'px';$('zoomLabel').textContent=Math.round(zoom*100)+'%'}$('zoomIn').onclick=()=>setZoom(zoom+.1);$('zoomOut').onclick=()=>setZoom(zoom-.1);$('fitBtn').onclick=()=>setZoom(1);
@@ -181,29 +181,33 @@ document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>applyTempl
 
 /* Context menu for the most recently inserted image layer */
 (()=>{
- const menu=$('imageContext');let active=false;
- function hide(){menu.classList.remove('open');active=false}
+ const menu=$('imageContext');
+ function hide(){menu.classList.remove('open')}
+ function show(){if(!placedImage){showNotice('Füge zuerst ein Bild ein.');return}$('imageOpacity').value=placedImage.opacity;$('imageOpacityValue').textContent=placedImage.opacity;$('imageOutline').checked=placedImage.outline;$('outlineStrength').value=placedImage.strength;menu.classList.add('open')}
  function renderImageLayer(){
   if(!placedImage)return;
   const p=placedImage,work=document.createElement('canvas');work.width=Math.max(1,Math.round(p.w));work.height=Math.max(1,Math.round(p.h));
   const g=work.getContext('2d',{willReadFrequently:true});g.drawImage(p.image,0,0,work.width,work.height);
   if(p.outline){
-   const im=g.getImageData(0,0,work.width,work.height),d=im.data,w=work.width,h=work.height,gray=new Uint8Array(w*h),out=g.createImageData(w,h);
-   for(let i=0;i<w*h;i++){const k=i*4;gray[i]=Math.round(d[k]*.299+d[k+1]*.587+d[k+2]*.114)}
-   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,gx=-gray[i-w-1]+gray[i-w+1]-2*gray[i-1]+2*gray[i+1]-gray[i+w-1]+gray[i+w+1],gy=-gray[i-w-1]-2*gray[i-w]-gray[i-w+1]+gray[i+w-1]+2*gray[i+w]+gray[i+w+1],edge=Math.hypot(gx,gy),v=edge>p.strength?0:255,k=i*4;out.data[k]=out.data[k+1]=out.data[k+2]=v;out.data[k+3]=255}
+   const im=g.getImageData(0,0,work.width,work.height),d=im.data,w=work.width,h=work.height,gray=new Float32Array(w*h),out=g.createImageData(w,h),threshold=Math.max(18,Math.min(170,p.strength));
+   for(let i=0;i<w*h;i++){const k=i*4;gray[i]=d[k]*.299+d[k+1]*.587+d[k+2]*.114}
+   /* Multi-scale edge + local contrast keeps object detail while suppressing photo texture. */
+   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+    const i=y*w+x,gx=-gray[i-w-1]+gray[i-w+1]-2*gray[i-1]+2*gray[i+1]-gray[i+w-1]+gray[i+w+1],gy=-gray[i-w-1]-2*gray[i-w]-gray[i-w+1]+gray[i+w-1]+2*gray[i+w]+gray[i+w+1],edge=Math.hypot(gx,gy);
+    const local=(gray[i-w-1]+gray[i-w]+gray[i-w+1]+gray[i-1]+gray[i]+gray[i+1]+gray[i+w-1]+gray[i+w]+gray[i+w+1])/9;
+    const texture=Math.abs(gray[i]-local),isLine=edge>threshold||texture>threshold*.62,k=i*4,v=isLine?0:255;
+    out.data[k]=out.data[k+1]=out.data[k+2]=v;out.data[k+3]=255;
+   }
+   /* Keep a clean white canvas around the converted picture. */
    g.putImageData(out,0,0);
   }
   const base=new Image();base.onload=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0,canvas.width,canvas.height);ctx.save();ctx.globalAlpha=p.opacity/100;ctx.drawImage(work,p.x,p.y,p.w,p.h);ctx.restore();$('saveStatus').textContent=p.outline?'Konturvorlage erstellt · jetzt ausmalen':'Bildtransparenz angepasst'};base.src=p.base;
  }
- canvas.addEventListener('contextmenu',e=>{
-  if(!placedImage)return;const p=coords(e),b=placedImage;
-  if(p.x<b.x||p.x>b.x+b.w||p.y<b.y||p.y>b.y+b.h)return;
-  e.preventDefault();active=true;$('imageOpacity').value=b.opacity;$('imageOpacityValue').textContent=b.opacity;$('imageOutline').checked=b.outline;$('outlineStrength').value=b.strength;
-  menu.style.left=Math.min(e.clientX,window.innerWidth-310)+'px';menu.style.top=Math.min(e.clientY,window.innerHeight-270)+'px';menu.classList.add('open');
- });
+ canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ $('openImageTools').onclick=show;
  $('imageOpacity').oninput=e=>{$('imageOpacityValue').textContent=e.target.value};
- $('applyImageEdit').onclick=()=>{if(!placedImage)return;snapshot();placedImage.opacity=+$('imageOpacity').value;placedImage.outline=$('imageOutline').checked;placedImage.strength=+$('outlineStrength').value;renderImageLayer();hide();if(placedImage.outline)setTool('fill')};
- $('closeImageContext').onclick=hide;document.addEventListener('pointerdown',e=>{if(active&&!menu.contains(e.target))hide()});
+ $('applyImageEdit').onclick=()=>{if(!placedImage)return;snapshot();placedImage.opacity=+$('imageOpacity').value;placedImage.outline=$('imageOutline').checked;placedImage.strength=+$('outlineStrength').value;renderImageLayer();hide();if(placedImage.outline)showNotice('Ausmalvorlage erstellt! Wähle links das Füllwerkzeug, um Flächen auszumalen.')};
+ $('closeImageContext').onclick=hide;
 })();
 /* --- IronWolf Studio: professional text editor + licensed reference templates --- */
 let pendingTextPoint=null, openverseCredits=new Map();
