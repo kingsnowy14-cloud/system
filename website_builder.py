@@ -996,7 +996,7 @@ def ai_edit_project(project_id):
         ". Nutzeranweisung (maßgeblich): " + prompt)
     image_urls = data.get("image_urls") if isinstance(data.get("image_urls"), list) else []
     image_urls = [str(x)[:200] for x in image_urls[:10] if str(x).startswith("/uploads/")]
-    brief += "\nVom Nutzer hochgeladene Bilder sind als Bilddaten beigefügt. Verwende sie passend in image_url und erfinde keine URLs."
+    brief += "\nVom Nutzer hochgeladene Bilder sind als Bilddaten beigefügt. Verwende diese exakten Bildpfade passend in image_url: " + json.dumps(image_urls, ensure_ascii=False) + ". Erfinde keine Bild-URLs."
     generated = generate_site_content(brief, project["name"], image_urls=image_urls)
     if not generated:
         return jsonify({"error": "Der KI-Dienst ist gerade nicht verfügbar. Prüfe den Gemini-API-Schlüssel."}), 503
