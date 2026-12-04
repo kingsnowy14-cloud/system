@@ -427,12 +427,11 @@ def render_site(project, preview=False):
         image_url = str(item.get("image_url") or "")
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
-        try: opacity = max(0, min(100, int(item.get("transparency", 100) if item.get("transparency") is not None else 100)))
-        except (TypeError, ValueError): opacity = 0
+        opacity = 100
         try: block_height = max(100, min(1600, int(item.get("height", 0) or 0)))
         except (TypeError, ValueError): block_height = 0
         height_style = f'height:{block_height}px;' if block_height else ''
-        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" data-transparency="{opacity}" data-height="{block_height}" style="{height_style}resize:vertical;overflow:auto;min-height:100px;border-top:3px solid {accent};background:{'transparent' if opacity >= 100 else f'rgba(11,18,31,{1-opacity/100:.2f})'};backdrop-filter:blur({(1-opacity/100)*12:.1f}px);display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
+        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" data-transparency="{opacity}" data-height="{block_height}" style="{height_style}resize:vertical;overflow:auto;min-height:100px;border-top:3px solid {accent};background:transparent!important;backdrop-filter:none;display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
@@ -459,24 +458,49 @@ def render_site(project, preview=False):
       const selectedLabel=document.createElement('div');selectedLabel.textContent='AUSGEWÄHLTER BLOCK';selectedLabel.style.cssText='padding:8px 11px;color:#9eb0ca;font-size:10px;font-weight:800;letter-spacing:.12em';menu.append(selectedLabel);
       menuButton('↑ Block nach oben',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:-1}));
       menuButton('↓ Block nach unten',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
-      const opacityWrap=document.createElement('label');opacityWrap.textContent='Hintergrund-Transparenz';opacityWrap.style.cssText='display:block;padding:8px 11px;color:#dceaff;font-size:12px';
-      const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='100';opacity.step='5';opacity.value='100';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.oninput=()=>{if(selectedBlock){selectedBlock.dataset.transparency=opacity.value;selectedBlock.style.background=Number(opacity.value)>=100?'transparent':'rgba(11,18,31,'+(1-Number(opacity.value)/100)+')';selectedBlock.style.backdropFilter='blur('+(1-Number(opacity.value)/100)*12+'px)'}};opacity.onchange=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
+      const transparentNote=document.createElement('div');transparentNote.textContent='Block-Hintergrund: 100 % transparent';transparentNote.style.cssText='padding:8px 11px;color:#9eb0ca;font-size:11px';menu.append(transparentNote);
       menuButton('× Block löschen',()=>{if(!selectedBlock)return;const index=Number(selectedBlock.dataset.sectionIndex);if(!Number.isInteger(index))return;send({action:'delete',index});selectedBlock=null;menu.style.display='none'});
-      document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>{
-        card.style.cursor='grab';card.draggable=true;
-        card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'});
-        
-        card.addEventListener('dragstart',e=>{draggedIndex=Number(card.dataset.sectionIndex);e.dataTransfer.effectAllowed='move'});
-        card.addEventListener('dragover',e=>{if(draggedIndex!==null){e.preventDefault();e.dataTransfer.dropEffect='move'}});
-        card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
-        card.addEventListener('dragend',()=>{draggedIndex=null});
+      const blockCards=[...document.querySelectorAll('.site [data-section-index]')];
+      let pointerDrag=null,dropTarget=null;
+      blockCards.forEach(card=>{
+        card.draggable=false;card.style.cursor='grab';card.style.touchAction='pan-y';card.style.userSelect='none';
+        card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site [data-section-index]').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'});
+        card.addEventListener('pointerdown',e=>{
+          if(e.button!==0||e.target.closest('a,button,input,textarea'))return;
+          pointerDrag={card,index:Number(card.dataset.sectionIndex),startY:e.clientY,moved:false};dropTarget=null;
+          card.style.cursor='grabbing';card.style.opacity='.72';
+        });
+        card.addEventListener('pointerenter',()=>{if(pointerDrag&&pointerDrag.card!==card)dropTarget=card});
+      });
+      window.addEventListener('pointermove',e=>{
+        if(!pointerDrag)return;
+        if(Math.abs(e.clientY-pointerDrag.startY)>5)pointerDrag.moved=true;
+        if(pointerDrag.moved){
+          const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('.site [data-section-index]');
+          if(over&&over!==pointerDrag.card){dropTarget=over;over.style.outline='2px dashed #49e5ff'}
+        }
+      });
+      window.addEventListener('pointerup',e=>{
+        if(!pointerDrag)return;
+        const drag=pointerDrag;pointerDrag=null;
+        drag.card.style.cursor='grab';drag.card.style.opacity='';
+        document.querySelectorAll('.site [data-section-index]').forEach(x=>{if(x!==selectedBlock)x.style.outline=''});
+        if(drag.moved){
+          const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('.site [data-section-index]')||dropTarget;
+          if(over&&over!==drag.card){
+            const from=Number(drag.card.dataset.sectionIndex),to=Number(over.dataset.sectionIndex);
+            send({action:'reorder',from,to});
+          }
+        }
+        dropTarget=null;
       });
       // Das Menü folgt der Maus, solange die rechte Maustaste gehalten wird.
       let rightDrag=false;
       const placeMenu=(x,y)=>{const maxX=Math.max(8,window.innerWidth-menu.offsetWidth-8),maxY=Math.max(8,window.innerHeight-menu.offsetHeight-8);menu.style.left=Math.max(8,Math.min(x,maxX))+'px';menu.style.top=Math.max(8,Math.min(y,maxY))+'px'};
       window.addEventListener('pointerdown',e=>{if(e.button===2)rightDrag=true});
-      window.addEventListener('pointermove',e=>{if(rightDrag&&(e.buttons&2)&&menu.style.display==='block')placeMenu(e.clientX+10,e.clientY+10)});
+      document.addEventListener('pointermove',e=>{if(rightDrag&&(e.buttons&2)&&menu.style.display==='block')placeMenu(e.clientX+10,e.clientY+10)},true);
       window.addEventListener('pointerup',e=>{if(e.button===2)rightDrag=false});
+      window.addEventListener('mouseup',e=>{if(e.button===2)rightDrag=false});
       window.addEventListener('blur',()=>{rightDrag=false});
       // Eigenes Kontextmenü nur innerhalb der Website-Vorschau öffnen.
       window.addEventListener('pointerup',e=>{if(e.button===0){const resized=[...document.querySelectorAll('.site [data-section-index]')].filter(card=>card.style.height);if(resized.length){const sections=resized.map(card=>({index:Number(card.dataset.sectionIndex),height:Math.round(card.getBoundingClientRect().height)}));sections.forEach(item=>send({action:'set_height',index:item.index,value:item.height}));}}});
@@ -487,13 +511,13 @@ def render_site(project, preview=False):
         document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');
         if(selectedBlock){
           selectedBlock.style.outline='2px solid #49e5ff';
-          opacity.value=String(selectedBlock.dataset.transparency===undefined?100:(Number(selectedBlock.dataset.transparency)||0));
+          selectedBlock.style.background='transparent';selectedBlock.style.backdropFilter='none';
           selectedLabel.textContent='BLOCK '+(Number(selectedBlock.dataset.sectionIndex)+1)+' AUSGEWÄHLT';
         }else{
-          opacity.value='100';selectedLabel.textContent='KEIN BLOCK AUSGEWÄHLT · ELEMENT EINFÜGEN';
+          selectedLabel.textContent='KEIN BLOCK AUSGEWÄHLT · ELEMENT EINFÜGEN';
         }
         menu.style.display='block';
-        placeMenu(e.clientX+10,e.clientY+10);
+        placeMenu(e.clientX+10,e.clientY+10);rightDrag=true;
       });
       document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
