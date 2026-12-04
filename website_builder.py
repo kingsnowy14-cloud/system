@@ -227,11 +227,34 @@ def generate_site_content(prompt, name, image_urls=None):
             mime = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":"image/webp"}.get(image_path.suffix.lower())
             if mime:
                 parts.append({"inlineData": {"mimeType": mime, "data": base64.b64encode(raw_image).decode("ascii")}})
-        response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
-            params={"key": GEMINI_API_KEY},
-            json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.65}}, timeout=60)
-        response.raise_for_status()
-        raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+        # Prefer the configured model, but automatically fall back when an older
+        # model name has been retired by the Gemini API.
+        response = None
+        attempted_models = list(dict.fromkeys([GEMINI_MODEL, "gemini-2.5-flash"]))
+        last_model_error = None
+        for model_name in attempted_models:
+            candidate_response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + model_name + ":generateContent",
+                params={"key": GEMINI_API_KEY},
+                json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.65}},
+                timeout=90)
+            if candidate_response.status_code in (400, 404) and model_name != attempted_models[-1]:
+                last_model_error = candidate_response.text[:500]
+                continue
+            candidate_response.raise_for_status()
+            response = candidate_response
+            break
+        if response is None:
+            raise RuntimeError("Kein verfügbares Gemini-Modell: " + str(last_model_error or "unbekannter Modellfehler"))
+        payload = response.json()
+        candidates = payload.get("candidates") or []
+        if not candidates:
+            feedback = payload.get("promptFeedback") or {}
+            raise ValueError("Gemini hat keine Antwort geliefert: " + str(feedback.get("blockReason") or payload.get("error", "keine Kandidaten"))[:300])
+        response_parts = candidates[0].get("content", {}).get("parts", [])
+        raw = next((part.get("text") for part in response_parts if part.get("text")), "")
+        if not raw:
+            raise ValueError("Gemini-Antwort enthielt keinen Text.")
         value = json.loads(raw)
         if not isinstance(value, dict): return {}
         accent = str(value.get("accent", ""))
@@ -254,8 +277,11 @@ def generate_site_content(prompt, name, image_urls=None):
             "body": str(value.get("body") or "")[:12000], "button_text": str(value.get("button_text") or "")[:50],
             "button_url": str(value.get("button_url") or "")[:500], "accent": accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else "#e5b94f",
             "sections": sections}
-    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as exc:
-        print("[WEBSITE BUILDER] AI draft unavailable: " + type(exc).__name__, flush=True)
+    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError, RuntimeError) as exc:
+        detail = ""
+        if isinstance(exc, requests.HTTPError) and exc.response is not None:
+            detail = " HTTP " + str(exc.response.status_code) + ": " + exc.response.text[:500]
+        print("[WEBSITE BUILDER] AI draft unavailable: " + type(exc).__name__ + ": " + str(exc)[:500] + detail, flush=True)
         return {}
 
 def slugify(value):
