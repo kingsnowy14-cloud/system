@@ -158,8 +158,23 @@ async def dashboard_slash_command_check(interaction):
         else:
             await interaction.response.send_message(message, ephemeral=True)
         return False
+    command_key = f"slash:/{command.qualified_name}"
+    if command_key in set(guild_cfg.get("disabled_commands", [])):
+        message = f"Der Slash-Befehl /{command.qualified_name} wurde in den Dashboard-Einstellungen deaktiviert."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+        return False
     cog = getattr(command, "binding", None)
     module_name = cog.__class__.__name__ if cog is not None else None
+    if module_name and module_name in set(guild_cfg.get("disabled_modules", [])):
+        message = f"Das Modul {module_name} wurde in den Dashboard-Einstellungen deaktiviert."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+        return False
     premium_feature = {"SecurityTools": "security", "EventTools": "automation"}.get(module_name)
     # Seasonal slash commands are available without a premium feature flag.
     if premium_feature and not guild_has_feature(guild_config(interaction.guild_id), premium_feature):
