@@ -79,11 +79,6 @@ footer{border-top-color:#1b4560;color:#7895ac}
 </div>
 <div class="type-help" id="type-help"><b>Link — for websites and online content</b>Send people directly to your website, online store, social profile, digital menu, or sign-up page.</div>
 <div id="dynamic-fields"><div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
-<div class="field transparency-setting">
-<label for="transparency">Background transparency <strong id="transparency-value">0%</strong></label>
-<input id="transparency" type="range" min="0" max="100" step="5" value="0">
-<p class="setting-help">0% = solid background · 100% = fully transparent. The QR code itself always keeps a white background for reliable scanning.</p>
-</div>
 <button class="primary" id="generate">Create QR code →</button><p class="error" id="error" role="alert"></p>
 </div>
 <aside class="card preview">
@@ -115,11 +110,10 @@ const typeDescriptions={
  phone:"<b>Phone — call with one tap</b>Opens the phone number on a smartphone, making it easy to call you. Ideal for business cards, vehicles, shops, and service signs."
 };
 document.querySelectorAll(".type").forEach(button=>button.addEventListener("click",()=>{kind=button.dataset.kind;document.querySelectorAll(".type").forEach(b=>b.classList.toggle("active",b===button));fields.innerHTML=templates[kind];document.getElementById("type-help").innerHTML=typeDescriptions[kind];document.getElementById("error").style.display="none";}));
-document.getElementById("transparency").addEventListener("input",e=>{document.getElementById("transparency-value").textContent=e.target.value+"%";});
 document.getElementById("generate").addEventListener("click",async()=>{
  const button=document.getElementById("generate"),error=document.getElementById("error");
  const value=id=>document.getElementById(id)?.value||"";
- const payload={kind,transparency:Number(value("transparency")||0)};
+ const payload={kind};
  ["value","ssid","password","security","email","subject","body","phone"].forEach(key=>{if(document.getElementById(key))payload[key]=value(key);});
  button.disabled=true;button.textContent="Creating your QR code …";error.style.display="none";
  try{
