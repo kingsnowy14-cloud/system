@@ -253,14 +253,19 @@ async function useInternetTemplate(item){
  const credit=$('sourceCredit');
  credit.textContent='Lade Bild und erstelle detailreiche Konturzeichnung …';
  try{
-  const im=new Image();im.src='/api/openverse-image?id='+encodeURIComponent(item.id);
+  const im=new Image();im.src='/api/openverse-image?id='+encodeURIComponent(item.id)+'&full=1';
   await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(new Error('Bild konnte nicht geladen werden'))});
   const maxW=Math.min(canvas.width,1500),scale=Math.min(maxW/im.width,canvas.height/im.height),w=Math.max(1,Math.round(im.width*scale)),h=Math.max(1,Math.round(im.height*scale));
   const temp=document.createElement('canvas');temp.width=w;temp.height=h;const tg=temp.getContext('2d',{willReadFrequently:true});tg.drawImage(im,0,0,w,h);
   const src=tg.getImageData(0,0,w,h),gray=new Uint8Array(w*h),out=tg.createImageData(w,h);
   for(let i=0;i<w*h;i++){const k=i*4;gray[i]=Math.round(src.data[k]*.299+src.data[k+1]*.587+src.data[k+2]*.114)}
-  const threshold=48;
-  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;const gx=-gray[i-w-1]+gray[i-w+1]-2*gray[i-1]+2*gray[i+1]-gray[i+w-1]+gray[i+w+1];const gy=-gray[i-w-1]-2*gray[i-w]-gray[i-w+1]+gray[i+w-1]+2*gray[i+w]+gray[i+w+1];const edge=Math.min(255,Math.hypot(gx,gy));const v=edge>threshold?18:255;const k=i*4;out.data[k]=out.data[k+1]=out.data[k+2]=v;out.data[k+3]=255}
+  /* Cleaner ink extraction: adaptive local contrast, crisp black contours and white paper. */
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+   const i=y*w+x,gx=-gray[i-w-1]+gray[i-w+1]-2*gray[i-1]+2*gray[i+1]-gray[i+w-1]+gray[i+w+1],gy=-gray[i-w-1]-2*gray[i-w]-gray[i-w+1]+gray[i+w-1]+2*gray[i+w]+gray[i+w+1],edge=Math.hypot(gx,gy);
+   const local=(gray[i-w-1]+gray[i-w]+gray[i-w+1]+gray[i-1]+gray[i]+gray[i+1]+gray[i+w-1]+gray[i+w]+gray[i+w+1])/9;
+   const contrast=Math.abs(gray[i]-local),ink=edge>58||contrast>27;
+   const k=i*4,v=ink?12:255;out.data[k]=out.data[k+1]=out.data[k+2]=v;out.data[k+3]=255;
+  }
   snapshot();ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.putImageData(out,Math.round((canvas.width-w)/2),Math.round((canvas.height-h)/2));
   $('projectName').textContent=(item.title||'Internet-Vorlage').slice(0,42);
   const license=(item.license||'').toUpperCase(),creator=item.creator||'Urheber nicht angegeben',url=item.foreign_landing_url||'https://openverse.org/';
