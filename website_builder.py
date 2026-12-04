@@ -257,8 +257,8 @@ def editor_page(project, message=""):
     .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
     .preview-bar{{height:42px;flex:0 0 42px;background:#111a2b;color:#b8c8df;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.78rem}}
      .preview-frame{{width:100%;height:100%;flex:1;min-height:0;border:0;background:white}}
-    .page-toolbar{{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 12px;padding:10px 14px;flex-wrap:wrap}}
-    .page-toolbar p{{margin:2px 0 0}}.page-tabs-top{{display:flex;gap:7px;flex-wrap:wrap;align-items:center}}
+    .page-toolbar{{position:sticky;top:8px;z-index:40;display:flex;align-items:center;justify-content:flex-end;gap:14px;margin:0 0 12px;padding:10px 14px;flex-wrap:wrap;background:rgba(12,19,33,.96);backdrop-filter:blur(16px)}}.page-toolbar-label{{margin-right:auto}}.page-toolbar-label p{{margin:2px 0 0}}
+    .page-toolbar p{{margin:2px 0 0}}.page-tabs-top{{display:flex;gap:7px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-left:auto}}
     .page-tabs-top button{{margin:0;padding:8px 13px;border-radius:999px;white-space:nowrap}}
     .page-tabs-top button.active{{background:linear-gradient(120deg,#49e5ff,#9d8bff);color:#071321;border:0;font-weight:850}}
     .inspector{{max-height:none}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
