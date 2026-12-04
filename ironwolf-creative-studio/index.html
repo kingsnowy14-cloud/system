@@ -231,7 +231,6 @@ document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>applyTempl
   t.lines.forEach((line,i)=>{const x=t.x,y=t.y+i*t.lineHeight;g.save();g.shadowBlur=0;g.shadowColor='transparent';
    if(t.effect==='outline'){g.lineWidth=Math.max(3,t.size*.09);g.strokeStyle=t.accent;g.strokeText(line,x,y)}
    else if(t.effect==='shadow'){g.shadowColor='rgba(0,0,0,.75)';g.shadowBlur=Math.max(5,t.size*.16);g.shadowOffsetX=t.size*.06;g.shadowOffsetY=t.size*.08}
-   else if(t.effect==='neon'){g.shadowColor=t.color;g.shadowBlur=Math.max(12,t.size*.35);g.strokeStyle=t.accent;g.lineWidth=Math.max(1,t.size*.025);g.strokeText(line,x,y)}
    if(t.effect==='gradient'){const width=Math.max(t.size*2,g.measureText(line).width),gr=g.createLinearGradient(x-width/2,y-t.size/2,x+width/2,y+t.size/2);gr.addColorStop(0,t.color);gr.addColorStop(1,t.accent);g.fillStyle=gr}else g.fillStyle=t.color;
    g.fillText(line,x,y);g.restore()
   });g.restore()
@@ -242,7 +241,7 @@ document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>applyTempl
   const value=$('textDraft').value.trim();if(!value||!pendingTextPoint)return;
   const before=canvas.toDataURL(),size=+$('fontSize').value,lines=value.split(/\n/),lineHeight=size*1.18;
   const weight=$('fontWeight')?.value||'800',slant=$('fontStyle')?.value||'normal',family=$('fontFamily').value,effect=$('textEffect')?.value||'none';
-  const t={base:before,x:pendingTextPoint.x,y:pendingTextPoint.y,lines,size,lineHeight,font:slant+' '+weight+' '+size+'px "'+family+'"',align:$('textAlign').value,effect,accent:$('textAccent').value,color:color()};
+  const t={base:before,x:pendingTextPoint.x,y:pendingTextPoint.y,lines,size,lineHeight,font:slant+' '+weight+' '+size+'px "'+family+'"',align:$('textAlign').value,effect,accent:$('gradientColor').value,color:color()};
   originalInsert();lastText=t;window.iwMoveLatestText=t;
  };
  canvas.addEventListener('pointerdown',e=>{
