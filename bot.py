@@ -12303,6 +12303,7 @@ async def ironwolf_guild_directory_on_remove(guild):
 _SITE_ANALYTICS_CHANNEL_ID = 1566196935667359754
 _SITE_ANALYTICS_MESSAGE_KEY = "ironwolf_site_analytics_message_id"
 _site_analytics_report_task = None
+_site_uptime_monitor_task = None
 
 
 def _site_analytics_query(site, hours, legacy_dashboard=False):
@@ -12375,114 +12376,256 @@ def _site_analytics_series(site, period):
     return buckets
 
 
-def _build_site_analytics_chart(period):
-    from PIL import Image, ImageDraw, ImageFont
+_UPTIME_SITES = [
+    ("dashboard", "Dashboard", "https://ironwolf-bot.up.railway.app/"),
+    ("qr", "QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
+    ("creative", "Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
+]
+_UPTIME_DB = str(data_path("ironwolf_uptime.sqlite3"))
+
+
+def _uptime_init():
+    with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS checks (
+            site TEXT NOT NULL, checked_at TEXT NOT NULL, is_up INTEGER NOT NULL,
+            PRIMARY KEY(site, checked_at)
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL
+        )""")
+        conn.execute(
+            "INSERT OR IGNORE INTO meta(key,value) VALUES('measurement_started',?)",
+            (datetime.now(timezone.utc).isoformat(timespec="seconds"),),
+        )
+        conn.commit()
+
+
+def _uptime_probe(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "IronWolf-Uptime/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return 200 <= response.status < 400
+    except Exception:
+        return False
+
+
+def _uptime_record(site, checked_at, is_up):
+    with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO checks(site,checked_at,is_up) VALUES(?,?,?)",
+            (site, checked_at, int(is_up)),
+        )
+        conn.commit()
+
+
+def _uptime_snapshot(site, hours):
     now = datetime.now(timezone.utc)
-    sites = [
-        ("dashboard", "Dashboard", (80, 170, 255)),
-        ("qr", "QR Studio", (65, 205, 150)),
-        ("creative", "Creative Studio", (190, 130, 255)),
-    ]
-    series = [(name, label, color, _site_analytics_series(name, period))
-              for name, label, color in sites]
-    width, height = 1200, 620
-    image = Image.new("RGB", (width, height), (19, 23, 32))
+    cutoff = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
+    with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
+        rows = conn.execute(
+            "SELECT checked_at,is_up FROM checks WHERE site=? AND checked_at>=? ORDER BY checked_at",
+            (site, cutoff),
+        ).fetchall()
+        started = conn.execute(
+            "SELECT value FROM meta WHERE key='measurement_started'"
+        ).fetchone()
+    samples = []
+    for stamp, ok in rows:
+        try:
+            samples.append((datetime.fromisoformat(stamp), bool(ok)))
+        except (TypeError, ValueError):
+            pass
+    if not samples:
+        return {"availability": None, "online_since": None, "outages": 0,
+                "downtime": 0, "longest": 0, "last_outage": None,
+                "samples": 0, "started": started[0] if started else None}
+    availability = 100.0 * sum(ok for _, ok in samples) / len(samples)
+    # A downtime incident is counted only when at least four consecutive
+    # one-minute checks fail, matching the requested 4-minute threshold.
+    incidents = []
+    run_start = None
+    run_len = 0
+    for stamp, ok in samples:
+        if not ok:
+            if run_start is None:
+                run_start = stamp
+            run_len += 1
+        elif run_start is not None:
+            if run_len >= 4:
+                incidents.append((run_start, stamp, run_len))
+            run_start, run_len = None, 0
+    if run_start is not None and run_len >= 4:
+        incidents.append((run_start, now, run_len))
+    # Online since the most recent failed check, or since monitoring began.
+    last_down = next((stamp for stamp, ok in reversed(samples) if not ok), None)
+    last_up = next((stamp for stamp, ok in reversed(samples) if ok), None)
+    online_since = last_up if last_down is None or (last_up and last_up > last_down) else None
+    downtime = sum(max(0, (end - start).total_seconds()) for start, end, _ in incidents)
+    longest = max((duration for _, _, duration in incidents), default=0) * 60
+    last_outage = incidents[-1] if incidents else None
+    return {
+        "availability": availability, "online_since": online_since,
+        "outages": len(incidents), "downtime": downtime, "longest": longest,
+        "last_outage": last_outage, "samples": len(samples),
+        "started": started[0] if started else None,
+    }
+
+
+def _fmt_duration(seconds):
+    seconds = max(0, int(seconds))
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    if days:
+        return f"{days}d {hours}h {minutes}m"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def _fmt_ago(stamp):
+    if not stamp:
+        return "Noch keine"
+    delta = datetime.now(timezone.utc) - stamp
+    return "gerade eben" if delta.total_seconds() < 60 else f"vor {_fmt_duration(delta.total_seconds())}"
+
+
+def _build_site_analytics_chart(period):
+    now = datetime.now(timezone.utc)
+    count = {"24h": 24, "7d": 7, "30d": 30}.get(period, 30)
+    step = timedelta(hours=1) if period == "24h" else timedelta(days=1)
+    labels = [now - (count - 1 - i) * step for i in range(count)]
+    width, height = 1200, 520
+    image = Image.new("RGB", (width, height), (17, 22, 30))
     draw = ImageDraw.Draw(image)
     try:
-        title_font = ImageFont.truetype("DejaVuSans-Bold.ttf",  thirty := 30)
-        label_font = ImageFont.truetype("DejaVuSans.ttf", 18)
-        small_font = ImageFont.truetype("DejaVuSans.ttf", 14)
+        title = ImageFont.truetype("DejaVuSans-Bold.ttf", 30)
+        label = ImageFont.truetype("DejaVuSans.ttf", 17)
+        small = ImageFont.truetype("DejaVuSans.ttf", 13)
     except OSError:
-        title_font = label_font = small_font = ImageFont.load_default()
-    draw.text((42, 28), "IRONWOLF · WEBSITE TRAFFIC", font=title_font, fill=(245, 247, 250))
-    subtitle = {"24h": "Aufrufe pro Stunde · letzte 24 Stunden",
-                "7d": "Aufrufe pro Tag · letzte 7 Tage",
-                "30d": "Aufrufe pro Tag · letzte 30 Tage"}[period]
-    draw.text((44, 75), subtitle, font=label_font, fill=(165, 175, 190))
-    left, top, right, bottom = 78, 145, 1150, 520
-    max_value = max([v for _, _, _, values in series for v in values] + [1])
-    scale_max = max(1, int(max_value * 1.18))
-    for tick in range(5):
-        y = bottom - (bottom - top) * tick / 4
-        value = scale_max * tick / 4
-        draw.line((left, y, right, y), fill=(48, 56, 70), width=1)
-        draw.text((24, y - 9), f"{value:.0f}", font=small_font, fill=(145, 155, 170))
-    count = len(series[0][3])
-    group_width = (right - left) / count
-    bar_width = max(3, min(15, group_width * 0.19))
-    for index in range(count):
-        center = left + group_width * (index + 0.5)
-        for series_index, (_, _, color, values) in enumerate(series):
-            value = values[index]
-            bar_height = (bottom - top) * value / scale_max
-            x = center + (series_index - 1) * (bar_width + 3)
-            draw.rounded_rectangle(
-                (x, bottom - bar_height, x + bar_width, bottom),
-                radius=3, fill=color,
-            )
-        if count <= 7 or index % (3 if count == 24 else 5) == 0 or index == count - 1:
+        title = label = small = ImageFont.load_default()
+    draw.text((42, 26), "IRONWOLF  /  UPTIME HISTORY", font=title, fill=(242,246,250))
+    draw.text((44, 70), {"24h":"Letzte 24 Stunden","7d":"Letzte 7 Tage","30d":"Letzte 30 Tage"}[period],
+              font=label, fill=(157,170,184))
+    row_y = [145, 245, 345]
+    colors = {"up":(69,190,126), "partial":(238,183,74), "down":(221,82,82), "none":(65,75,89)}
+    for (site, name, url), y in zip(_UPTIME_SITES, row_y):
+        draw.text((45,y-28), name, font=label, fill=(230,235,241))
+        width_bar = 1060 / count
+        with sqlite3.connect(_UPTIME_DB, timeout=10) as conn:
             if period == "24h":
-                label = f"{index:02d}h"
+                start = now - timedelta(hours=24)
+                rows = conn.execute(
+                    "SELECT checked_at,is_up FROM checks WHERE site=? AND checked_at>=? ORDER BY checked_at",
+                    (site,start.isoformat(timespec="seconds")),
+                ).fetchall()
+                buckets=[[] for _ in range(count)]
+                for stamp,ok in rows:
+                    try:
+                        idx=int((datetime.fromisoformat(stamp)-start).total_seconds()//3600)
+                        if 0<=idx<count: buckets[idx].append(bool(ok))
+                    except Exception: pass
             else:
-                label = (now - (count - 1 - index) * timedelta(days=1)).strftime("%d.%m")
-            draw.text((center - 18, bottom + 12), label, font=small_font, fill=(165, 175, 190))
-    legend_y = 570
-    x = 420
-    for _, label, color, _ in series:
-        draw.rounded_rectangle((x, legend_y, x + 18, legend_y + 12), radius=3, fill=color)
-        draw.text((x + 26, legend_y - 4), label, font=label_font, fill=(225, 230, 238))
-        x += 230
-    output = io.BytesIO()
-    image.save(output, format="PNG", optimize=True)
-    output.seek(0)
-    return output
+                start_day=(now-timedelta(days=count-1)).date()
+                rows=conn.execute(
+                    "SELECT checked_at,is_up FROM checks WHERE site=? AND checked_at>=? ORDER BY checked_at",
+                    (site,datetime.combine(start_day,datetime.min.time(),tzinfo=timezone.utc).isoformat()),
+                ).fetchall()
+                buckets=[[] for _ in range(count)]
+                for stamp,ok in rows:
+                    try:
+                        idx=(datetime.fromisoformat(stamp).date()-start_day).days
+                        if 0<=idx<count: buckets[idx].append(bool(ok))
+                    except Exception: pass
+        for idx, samples in enumerate(buckets):
+            if not samples: color=colors["none"]
+            else:
+                ratio=sum(samples)/len(samples)
+                color=colors["up"] if ratio>=0.995 else colors["partial"] if ratio>=0.90 else colors["down"]
+            x=70+idx*width_bar
+            draw.rounded_rectangle((x,y,x+max(2,width_bar-3),y+34),radius=6,fill=color)
+        draw.text((70,y+42), labels[0].strftime("%d.%m %Hh" if period=="24h" else "%d.%m"),
+                  font=small,fill=(139,151,166))
+        draw.text((1065,y+42), labels[-1].strftime("%d.%m %Hh" if period=="24h" else "%d.%m"),
+                  font=small,fill=(139,151,166))
+    legend_y=475
+    legend=[("Stabil",colors["up"]),("Probleme",colors["partial"]),("Ausfall",colors["down"]),("Keine Daten",colors["none"])]
+    x=330
+    for text_label,color in legend:
+        draw.rounded_rectangle((x,legend_y,x+18,legend_y+14),radius=3,fill=color)
+        draw.text((x+25,legend_y-3),text_label,font=small,fill=(205,213,222))
+        x+=145
+    out=io.BytesIO()
+    image.save(out,format="PNG",optimize=True)
+    out.seek(0)
+    return out
+
+
+async def _site_uptime_monitor():
+    await bot.wait_until_ready()
+    await asyncio.to_thread(_uptime_init)
+    while not bot.is_closed():
+        stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for site,name,url in _UPTIME_SITES:
+            try:
+                is_up=await asyncio.to_thread(_uptime_probe,url)
+                await asyncio.to_thread(_uptime_record,site,stamp,is_up)
+            except Exception as exc:
+                print(f"[SITE UPTIME] {site}: {type(exc).__name__}: {exc}",flush=True)
+        await asyncio.sleep(60)
+
 
 
 def _build_site_analytics_embed(period="30d"):
-    periods = {
-        "24h": (24, "LETZTE 24 STUNDEN", 24, "pro Stunde"),
-        "7d": (168, "LETZTE 7 TAGE", 7, "pro Tag"),
-        "30d": (720, "LETZTE 30 TAGE", 30, "pro Tag"),
-    }
-    hours, title, divisor, unit = periods.get(period, periods["30d"])
-    embed = discord.Embed(
-        title="🐺 IRONWOLF  |  WEBSITE-ANALYTICS",
-        description=f"📊 **{title}**  ·  Aufrufe im gewählten Zeitraum",
-        color=discord.Color.from_rgb(139, 205, 72),
+    period_title={"24h":"LETZTE 24 STUNDEN","7d":"LETZTE 7 TAGE","30d":"LETZTE 30 TAGE"}.get(period,"LETZTE 30 TAGE")
+    embed=discord.Embed(
+        title="🐺 IRONWOLF  |  WEBSITE STATUS",
+        description=f"**{period_title}**  ·  Live-Überwachung aller IronWolf-Websites",
+        color=discord.Color.from_rgb(75,190,125),
         timestamp=datetime.now(timezone.utc),
     )
-    sites = [
-        ("dashboard", "🌐 **Dashboard**", "https://ironwolf-bot.up.railway.app/"),
-        ("qr", "🔳 **QR-Code Studio**", "https://ironwolf-qrcode.up.railway.app/"),
-        ("creative", "🎨 **Creative Studio**", "https://ironwolf-draw-tool.up.railway.app/"),
-    ]
-    total_views = 0
-    total_visitors = 0
-    for site, label, url in sites:
-        views, visitors = _site_analytics_query(
-            site, hours, legacy_dashboard=(site == "dashboard")
-        )
-        total_views += views
-        total_visitors += visitors
-        average = views / divisor
+    total_outages=0
+    for site,name,url in _UPTIME_SITES:
+        s24=_uptime_snapshot(site,24)
+        s7=_uptime_snapshot(site,168)
+        s30=_uptime_snapshot(site,720)
+        current=s24
+        online_since=current["online_since"]
+        if current["samples"] and online_since:
+            online_text=_fmt_duration((datetime.now(timezone.utc)-online_since).total_seconds())
+        elif current["samples"]:
+            online_text="Status wird geprüft"
+        else:
+            online_text="Messung startet"
+        availability=lambda x: f"{x['availability']:.2f}%" if x["availability"] is not None else "Noch keine Daten"
+        incidents=s30["outages"]
+        total_outages+=incidents
+        last=s30["last_outage"]
+        if last:
+            last_text=f"{_fmt_ago(last[0])} · Dauer ca. `{_fmt_duration((last[1]-last[0]).total_seconds())}`"
+        else:
+            last_text="Kein bestätigter Ausfall"
         embed.add_field(
-            name=f"{label}  ·  [Öffnen ↗]({url})",
+            name=f"🟢  {name}  ·  [Website öffnen ↗]({url})",
             value=(
-                f"**{views:,}** Aufrufe     ·     **{visitors:,}** Besucher\n"
-                f"Ø **{average:,.1f}** Aufrufe {unit}"
+                f"🕒 **Online seit:** `{online_text}`\n"
+                f"📶 **Verfügbarkeit:** 24 Std. `{availability(s24)}`  ·  7 Tage `{availability(s7)}`  ·  30 Tage `{availability(s30)}`\n"
+                f"⚠️ **Ausfälle (30 Tage):** `{incidents}`  ·  zusammen `{_fmt_duration(s30['downtime'])}`  ·  längster `{_fmt_duration(s30['longest'])}`\n"
+                f"🛠️ **Letzter Ausfall:** {last_text}"
             ),
             inline=False,
         )
+    with sqlite3.connect(_UPTIME_DB,timeout=10) as conn:
+        row=conn.execute("SELECT value FROM meta WHERE key='measurement_started'").fetchone()
+    started=datetime.fromisoformat(row[0]) if row else datetime.now(timezone.utc)
+    days=max(0,(datetime.now(timezone.utc)-started).days)
+    embed.set_image(url="attachment://ironwolf_website_traffic.png")
     embed.add_field(
-        name="🏆 **ALLE WEBSITES ZUSAMMEN**",
-        value=(
-            f"**{total_views:,}** Aufrufe     ·     **{total_visitors:,}** Besucher-Summen\n"
-            f"Ø **{total_views / divisor:,.1f}** Aufrufe {unit}"
-        ),
+        name="📋 GESAMTSTATUS",
+        value=f"**{len(_UPTIME_SITES)} Websites** überwacht  ·  **{total_outages}** bestätigte Ausfälle (30 Tage)\nMessung seit `{days} Tag(en)`  ·  Aussetzer unter 4 Minuten zählen nicht als Ausfall",
         inline=False,
     )
-    embed.set_image(url="attachment://ironwolf_website_traffic.png")
-    embed.set_footer(text="Besucherzahlen = anonyme Browser-Kennungen · Stand")
+    embed.set_footer(text="Automatische HTTP-Prüfung jede Minute · Grau = noch keine Messdaten")
     return embed
 
 
@@ -12604,6 +12747,9 @@ async def _site_analytics_report_loop():
 @bot.listen("on_ready")
 async def start_site_analytics_reporter():
     global _site_analytics_report_task
+    global _site_uptime_monitor_task
+    if _site_uptime_monitor_task is None or _site_uptime_monitor_task.done():
+        _site_uptime_monitor_task = asyncio.create_task(_site_uptime_monitor(), name="ironwolf-site-uptime-monitor")
     if _site_analytics_report_task is None or _site_analytics_report_task.done():
         saved_period = data.get("ironwolf_site_analytics_period", "30d")
         if saved_period not in {"24h", "7d", "30d"}:
