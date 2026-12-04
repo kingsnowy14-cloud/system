@@ -70,7 +70,7 @@ footer{border-top-color:#1b4560;color:#7895ac}
 <body>
 <header><div class="shell nav"><a class="brand" href="/"><div class="wolf">🐺</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>IRONWOLF STUDIOS</small></div></a><a class="navlink" href="#generator">QR DESIGN STUDIO</a></div></header>
 <main class="shell">
-<section class="hero"><div class="eyebrow">✦ YOUR QR. YOUR STYLE. YOUR BRAND.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Describe your idea and get custom artwork with your real, scannable QR code clearly placed in the center.</p></section>
+<section class="hero"><div class="eyebrow">✦ YOUR QR. YOUR STYLE. YOUR BRAND.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Describe your style and get a custom-designed, fully scannable QR code.</p></section>
 <section class="workspace" id="generator">
 <div class="card formcard">
 <div class="cardhead"><h2>Create your QR code</h2><span class="step">01 / CREATE</span></div>
@@ -80,21 +80,21 @@ footer{border-top-color:#1b4560;color:#7895ac}
 <div id="dynamic-fields"><div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
 <div class="chat">
 <div class="chathead"><div class="chaticon">✦</div><div><b>IronWolf Design Studio</b><small>Describe how you want your QR code to look</small></div></div>
-<p>Describe your desired theme. Custom artwork is created for you, then IronWolf places your scannable QR code in the center.</p>
-<div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Describe your design..."><button id="apply-design" type="button">Apply</button></div>
-<div class="chips"><button class="chip" type="button" data-prompt="Cooles Dinosaurier-Design, Urzeit-Dschungel, kräftiges Dino-Grün">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristisches Raumschiff-Design, metallisch, Sci-Fi">🚀 Raumschiff</button><button class="chip" type="button" data-prompt="Weltraum-Design mit Galaxie, Sternen und kosmischem Violett">🌌 Weltraum</button><button class="chip" type="button" data-prompt="Cyberpunk Neon-Design, futuristisch und leuchtend">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy Drachen-Design, mystisch und magisch">🐉 Fantasy</button></div>
+<p>Choose a theme or describe your own. IronWolf styles the QR pattern, colors, frame, and details while keeping it scannable.</p>
+<div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Describe your QR style..."><button id="apply-design" type="button">Apply</button></div>
+<div class="chips"><button class="chip" type="button" data-prompt="Dinosaur theme, prehistoric jungle, deep greens, organic details">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristic spaceship theme, metallic panels, sci-fi details">🚀 Raumschiff</button><button class="chip" type="button" data-prompt="Outer space theme, stars, galaxies, cosmic violet">🌌 Weltraum</button><button class="chip" type="button" data-prompt="Cyberpunk neon theme, futuristic lines, electric cyan">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy dragon theme, mystical symbols, enchanted gold">🐉 Fantasy</button></div>
 <div class="chatreply" id="chat-reply" aria-live="polite"></div>
 </div>
 <button class="primary" id="generate">✦ Branded QR-Code generieren →</button><p class="error" id="error" role="alert"></p>
 </div>
 <aside class="card preview">
 <div class="cardhead"><h2>Your preview</h2><span class="step">02 / PREVIEW</span></div>
-<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your design will appear here</b><p>Enter your content and describe your design to get started.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
-<p class="privacy">Custom artwork · Made with IronWolf</p>
+<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your QR design will appear here</b><p>Enter your content and choose a theme to get started.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
+<p class="privacy">Custom QR styling · Made with IronWolf</p>
 </aside>
 </section>
 <section class="features">
-<div class="feature"><i>🐺</i><b>Your IronWolf branding</b><p>Custom background artwork tailored to your description.</p></div><div class="feature"><i>✦</i><b>Design studio</b><p>Your design is turned into custom artwork while your QR code stays separate and scannable.</p></div><div class="feature"><i>↓</i><b>Scannable & downloadable</b><p>Includes a clear footer and a small dashboard QR code in your PNG.</p></div>
+<div class="feature"><i>🐺</i><b>Your IronWolf branding</b><p>Theme-based colors, patterns, borders, and decorative details.</p></div><div class="feature"><i>✦</i><b>Design studio</b><p>Your QR pattern, frame, colors, and accents are styled together — no background image.</p></div><div class="feature"><i>↓</i><b>Scannable & downloadable</b><p>Includes a clear footer and a small dashboard QR code in your PNG.</p></div>
 </section>
 </main>
 <footer><div class="shell foot"><span>© 2026 IronWolf Studios · IronWolf QR</span><span>MADE WITH IRONWOLF STUDIOS</span></div></footer>
@@ -112,7 +112,7 @@ const typeDescriptions={
  url:"<b>Link — for websites and online content</b>Send people directly to your website, online store, social profile, digital menu, or sign-up page.",
  text:"<b>Text – für Infos, Hinweise und Messageen</b>Zeigt nach dem Scannen einen gespeicherten Text: zum Beispiel Öffnungszeiten, eine kurze Anleitung, Kontaktdaten oder eine persönliche Message.",
  wifi:"<b>Wi-Fi — make connecting easy</b>Besucher scannen den Code und können dem WLAN beitreten, ohne Netzwerkname und Password selbst einzutippen. Ideal für Zuhause, Cafés, Hotels und Büros.",
- email:"<b>Email — make it easy to get in touch</b>Öffnet eine vorbereitete E-Mail an dich – auf Wunsch schon mit Subject und Message. Praktisch für Support, Anfragen oder Feedback.",
+ email:"<b>Email — make it easy to get in touch</b>Opens a pre-addressed email, optionally with a subject and message. Ideal for support, enquiries, and feedback.",
  phone:"<b>Phone — call with one tap</b>Öffnet die Phone number im Smartphone, damit man dich mit einem Tipp anrufen kann. Gut für Visitenkarten, Fahrzeuge, Geschäfte oder Service-Schilder."
 };
 document.querySelectorAll(".type").forEach(button=>button.addEventListener("click",()=>{kind=button.dataset.kind;document.querySelectorAll(".type").forEach(b=>b.classList.toggle("active",b===button));fields.innerHTML=templates[kind];document.getElementById("type-help").innerHTML=typeDescriptions[kind];document.getElementById("error").style.display="none";}));
