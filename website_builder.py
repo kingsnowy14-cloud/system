@@ -109,6 +109,8 @@ def init_db():
             conn.execute("ALTER TABLE projects ADD COLUMN background_url TEXT NOT NULL DEFAULT ''")
         if "background_color" not in columns:
             conn.execute("ALTER TABLE projects ADD COLUMN background_color TEXT NOT NULL DEFAULT '#0b1020'")
+        if "brand_url" not in columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN brand_url TEXT NOT NULL DEFAULT 'https://ironwolf-bot.up.railway.app'")
 
 def csrf_token():
     if "csrf" not in session:
@@ -226,6 +228,8 @@ def editor_page(project, message=""):
         <textarea id="ai-prompt" placeholder="z. B. Erstelle eine moderne Startseite mit großem Hero, drei Services und Kontaktbereich …"></textarea>
         <button type="button" id="ai-apply" style="width:100%">✦ Mit KI bearbeiten</button>
         <p id="ai-status" class="tiny">Dein KI-Assistent wartet auf deine Anweisung.</p>
+        <button type="button" class="secondary" id="discord-analyze" style="width:100%">◎ Discord-Server analysieren & 3 Vorlagen</button>
+        <p id="discord-analysis-status" class="tiny">Analysiert Servername, Rollen und öffentliche Kanalstruktur.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
         <h2>Seitenbereiche</h2><div id="section-list"></div>
         <button type="button" class="secondary" id="add-section" style="width:100%">+ Bereich hinzufügen</button>
@@ -243,6 +247,8 @@ def editor_page(project, message=""):
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Hintergrund</h2>
         <label>Hintergrundfarbe</label><input name="background_color" type="color" value="{html.escape(project['background_color'] or '#0b1020', quote=True)}">
         <label>Bild als Hintergrund</label><input name="background_url" id="background-url" value="{html.escape(project['background_url'] or '', quote=True)}" placeholder="https://…">
+        <label>IronWolf Studios-Link (Zieladresse)</label><input name="brand_url" value="{html.escape(project['brand_url'] or 'https://ironwolf-bot.up.railway.app', quote=True)}" placeholder="https://…">
+        <p class="tiny">Der Markenname „IronWolf Studios“ bleibt immer sichtbar.</p>
         <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
         <p class="tiny">PNG, JPG oder WebP · maximal 10 MB</p>
         <button type="submit" style="width:100%">Änderungen speichern</button>
@@ -264,6 +270,14 @@ def editor_page(project, message=""):
       }})}}
       document.getElementById('add-section').onclick=()=>{{sections.push({{type:'text',heading:'Neuer Bereich',text:'Dein Inhalt',image_url:''}});draw()}};
       form.onsubmit=()=>field.value=JSON.stringify(sections);
+      document.getElementById('discord-analyze').onclick=async()=>{{
+        const status=document.getElementById('discord-analysis-status'),btn=document.getElementById('discord-analyze');
+        btn.disabled=true;status.textContent='Discord-Server wird analysiert …';
+        try{{const res=await fetch('/project/{project['id']}/analyze-discord',{{headers:{{'X-CSRF-Token':'{csrf}'}}}});const data=await res.json();if(!res.ok)throw new Error(data.error||'Analyse fehlgeschlagen');
+          document.getElementById('ai-prompt').value='Erstelle drei klar unterschiedliche, vollständig bearbeitbare Website-Vorlagen für diesen Discord-Server. Berücksichtige Servername, Rollen und Kanäle: '+JSON.stringify(data.analysis)+'. Vorlage 1: Community/Welcome, Vorlage 2: Gaming/Events, Vorlage 3: modern-professionelles Portal. Gib mir drei unterscheidbare Entwürfe.';
+          status.textContent='Serveranalyse fertig: '+data.analysis.channels.length+' Kanäle und '+data.analysis.roles.length+' Rollen erkannt. Starte jetzt die KI für die drei Vorschläge.';
+        }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
+      }};
       document.getElementById('ai-apply').onclick=async()=>{{
         const prompt=document.getElementById('ai-prompt').value.trim(),status=document.getElementById('ai-status'),btn=document.getElementById('ai-apply');
         if(!prompt){{status.textContent='Bitte zuerst eine Änderungsanweisung schreiben.';return}}
@@ -309,7 +323,7 @@ def render_site(project, preview=False):
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         blocks.append(f'<section class="card" style="border-top:3px solid {accent}"><h2>{heading}</h2><p style="white-space:pre-wrap">{text}</p>{media}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
-    brand_url = "https://ironwolf-bot.up.railway.app"
+    brand_url = project["brand_url"] if re.match(r"^https://[^\\s]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app"
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
     content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>"""
     return shell(content, project["title"])
@@ -455,10 +469,12 @@ def save_project(project_id):
     accent = request.form.get("accent", "#8b7cff")
     background_color = request.form.get("background_color", "#0b1020")
     background_url = request.form.get("background_url", "").strip()[:1000]
+    brand_url = request.form.get("brand_url", "https://ironwolf-bot.up.railway.app").strip()[:500]
     if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", background_color): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
     if background_url and not background_url.startswith("/uploads/"): abort(400)
+    if not re.match(r"^https://[^\\s]+$", brand_url): abort(400)
     try:
         sections = json.loads(request.form.get("sections_json", "[]"))
         if not isinstance(sections, list): raise ValueError()
@@ -474,10 +490,27 @@ def save_project(project_id):
     except (ValueError, TypeError):
         abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
-        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,background_color=?,background_url=?,updated_at=?,sections_json=?
+        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,background_color=?,background_url=?,brand_url=?,updated_at=?,sections_json=?
             WHERE id=? AND guild_id=? AND owner_id=?""",
-            (title,subtitle,body,button_text,button_url,accent,background_color,background_url,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),project_id,session["guild_id"],session["user_id"]))
+            (title,subtitle,body,button_text,button_url,accent,background_color,background_url,brand_url,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),project_id,session["guild_id"],session["user_id"]))
     return editor_page(project_for(project_id), "Änderungen gespeichert.")
+
+@app.route("/project/<int:project_id>/analyze-discord", methods=["GET"])
+def analyze_discord_project(project_id):
+    gate = require_login()
+    if gate: return jsonify({"error": "Bitte zuerst anmelden."}), 401
+    project_for(project_id)
+    supplied = request.headers.get("X-CSRF-Token", "")
+    if not secrets.compare_digest(supplied, session.get("csrf", "")):
+        return jsonify({"error": "Sicherheitsprüfung fehlgeschlagen."}), 400
+    try:
+        response = requests.get(BOT_API + "/internal/website-builder/guild/" + str(session.get("guild_id")) + "/analysis",
+            headers={"Authorization": "Bearer " + BOT_TOKEN}, timeout=12)
+        response.raise_for_status()
+        return jsonify({"analysis": response.json()})
+    except (requests.RequestException, ValueError):
+        return jsonify({"error": "Discord-Serverdaten konnten nicht geladen werden. Prüfe, ob IronWolf online ist."}), 503
+
 
 @app.route("/project/<int:project_id>/ai-edit", methods=["POST"])
 def ai_edit_project(project_id):
