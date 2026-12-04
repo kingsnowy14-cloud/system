@@ -79,6 +79,7 @@ _historical_main_server_invite_task = None
 _mainserver_announcement_task = None
 _github_backup_task = None
 _ironwolf_promo_task = None
+_command_sync_retry_task = None
 
 
 async def dashboard_command_enabled(guild_id, key):
@@ -10814,8 +10815,54 @@ async def ironwolf_presence_rotation():
         await asyncio.sleep(delay)
 
 
+async def _retry_application_command_sync():
+    """Keep retrying Discord application-command sync until the API accepts it."""
+    delay = 5
+    while not getattr(bot, "_application_command_sync_ok", False):
+        await asyncio.sleep(delay)
+        if not bot.is_ready():
+            delay = min(delay * 2, 300)
+            continue
+        try:
+            global_synced = await bot.tree.sync()
+            guild_total = 0
+            for guild_obj in list(bot.guilds):
+                guild_synced = await bot.tree.sync(guild=guild_obj)
+                guild_total += len(guild_synced)
+            bot._application_command_sync_ok = True
+            print(
+                f"[COMMAND SYNC] Automatic retry succeeded: "
+                f"{len(global_synced)} global and {guild_total} guild commands.",
+                flush=True,
+            )
+            return
+        except Exception as exc:
+            print(
+                f"[COMMAND SYNC] Retry failed; next attempt in {min(delay * 2, 300)}s: "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            delay = min(delay * 2, 300)
+
+
 @bot.event
 async def on_ready():
+    global _command_sync_retry_task
+
+    # Discord may dispatch on_ready again after a gateway reconnect. Avoid
+    # replaying migrations, panel restoration, and one-time cleanup in the
+    # same process; only recover command synchronization when it is pending.
+    if getattr(bot, "_ironwolf_startup_complete", False):
+        print(f"[RECONNECT] Discord connection restored for {bot.user}.", flush=True)
+        if (
+            not getattr(bot, "_application_command_sync_ok", False)
+            and (_command_sync_retry_task is None or _command_sync_retry_task.done())
+        ):
+            _command_sync_retry_task = asyncio.create_task(
+                _retry_application_command_sync(),
+                name="ironwolf-command-sync-retry",
+            )
+        return
 
     migrate_all_guild_configs()
     # Restore persistent temporary-voice owner panels after bot restarts.
@@ -11180,8 +11227,15 @@ async def on_ready():
                 print(f"[COMMAND CLEANUP] Guild cleanup failed for {guild_obj.id}: {type(_cleanup_exc).__name__}: {_cleanup_exc}", flush=True)
         if not bot.guilds and economy_commands:
             print("[ECONOMY] Commands loaded, but no guilds available for guild-scoped sync.", flush=True)
+        bot._application_command_sync_ok = True
     except Exception as exc:
+        bot._application_command_sync_ok = False
         print(f"Could not sync slash commands: {type(exc).__name__}: {exc}", flush=True)
+        if _command_sync_retry_task is None or _command_sync_retry_task.done():
+            _command_sync_retry_task = asyncio.create_task(
+                _retry_application_command_sync(),
+                name="ironwolf-command-sync-retry",
+            )
     print(f"Logged in as {bot.user} (ID: {bot.user.id})")
     # Start the five-step presence rotation once; reconnects must not create duplicates.
     global _PRESENCE_ROTATION_TASK
@@ -11203,6 +11257,28 @@ async def on_ready():
             print(f"Could not start dashboard: {type(exc).__name__}: {exc}", flush=True)
     elif os.getenv("DASHBOARD_ENABLED", "true").strip().lower() not in {"1", "true", "yes", "on"}:
         print("Dashboard disabled: set DASHBOARD_ENABLED=true in Railway Variables.", flush=True)
+
+    # Mark startup complete only when the important extensions/cogs loaded.
+    # If one failed, the next Discord ready event retries the startup sequence.
+    bot._ironwolf_startup_complete = all(
+        getattr(bot, flag, False)
+        for flag in (
+            "_applications_loaded",
+            "_ironwolf_features_loaded",
+            "_absence_system_loaded",
+            "_property_sales_loaded",
+            "_shift_tracker_loaded",
+            "_security_suite_loaded",
+            "_economy_loaded",
+            "_ausweis_loaded",
+        )
+    )
+    print(
+        "[STARTUP] IronWolf initialization "
+        + ("completed; reconnects will use recovery mode." if bot._ironwolf_startup_complete
+           else "partially completed; failed modules will be retried on reconnect."),
+        flush=True,
+    )
 
 
 @bot.tree.error
