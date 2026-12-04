@@ -11995,7 +11995,7 @@ def guild_ai_knowledge(guild_id):
     body = (
         '<span class="pill">IRONWOLF · AI CONTROL</span><h1 style="margin-top:12px">🤖 KI-Assistent & Serverwissen</h1>'
         '<p class="muted">Dieses Wissen gilt nur für diesen Discord-Server. Der KI-Assistent antwortet ausschließlich im ausgewählten öffentlichen Textkanal. Ticket-KI ist nicht verfügbar.</p>'
-        + ('<p class="muted">AI provider: KI-Anbieter API key detected.</p>' if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else '<div class="notice">AI replies are unavailable until GEMINI_API_KEY is added to the Railway service variables.</div>')
+        + ('<p class="muted">KI-Dienst ist eingerichtet.</p>' if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else '<div class="notice">Der KI-Dienst ist derzeit nicht eingerichtet. Bitte wende dich an die Administration.</div>')
         + ('<div class="notice">Einstellungen gespeichert.</div>' if request.args.get("saved") else '')
         + '<section class="card"><h2>KI-Assistent</h2><form method="post">' + _csrf_field()
         + ('<label class="check"><input type="checkbox" name="ai_enabled" value="on"' + (' checked' if cfg.get("ai_enabled_global", guild_has_feature(cfg, "ticket")) else '') + '> KI-Assistent für diesen Server aktivieren</label>' if guild_has_feature(cfg, "ticket") else '<div style="opacity:.48;filter:grayscale(1)"><strong>🔒 Premium Funktion</strong><label class="check"><input type="checkbox" disabled> KI-Assistent für diesen Server aktivieren</label></div>')
