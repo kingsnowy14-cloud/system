@@ -85,6 +85,41 @@ button:hover,.button:hover{filter:brightness(1.12);transform:translateY(-1px);bo
 .site>.card h2{font-size:1.6rem}.site>.card p{font-size:1.02rem;line-height:1.85}
 .footer{border-top:1px solid var(--line);margin-top:60px;padding-top:20px;color:var(--muted);text-align:center;font-size:.82rem}
 @media(max-width:650px){.wrap{padding:18px 14px 45px}nav{align-items:flex-start;margin-bottom:30px;padding:12px}.hero{padding:32px 0}.card{padding:20px;border-radius:16px}.site{margin:18px auto}.site-hero{border-radius:20px}}
+
+/* IronWolf Studio visual refinement */
+::selection{background:rgba(73,229,255,.28);color:#fff}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none;filter:none}
+hr{border:0;border-top:1px solid var(--line)}
+.studio-panel{background:linear-gradient(160deg,rgba(17,27,46,.98),rgba(8,14,26,.98));border-color:rgba(144,178,225,.2);box-shadow:0 18px 50px #0004}
+.studio-panel .eyebrow{font-size:.65rem}
+.studio-panel label{margin:12px 0 6px}
+.studio-panel input,.studio-panel textarea,.studio-panel select{border-radius:10px;background:rgba(4,9,18,.8)}
+.studio-panel button{border-radius:10px}
+.preview-wrap{box-shadow:0 18px 55px #0005}
+.preview-bar{letter-spacing:.04em}
+#ai-chat .card{border-radius:13px;border-color:rgba(73,229,255,.14);background:rgba(14,25,42,.92)}
+#ai-status{min-height:22px}
+#page-tabs .card{border-radius:11px;background:rgba(255,255,255,.025)}
+#page-tabs button{min-height:34px;padding:7px 10px;margin:0;font-size:.78rem}
+#section-list .card{background:rgba(255,255,255,.025);border-radius:12px}
+#section-list button{min-width:36px;padding:8px 11px}
+.template-card{border-radius:22px}
+.site{padding:0 14px 20px}
+.site-hero{min-height:360px;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.site>.card{border-radius:22px;box-shadow:0 18px 55px #0003}
+.site>.card h2{letter-spacing:-.04em}
+.site>.card p{max-width:760px}
+.site-hero .button{margin-top:12px;padding:14px 24px;border-radius:999px}
+.footer a:hover{text-decoration:underline}
+@media(max-width:680px){
+  h1{font-size:clamp(2rem,11vw,3.4rem)}
+  .studio-panel{padding:14px}
+  .preview-bar{font-size:.68rem;padding:0 9px}
+  .site-hero{min-height:300px;padding:48px 18px}
+  .site>.card{padding:22px}
+}
+
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
 """
 
@@ -225,9 +260,9 @@ def editor_page(project, message=""):
     @media(max-width:680px){{.studio{{grid-template-columns:1fr;height:auto}}.preview-wrap{{min-height:65vh}}.preview-frame{{min-height:60vh}}.inspector{{grid-column:auto}}}}
     </style>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-      <div><div class="eyebrow">WEBSITE EDITOR</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
+      <div><div class="eyebrow">IRONWOLF STUDIO · WEBSITE-EDITOR</div><h1 style="font-size:1.6rem;margin:5px 0">{html.escape(project['name'])}</h1></div>
       <div class="row"><span class="pill">{'LIVE' if published else 'ENTWURF'}</span><a class="button secondary" href="/projects">Zurück</a>
-      <form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Veröffentlichung aufheben' if published else 'Publish'}</button></form></div>
+      <form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Veröffentlichung aufheben' if published else 'Website veröffentlichen'}</button></form></div>
     </div>
     {f'<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;border-color:#49e5ff66"><div><strong>Deine Website ist veröffentlicht!</strong><p class="tiny" style="margin:3px 0 0"><a href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">{html.escape(public_url)}</a></p></div><div class="row"><button type="button" class="secondary" id="copy-public-url" data-url="{html.escape(public_url, quote=True)}">Link kopieren</button><a class="button" href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">Website öffnen ↗</a></div></div>' if published else ''}
     {f'<div class="card">{html.escape(message)}</div>' if message else ''}
@@ -237,7 +272,7 @@ def editor_page(project, message=""):
     <input type="hidden" name="pages_json" id="pages-json" value="{html.escape(project['pages_json'] or '[]', quote=True)}">
     <div class="studio">
       <aside class="studio-panel">
-        <div class="eyebrow">AI ASSISTANT</div><h2>Was möchtest du bauen?</h2>
+        <div class="eyebrow">DEIN KI-ASSISTENT</div><h2>Was soll ich ändern?</h2>
         <p class="tiny">Schreibe deine Änderungswünsche wie in Base44. Die KI überarbeitet Inhalte und Seitenbereiche.</p>
         <div id="ai-chat" style="display:flex;flex-direction:column;gap:9px;max-height:34vh;overflow:auto;padding:8px 2px;margin:8px 0"><div class="card" style="padding:11px;margin:0"><strong>IronWolf AI</strong><p class="tiny" style="margin:4px 0 0">Hallo! Ich kann deine komplette Website gestalten. Sag mir einfach, was ich ändern oder neu erstellen soll.</p></div></div>
         <textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
@@ -247,10 +282,10 @@ def editor_page(project, message=""):
         <h2>Seiten</h2><div id="page-tabs" class="row" style="gap:6px"></div><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button>
         <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p>
       </aside>
-      <main class="preview-wrap"><div class="preview-bar"><span>WEBSITE-ARBEITSFLÄCHE · Klicke Texte zum Bearbeiten</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
+      <main class="preview-wrap"><div class="preview-bar"><span>VORSCHAU · Texte direkt anklicken</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
         <iframe class="preview-frame" id="site-preview" src="/preview/{html.escape(project['slug'])}" title="Website Vorschau"></iframe></main>
       <aside class="studio-panel inspector">
-        <div class="eyebrow">SEITENEINSTELLUNGEN</div><h2>Inhalt & Design</h2>
+        <div class="eyebrow">DESIGN & INHALT</div><h2>Deine Website</h2>
         <label>Titel</label><input name="title" maxlength="100" required value="{html.escape(project['title'], quote=True)}">
         <label>Untertitel</label><input name="subtitle" maxlength="220" value="{html.escape(project['subtitle'], quote=True)}">
         <label>Beschreibung</label><textarea name="body" maxlength="12000">{html.escape(project['body'])}</textarea>
@@ -332,7 +367,7 @@ def editor_page(project, message=""):
           if(!result||!result.url)throw new Error('Upload wurde nicht vollständig abgeschlossen.');document.getElementById('background-url').value=result.url;status.textContent='Bild erfolgreich hochgeladen. Jetzt Änderungen speichern.'
         }}catch(err){{status.textContent=err.message}}finally{{input.disabled=false;input.value=''}}
       }};
-      const copyButton=document.getElementById('copy-public-url');if(copyButton)copyButton.onclick=async()=>{{try{{await navigator.clipboard.writeText(copyButton.dataset.url);copyButton.textContent='Link kopiert ✓'}}catch(e){{copyButton.textContent='Kopieren nicht möglich'}}}};
+      const copyButton=document.getElementById('copy-public-url');if(copyButton)copyButton.onclick=async()=>{{const value=copyButton.dataset.url;try{{if(navigator.clipboard&&window.isSecureContext){{await navigator.clipboard.writeText(value)}}else{{const helper=document.createElement('textarea');helper.value=value;document.body.append(helper);helper.select();document.execCommand('copy');helper.remove()}}copyButton.textContent='Link kopiert ✓'}}catch(e){{copyButton.textContent='Bitte URL markieren und kopieren'}}}};
       draw();
     }})();
     </script>"""
@@ -482,7 +517,7 @@ def projects():
     with db() as conn:
         rows = conn.execute("SELECT * FROM projects WHERE guild_id=? AND owner_id=? ORDER BY updated_at DESC",
             (session["guild_id"], session["user_id"])).fetchall()
-    cards = ''.join(f"""<article class="card" style="display:flex;flex-direction:column;gap:12px"><a href="/project/{r["id"]}" style="color:inherit;text-decoration:none;flex:1"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span><p class="tiny">Öffnen und bearbeiten →</p></a><form method="post" action="/project/{r["id"]}/delete" onsubmit="return confirm('Website '{html.escape(r["name"], quote=True)}' wirklich endgültig löschen?')"><input type="hidden" name="csrf" value="{csrf_token()}"><button type="submit" class="secondary" style="width:100%;border-color:#a44;color:#ff9999">Entwurf löschen</button></form></article>""" for r in rows)
+    cards = ''.join(f"""<article class="card" style="display:flex;flex-direction:column;gap:12px"><a href="/project/{r["id"]}" style="color:inherit;text-decoration:none;flex:1"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span><p class="tiny">Öffnen und bearbeiten →</p></a><form method="post" action="/project/{r["id"]}/delete" onsubmit="return confirm('Möchtest du diese Website wirklich endgültig löschen?')"><input type="hidden" name="csrf" value="{csrf_token()}"><button type="submit" class="secondary" style="width:100%;border-color:#a44;color:#ff9999">Entwurf löschen</button></form></article>""" for r in rows)
     csrf = csrf_token()
     server_analysis = {}
     analysis_error = ""
@@ -530,7 +565,7 @@ def create_project():
         "business": "Gestalte eine elegante Premium-Business-Website mit hochwertigem minimalistischem Design, starkem Nutzenversprechen, Leistungen, Vorteilen, Arbeitsprozess, Referenzen/Projekten, Über-uns und Kontakt-CTA. Schreibe professionelle deutsche Texte und nutze 4-6 klare Inhaltsbereiche.",
     }
     if template in template_prompts:
-        prompt = (prompt + " " + template_prompts[template]).strip()[:1200]
+        prompt = (template_prompts[template] + ("\n\nZusätzliche Wünsche: " + prompt if prompt else "")).strip()[:1200]
     if not name: abort(400)
     generated = generate_site_content(prompt, name) if prompt else {}
     title = generated.get("title", name)
@@ -708,6 +743,13 @@ def upload_project_image_chunk(project_id):
         return jsonify({"error": "Upload-Teil fehlt."}), 400
     chunk_path = CHUNK_DIR / (upload_id + "_" + str(index) + ".part")
     chunk.save(chunk_path)
+    expected_chunk_size = min(UPLOAD_CHUNK_BYTES, total_size - index * UPLOAD_CHUNK_BYTES)
+    try:
+        if chunk_path.stat().st_size != expected_chunk_size:
+            chunk_path.unlink(missing_ok=True)
+            return jsonify({"error": "Die Upload-Daten sind unvollständig. Bitte erneut versuchen."}), 400
+    except OSError:
+        return jsonify({"error": "Upload konnte nicht geprüft werden."}), 400
     if index != total_chunks - 1:
         return jsonify({"received": index + 1, "total": total_chunks})
     filename = secrets.token_hex(18) + extensions[mime]
@@ -728,6 +770,15 @@ def upload_project_image_chunk(project_id):
                         output.write(block)
         if written != total_size:
             raise ValueError("Dateigröße stimmt nicht")
+        with final_path.open("rb") as uploaded:
+            signature = uploaded.read(16)
+        valid_signature = (
+            (mime == "image/png" and signature.startswith(b"\\x89PNG\\r\\n\\x1a\\n")) or
+            (mime == "image/jpeg" and signature.startswith(b"\\xff\\xd8\\xff")) or
+            (mime == "image/webp" and len(signature) >= 12 and signature[:4] == b"RIFF" and signature[8:12] == b"WEBP")
+        )
+        if not valid_signature:
+            raise ValueError("Dateiinhalt passt nicht zum Bildformat")
     except (OSError, ValueError):
         final_path.unlink(missing_ok=True)
         return jsonify({"error": "Upload unvollständig. Bitte erneut versuchen."}), 400
@@ -739,7 +790,7 @@ def upload_project_image_chunk(project_id):
 
 @app.route("/uploads/<path:filename>")
 def uploaded_image(filename):
-    if not re.fullmatch(r"[a-f0-9]{36}\\.(png|jpg|webp)", filename):
+    if not re.fullmatch(r"[a-f0-9]{36}\.(png|jpg|webp)", filename):
         abort(404)
     return send_from_directory(UPLOAD_DIR, filename, max_age=31536000)
 
