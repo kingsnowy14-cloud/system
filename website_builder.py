@@ -120,8 +120,9 @@ def managed_guilds(access_token):
     return result
 
 def project_for(project_id):
-    row = db().execute("SELECT * FROM projects WHERE id=? AND guild_id=? AND owner_id=?",
-        (project_id, session.get("guild_id"), session.get("user_id"))).fetchone()
+    with db() as conn:
+        row = conn.execute("SELECT * FROM projects WHERE id=? AND guild_id=? AND owner_id=?",
+            (project_id, session.get("guild_id"), session.get("user_id"))).fetchone()
     if row is None:
         abort(404)
     return row
@@ -271,8 +272,9 @@ def projects():
     gate = require_login()
     if gate: return gate
     if not session.get("guild_id"): return redirect(url_for("guilds"))
-    rows = db().execute("SELECT * FROM projects WHERE guild_id=? AND owner_id=? ORDER BY updated_at DESC",
-        (session["guild_id"], session["user_id"])).fetchall()
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM projects WHERE guild_id=? AND owner_id=? ORDER BY updated_at DESC",
+            (session["guild_id"], session["user_id"])).fetchall()
     cards = ''.join(f'<a class="card" href="/project/{r["id"]}"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span></a>' for r in rows)
     csrf = csrf_token()
     create = f"""<section class="card"><h2>Neue Website erstellen</h2><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><label>Name des Projekts</label><input name="name" maxlength="80" placeholder="Mein Portfolio" required><label>Was möchtest du bauen?</label><textarea name="prompt" maxlength="1200" placeholder="Beschreibe deine Website: Zweck, Stil, Inhalte und Zielgruppe."></textarea><button>Website erstellen</button></form></section>"""
@@ -343,14 +345,16 @@ def publish_project(project_id):
 
 @app.route("/preview/<slug>")
 def preview(slug):
-    project = db().execute("SELECT * FROM projects WHERE slug=?", (slug,)).fetchone()
+    with db() as conn:
+        project = conn.execute("SELECT * FROM projects WHERE slug=?", (slug,)).fetchone()
     if project is None or project["owner_id"] != session.get("user_id") or project["guild_id"] != session.get("guild_id"):
         abort(404)
     return render_site(project, preview=True)
 
 @app.route("/site/<slug>")
 def published_site(slug):
-    project = db().execute("SELECT * FROM projects WHERE slug=? AND published=1", (slug,)).fetchone()
+    with db() as conn:
+        project = conn.execute("SELECT * FROM projects WHERE slug=? AND published=1", (slug,)).fetchone()
     if project is None: abort(404)
     return render_site(project)
 
