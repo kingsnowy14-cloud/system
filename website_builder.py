@@ -332,7 +332,7 @@ def editor_page(project, message=""):
         const bu=document.createElement('input');bu.placeholder='Button-Link (https://…)';bu.value=s.button_url||'';bu.hidden=type.value!=='button';bu.oninput=()=>s.button_url=bu.value;
         const transparencyLabel=document.createElement('label');transparencyLabel.textContent='Transparenz: '+(Number(s.transparency)||0)+'%';transparencyLabel.style.cssText='font-size:.78rem;margin:8px 0 3px';
         const transparency=document.createElement('input');transparency.type='range';transparency.min='0';transparency.max='90';transparency.step='5';transparency.value=String(Math.max(0,Math.min(90,Number(s.transparency)||0)));transparency.style.cssText='width:100%;padding:0;accent-color:#49e5ff';
-        transparency.oninput=()=>{{s.transparency=Number(transparency.value);transparencyLabel.textContent='Transparenz: '+s.transparency+'%';card.style.opacity=String(1-s.transparency/100)}};
+        transparency.oninput=()=>{{s.transparency=Number(transparency.value);transparencyLabel.textContent='Transparenz: '+s.transparency+'%';card.style.background='rgba(11,18,31,'+(1-s.transparency/100)+')'}};
         transparency.onchange=()=>{{field.value=JSON.stringify(sections);document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}};
         const controls=document.createElement('div');controls.className='row';
         [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['×',()=>{{sections.splice(i,1);draw()}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
@@ -429,7 +429,7 @@ def render_site(project, preview=False):
         button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
         try: opacity = max(0, min(90, int(item.get("transparency", 0) or 0)))
         except (TypeError, ValueError): opacity = 0
-        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent};opacity:{1-opacity/100:.2f};min-height:min(52vh,520px);display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
+        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent};background:rgba(11,18,31,{1-opacity/100:.2f});min-height:0;display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
@@ -805,7 +805,7 @@ def save_project(project_id):
                 if image_url and not (image_url.startswith("https://") or image_url.startswith("/uploads/")): image_url = ""
                 button_url = str(item.get("button_url") or "")[:500]
                 if button_url and not button_url.startswith(("https://", "http://")): button_url = ""
-                clean_page_sections.append({"type":kind,"heading":str(item.get("heading") or "")[:120],"text":str(item.get("text") or "")[:3000],"image_url":image_url,"button_text":str(item.get("button_text") or "")[:80],"button_url":button_url})
+                clean_page_sections.append({"type":kind,"heading":str(item.get("heading") or "")[:120],"text":str(item.get("text") or "")[:3000],"image_url":image_url,"button_text":str(item.get("button_text") or "")[:80],"button_url":button_url,"transparency":max(0,min(90,int(item.get("transparency",0) or 0)))})
             clean_pages.append({"name":str(page.get("name") or "Seite")[:60],"title":str(page.get("title") or "")[:100],"subtitle":str(page.get("subtitle") or "")[:220],"body":str(page.get("body") or "")[:12000],"sections":clean_page_sections})
         pages_json = json.dumps(clean_pages, ensure_ascii=False)
     except (ValueError, TypeError):
@@ -824,7 +824,7 @@ def save_project(project_id):
             if button_url and not button_url.startswith(("https://", "http://")): button_url = ""
             clean_sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
                 "text": str(item.get("text") or "")[:3000], "image_url": image_url,
-                "button_text": str(item.get("button_text") or "")[:80], "button_url": button_url})
+                "button_text": str(item.get("button_text") or "")[:80], "button_url": button_url, "transparency": max(0, min(90, int(item.get("transparency", 0) or 0)))})
     except (ValueError, TypeError):
         abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
