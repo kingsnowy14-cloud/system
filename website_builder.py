@@ -360,7 +360,8 @@ def render_site(project, preview=False):
         kind = item.get("type", "text")
         image_url = str(item.get("image_url") or "")
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
-        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent}"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}</section>')
+        button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
+        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent}"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
@@ -370,6 +371,7 @@ def render_site(project, preview=False):
       body:after{content:"Bearbeitungsmodus: Texte direkt anklicken";position:fixed;right:14px;bottom:12px;padding:8px 12px;border:1px solid #49e5ff55;border-radius:9px;background:#081322e8;color:#9ceeff;font:12px Inter,system-ui;z-index:99}
     </style><script>
     (()=>{const title=document.querySelector('.site-hero h1'),subtitle=document.querySelector('.site-hero>p'),body=document.querySelector('.site-content');
+      document.addEventListener('contextmenu',e=>{e.preventDefault();const choice=prompt('Element einfügen:\\n1 = Textbereich\\n2 = Button mit Link\\n3 = Bildbereich');const kind=choice==='2'?'button':choice==='3'?'image':'text';parent.postMessage({type:'ironwolf-context-insert',kind},location.origin)});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
         const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||''}));
         parent.postMessage({type:'ironwolf-inline-edit',title:title?.innerText||'',subtitle:subtitle?.innerText||'',body:body?.innerText||'',sections},location.origin);
@@ -569,11 +571,14 @@ def save_project(project_id):
         for item in sections[:12]:
             if not isinstance(item, dict): continue
             kind = item.get("type", "text")
-            if kind not in ("text", "feature", "image"): kind = "text"
+            if kind not in ("text", "feature", "image", "button"): kind = "text"
             image_url = str(item.get("image_url") or "")[:1000]
-            if image_url and not image_url.startswith("https://"): image_url = ""
+            if image_url and not (image_url.startswith("https://") or image_url.startswith("/uploads/")): image_url = ""
+            button_url = str(item.get("button_url") or "")[:500]
+            if button_url and not button_url.startswith(("https://", "http://")): button_url = ""
             clean_sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
-                "text": str(item.get("text") or "")[:3000], "image_url": image_url})
+                "text": str(item.get("text") or "")[:3000], "image_url": image_url,
+                "button_text": str(item.get("button_text") or "")[:80], "button_url": button_url})
     except (ValueError, TypeError):
         abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
