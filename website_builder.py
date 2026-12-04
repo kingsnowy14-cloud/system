@@ -111,6 +111,8 @@ def init_db():
             conn.execute("ALTER TABLE projects ADD COLUMN background_color TEXT NOT NULL DEFAULT '#0b1020'")
         if "brand_url" not in columns:
             conn.execute("ALTER TABLE projects ADD COLUMN brand_url TEXT NOT NULL DEFAULT 'https://ironwolf-bot.up.railway.app'")
+        if "pages_json" not in columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'")
 
 def csrf_token():
     if "csrf" not in session:
@@ -223,6 +225,7 @@ def editor_page(project, message=""):
     <form id="site-form" method="post" action="/project/{project['id']}/save">
     <input type="hidden" name="csrf" value="{csrf}">
     <input type="hidden" name="sections_json" id="sections-json" value="{html.escape(project['sections_json'] or '[]', quote=True)}">
+    <input type="hidden" name="pages_json" id="pages-json" value="{html.escape(project['pages_json'] or '[]', quote=True)}">
     <div class="studio">
       <aside class="studio-panel">
         <div class="eyebrow">AI ASSISTANT</div><h2>Was möchtest du bauen?</h2>
@@ -273,14 +276,15 @@ def editor_page(project, message=""):
         [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['×',()=>{{sections.splice(i,1);draw()}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
         card.append(type,h,t,im,bt,bu,controls);list.append(card);
       }})}}
-      let pages=[{{name:'Startseite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections:sections}}],activePage=0;
+      let pages=[];try{{pages=JSON.parse(document.getElementById('pages-json').value||'[]')}}catch(e){{pages=[]}}
+      if(!pages.length)pages=[{{name:'Startseite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections:sections}}];let activePage=0;
       const pageSelect=document.getElementById('page-select');
       function syncPage(){{let p=pages[activePage];p.title=form.elements.title.value;p.subtitle=form.elements.subtitle.value;p.body=form.elements.body.value;p.sections=sections}}
-      function loadPage(){{let p=pages[activePage];form.elements.title.value=p.title||'';form.elements.subtitle.value=p.subtitle||'';form.elements.body.value=p.body||'';sections=p.sections||[];field.value=JSON.stringify(sections);draw()}}
+      function loadPage(){{let p=pages[activePage];form.elements.title.value=p.title||'';form.elements.subtitle.value=p.subtitle||'';form.elements.body.value=p.body||'';sections=p.sections||[];field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}}
       function drawPages(){{pageSelect.replaceChildren();pages.forEach((p,i)=>{{let o=document.createElement('option');o.value=i;o.textContent=p.name;pageSelect.append(o)}});pageSelect.value=activePage}}
       pageSelect.onchange=()=>{{syncPage();activePage=Number(pageSelect.value);loadPage()}};
       document.getElementById('add-page').onclick=()=>{{syncPage();let n=pages.length+1;pages.push({{name:'Neue Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
-      form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections)}};drawPages();
+      form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages)}};drawPages();
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
         if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':'Neuer Textbereich',text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:''}});field.value=JSON.stringify(sections);draw();document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
@@ -328,6 +332,15 @@ def editor_page(project, message=""):
 def render_site(project, preview=False):
     if not preview and not project["published"]:
         abort(404)
+    try:
+        pages = json.loads(project["pages_json"] or "[]")
+        page_index = int(request.args.get("page", "0"))
+        if pages and 0 <= page_index < len(pages):
+            selected = pages[page_index]
+            project = dict(project)
+            project.update({"title":selected.get("title",project["title"]),"subtitle":selected.get("subtitle",project["subtitle"]),"body":selected.get("body",project["body"]),"sections_json":json.dumps(selected.get("sections",[]),ensure_ascii=False)})
+    except (ValueError, TypeError, json.JSONDecodeError):
+        pass
     accent = project["accent"] if re.fullmatch(r"#[0-9a-fA-F]{6}", project["accent"] or "") else "#8b7cff"
     bg_color = project["background_color"] if re.fullmatch(r"#[0-9a-fA-F]{6}", project["background_color"] or "") else "#0b1020"
     bg_url = str(project["background_url"] or "")
@@ -528,6 +541,28 @@ def save_project(project_id):
     if background_url and not background_url.startswith("/uploads/"): abort(400)
     if not re.match(r"^https://[^ ]+$", brand_url): abort(400)
     try:
+        pages = json.loads(request.form.get("pages_json", "[]"))
+        if not isinstance(pages, list) or len(pages) > 20: raise ValueError()
+        clean_pages = []
+        for page in pages:
+            if not isinstance(page, dict): continue
+            page_sections = page.get("sections", [])
+            if not isinstance(page_sections, list): page_sections = []
+            clean_page_sections = []
+            for item in page_sections[:12]:
+                if not isinstance(item, dict): continue
+                kind = item.get("type", "text")
+                if kind not in ("text", "feature", "image", "button"): kind = "text"
+                image_url = str(item.get("image_url") or "")[:1000]
+                if image_url and not (image_url.startswith("https://") or image_url.startswith("/uploads/")): image_url = ""
+                button_url = str(item.get("button_url") or "")[:500]
+                if button_url and not button_url.startswith(("https://", "http://")): button_url = ""
+                clean_page_sections.append({"type":kind,"heading":str(item.get("heading") or "")[:120],"text":str(item.get("text") or "")[:3000],"image_url":image_url,"button_text":str(item.get("button_text") or "")[:80],"button_url":button_url})
+            clean_pages.append({"name":str(page.get("name") or "Seite")[:60],"title":str(page.get("title") or "")[:100],"subtitle":str(page.get("subtitle") or "")[:220],"body":str(page.get("body") or "")[:12000],"sections":clean_page_sections})
+        pages_json = json.dumps(clean_pages, ensure_ascii=False)
+    except (ValueError, TypeError):
+        abort(400, "Ungültige Seitenstruktur.")
+    try:
         sections = json.loads(request.form.get("sections_json", "[]"))
         if not isinstance(sections, list): raise ValueError()
         clean_sections = []
@@ -542,9 +577,9 @@ def save_project(project_id):
     except (ValueError, TypeError):
         abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
-        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,background_color=?,background_url=?,brand_url=?,updated_at=?,sections_json=?
+        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,background_color=?,background_url=?,brand_url=?,updated_at=?,sections_json=?,pages_json=?
             WHERE id=? AND guild_id=? AND owner_id=?""",
-            (title,subtitle,body,button_text,button_url,accent,background_color,background_url,brand_url,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),project_id,session["guild_id"],session["user_id"]))
+            (title,subtitle,body,button_text,button_url,accent,background_color,background_url,brand_url,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),pages_json,project_id,session["guild_id"],session["user_id"]))
     return editor_page(project_for(project_id), "Änderungen gespeichert.")
 
 @app.route("/project/<int:project_id>/analyze-discord", methods=["GET"])
