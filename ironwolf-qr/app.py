@@ -1,10 +1,7 @@
 import base64
 import io
-import json
 import os
 import re
-import urllib.error
-import urllib.request
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -24,14 +21,14 @@ def build_payload(data):
     if kind in ("url", "text"):
         value = (data.get("value") or "").strip()
         if not value:
-            raise ValueError("Bitte gib einen Link oder Text ein.")
+            raise ValueError("Please enter a link or text.")
         return value
     if kind == "wifi":
         ssid = (data.get("ssid") or "").strip()
         password = data.get("password") or ""
         security = data.get("security", "WPA")
         if not ssid:
-            raise ValueError("Bitte gib den WLAN-Namen (SSID) ein.")
+            raise ValueError("Please enter the Wi-Fi name (SSID).")
         if security not in ("WPA", "WEP", "nopass"):
             security = "WPA"
         esc = lambda s: s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
@@ -39,7 +36,7 @@ def build_payload(data):
     if kind == "email":
         address = (data.get("email") or "").strip()
         if not address or "@" not in address:
-            raise ValueError("Bitte gib eine gültige E-Mail-Adresse ein.")
+            raise ValueError("Please enter a valid email address.")
         from urllib.parse import quote
         return f"mailto:{address}?subject={quote((data.get('subject') or '').strip())}&body={quote((data.get('body') or '').strip())}"
     if kind == "phone":
@@ -47,7 +44,7 @@ def build_payload(data):
         if not phone:
             raise ValueError("Bitte gib eine Telefonnummer ein.")
         return f"tel:{phone}"
-    raise ValueError("Dieser QR-Code-Typ wird nicht unterstützt.")
+    raise ValueError("This QR code type is not supported.")
 
 
 def hex_rgb(value):
@@ -71,60 +68,7 @@ def wolf_mark(draw, cx, cy, size, color):
     draw.polygon([(cx-.13*s,cy+.12*s),(cx+.13*s,cy+.12*s),(cx,cy+.30*s)], fill=(255,255,255))
 
 
-def generate_ai_art(prompt):
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("Image generation is not configured yet. Please try again later.")
-    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
-    description = (prompt or "Futuristisches IronWolf Design").strip()[:240]
-    instruction = (
-        "Create a premium, richly detailed vertical poster background for a custom QR code. "
-        "Theme and art direction: " + description + ". "
-        "Make the artwork cinematic, polished, layered and visually striking, with detailed "
-        "environmental scenery around the outer edges. IMPORTANT: do not draw any QR code, "
-        "barcode, lettering, logo, words, numbers or watermark. Leave the exact center visually "
-        "calm because a real scannable QR code will be composited there afterwards. "
-        "The final composition should work as a tall portrait poster."
-    )
-    body = json.dumps({
-        "model": model,
-        "input": instruction,
-        "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": "3:4", "image_size": "1K"}
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        "https://generativelanguage.googleapis.com/v1beta/interactions",
-        data=body,
-        headers={"x-goog-api-key": api_key, "Content-Type": "application/json", "Api-Revision": "2026-05-20"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=100) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "ignore")[:500]
-        app.logger.error("Gemini image generation returned HTTP %s: %s", exc.code, detail)
-        if exc.code == 429:
-            raise RuntimeError("Image generation is currently unavailable for this account. Please check the image-generation service billing or usage limits, then try again.") from exc
-        if exc.code in (401, 403):
-            raise RuntimeError("Image generation is not authorized. Please check the service credentials and permissions.") from exc
-        raise RuntimeError("Custom artwork could not be generated right now. Please try again.") from exc
-    except Exception as exc:
-        app.logger.exception("Gemini image generation request failed")
-        raise RuntimeError("The design could not be created right now. Please try again.") from exc
-    image_data = (result.get("output_image") or {}).get("data")
-    if not image_data:
-        for item in result.get("output", []):
-            if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
-                image_data = item["data"]
-                break
-    if not image_data:
-        raise RuntimeError("No artwork was returned this time. Please try again.")
-    try:
-        return Image.open(io.BytesIO(base64.b64decode(image_data))).convert("RGB")
-    except Exception as exc:
-        raise RuntimeError("The artwork could not be processed.") from exc
-
-def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
+def make_branded_qr(payload, foreground, background, prompt):
     # Each prompt selects a visual theme, not just a color: themed frame art,
     # module geometry, accents and a matching palette surround the untouched QR.
     p = (prompt or "").lower()
@@ -177,16 +121,24 @@ def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 10 + dashboard_size + 18
-    if ai_art is not None:
-        canvas = ImageOps.fit(ai_art.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
-    else:
-        canvas = Image.new("RGB", (width, height), light)
+    # Build a designed canvas from the selected theme — no generated background image.
+    canvas = Image.new("RGB", (width, height), light)
+    # Subtle vertical gradient gives the card depth while keeping the QR quiet zone clean.
+    top_tint = tuple(min(255, int(v * 0.96 + a * 0.04)) for v, a in zip(light, accent))
+    pixels = canvas.load()
+    for yy in range(height):
+        blend = yy / max(1, height - 1) * 0.10
+        color = tuple(int(base * (1 - blend) + tint * blend) for base, tint in zip(light, top_tint))
+        for xx in range(width):
+            pixels[xx, yy] = color
     draw = ImageDraw.Draw(canvas)
-    if ai_art is not None:
-        card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
-        draw.rounded_rectangle(card, radius=22, fill=(255, 255, 255), outline=accent, width=4)
-        footer_panel = (10, footer_y - 8, width - 10, height - 12)
-        draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255))
+    # Layered frame and header/footer panels form the visual design around the real QR.
+    draw.rounded_rectangle((14, 14, width - 15, height - 15), radius=30, outline=accent, width=5)
+    draw.rounded_rectangle((outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16), radius=24, fill=light, outline=accent, width=5)
+    draw.rounded_rectangle((18, footer_y - 10, width - 19, height - 20), radius=22, fill=light, outline=accent, width=2)
+    # Accent bars and corner marks add a deliberate themed graphic layout.
+    draw.rounded_rectangle((width // 2 - 54, 22, width // 2 + 54, 29), radius=4, fill=accent)
+    draw.line((28, footer_y - 19, width - 29, footer_y - 19), fill=accent, width=2)
 
     # Decorative border and corner artwork live outside the QR quiet zone.
     draw.rounded_rectangle((8, 8, width - 9, height - 9), radius=28, outline=accent, width=4)
@@ -283,8 +235,7 @@ def generate_qr():
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
         prompt = data.get("design_prompt", "").strip() or "Modernes IronWolf Motiv mit futuristischem Look"
-        ai_art = generate_ai_art(prompt)
-        image = make_branded_qr(payload, foreground, background, prompt, ai_art=ai_art)
+        image = make_branded_qr(payload, foreground, background, prompt)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
