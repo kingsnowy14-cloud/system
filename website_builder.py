@@ -192,32 +192,32 @@ def editor_page(project, message=""):
     <p class="small muted">Projekt-Link: /site/{html.escape(project['slug'])}</p></section></div>
     <p><a href="/projects">← Zur Projektübersicht</a></p>
     <script>
-    (() => {
+    (() => {{
       const field=document.getElementById('sections-json'), list=document.getElementById('section-list');
-      let sections=[]; try { sections=JSON.parse(field.value||'[]'); } catch(e) { sections=[]; }
+      let sections=[]; try {{ sections=JSON.parse(field.value||'[]'); }} catch(e) {{ sections=[]; }}
       const esc=s=>String(s||'');
-      function draw(){
+      function draw(){{
         list.replaceChildren();
-        sections.forEach((s,i)=>{
+        sections.forEach((s,i)=>{{
           const card=document.createElement('div'); card.className='card'; card.style.margin='12px 0';
           const type=document.createElement('select');
-          [['text','Textbereich'],['feature','Feature / Highlight'],['image','Bildbereich']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o);});
-          type.value=s.type||'text'; type.addEventListener('change',()=>{s.type=type.value;draw();});
+          [['text','Textbereich'],['feature','Feature / Highlight'],['image','Bildbereich']].forEach(([v,t])=>{{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o);}});
+          type.value=s.type||'text'; type.addEventListener('change',()=>{{s.type=type.value;draw();}});
           const heading=document.createElement('input'); heading.placeholder='Überschrift'; heading.maxLength=120; heading.value=esc(s.heading); heading.addEventListener('input',()=>s.heading=heading.value);
           const body=document.createElement('textarea'); body.placeholder='Text für diesen Abschnitt'; body.maxLength=3000; body.value=esc(s.text); body.addEventListener('input',()=>s.text=body.value);
           const img=document.createElement('input'); img.placeholder='Bild-URL (https://...)'; img.value=esc(s.image_url); img.hidden=type.value!=='image'; img.addEventListener('input',()=>s.image_url=img.value);
           const controls=document.createElement('div'); controls.className='row';
-          [['↑',()=>{if(i>0){[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw();}}],['↓',()=>{if(i<sections.length-1){[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw();}}],['Entfernen',()=>{sections.splice(i,1);draw();}]].forEach(([label,fn])=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.addEventListener('click',fn);controls.append(b);});
+          [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw();}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw();}}}}],['Entfernen',()=>{{sections.splice(i,1);draw();}}]].forEach(([label,fn])=>{{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.addEventListener('click',fn);controls.append(b);}});
           const label=document.createElement('label');label.textContent='Abschnittstyp';card.append(label,type);
           const h=document.createElement('label');h.textContent='Überschrift';card.append(h,heading);
           const t=document.createElement('label');t.textContent='Inhalt';card.append(t,body);
           const il=document.createElement('label');il.textContent='Bild-URL';il.hidden=type.value!=='image';card.append(il,img,controls);list.append(card);
-        });
-      }
-      document.getElementById('add-section').addEventListener('click',()=>{sections.push({type:'text',heading:'Neuer Abschnitt',text:'Dein Inhalt',image_url:''});draw();});
-      document.querySelector('form[action$="/save"]').addEventListener('submit',()=>{field.value=JSON.stringify(sections);});
+        }});
+      }}
+      document.getElementById('add-section').addEventListener('click',()=>{{sections.push({{type:'text',heading:'Neuer Abschnitt',text:'Dein Inhalt',image_url:''}});draw();}});
+      document.querySelector('form[action$="/save"]').addEventListener('submit',()=>{{field.value=JSON.stringify(sections);}});
       draw();
-    })();
+    }})();
     </script>"""
     return shell(content, project["name"] + " · Editor")
 
