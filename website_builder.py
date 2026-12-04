@@ -348,7 +348,7 @@ def render_site(project, preview=False):
       })});
     })();
     </script>""" if preview else ""
-    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"
+    content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>{inline_editor}"""
     return shell(content, project["title"])
 
 @app.route("/healthz")
