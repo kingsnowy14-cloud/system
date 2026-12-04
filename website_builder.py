@@ -678,6 +678,65 @@ def upload_project_image(project_id):
     image.save(UPLOAD_DIR / filename)
     return jsonify({"url": "/uploads/" + filename})
 
+@app.route("/project/<int:project_id>/upload-chunk", methods=["POST"])
+def upload_project_image_chunk(project_id):
+    gate = require_login()
+    if gate: return jsonify({"error": "Bitte zuerst anmelden."}), 401
+    project_for(project_id)
+    if not secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
+        return jsonify({"error": "Sicherheitsprüfung fehlgeschlagen."}), 400
+    upload_id = request.form.get("upload_id", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", upload_id):
+        return jsonify({"error": "Ungültige Upload-ID."}), 400
+    try:
+        index = int(request.form.get("chunk_index", "-1"))
+        total_chunks = int(request.form.get("total_chunks", "0"))
+        total_size = int(request.form.get("total_size", "0"))
+    except ValueError:
+        return jsonify({"error": "Ungültige Upload-Daten."}), 400
+    mime = request.form.get("mime_type", "")
+    extensions = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+    if mime not in extensions:
+        return jsonify({"error": "Erlaubt sind PNG, JPG und WebP."}), 400
+    if total_size < 1 or total_size > MAX_IMAGE_BYTES:
+        return jsonify({"error": "Das Bild darf maximal 500 MB groß sein."}), 413
+    expected_chunks = (total_size + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES
+    if total_chunks != expected_chunks or index < 0 or index >= total_chunks:
+        return jsonify({"error": "Ungültige Chunk-Aufteilung."}), 400
+    chunk = request.files.get("chunk")
+    if not chunk:
+        return jsonify({"error": "Upload-Teil fehlt."}), 400
+    chunk_path = CHUNK_DIR / (upload_id + "_" + str(index) + ".part")
+    chunk.save(chunk_path)
+    if index != total_chunks - 1:
+        return jsonify({"received": index + 1, "total": total_chunks})
+    filename = secrets.token_hex(18) + extensions[mime]
+    final_path = UPLOAD_DIR / filename
+    try:
+        written = 0
+        with final_path.open("wb") as output:
+            for part_index in range(total_chunks):
+                part_path = CHUNK_DIR / (upload_id + "_" + str(part_index) + ".part")
+                if not part_path.exists():
+                    raise FileNotFoundError("Upload-Teil fehlt")
+                with part_path.open("rb") as part:
+                    while True:
+                        block = part.read(1024 * 1024)
+                        if not block:
+                            break
+                        written += len(block)
+                        output.write(block)
+        if written != total_size:
+            raise ValueError("Dateigröße stimmt nicht")
+    except (OSError, ValueError):
+        final_path.unlink(missing_ok=True)
+        return jsonify({"error": "Upload unvollständig. Bitte erneut versuchen."}), 400
+    finally:
+        for part_index in range(total_chunks):
+            (CHUNK_DIR / (upload_id + "_" + str(part_index) + ".part")).unlink(missing_ok=True)
+    return jsonify({"url": "/uploads/" + filename, "size": written})
+
+
 @app.route("/uploads/<path:filename>")
 def uploaded_image(filename):
     if not re.fullmatch(r"[a-f0-9]{36}\\.(png|jpg|webp)", filename):
