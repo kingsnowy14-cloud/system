@@ -6144,6 +6144,7 @@ def premium_page():
                     christmas_premium_active = christmas_expiry > datetime.now(timezone.utc)
                 except (TypeError, ValueError):
                     christmas_premium_active = False
+            period = guild_premium_period(cfg)
             if enabled:
                 status = '<span style="color:#62e6b4;font-weight:800">● PREMIUM AKTIV · MANUELL</span>'
             elif christmas_premium_active and effective_premium:
@@ -6151,9 +6152,17 @@ def premium_page():
             elif effective_premium and trial_active:
                 status = '<span style="color:#7dd3fc;font-weight:800">● PREMIUM AKTIV · TESTPHASE</span>'
             elif effective_premium:
-                status = '<span style="color:#f6c76b;font-weight:800">● FREE PREMIUM AKTIV</span>'
+                status = '<span style="color:#f6c76b;font-weight:800">● PREMIUM AKTIV</span>'
             else:
                 status = '<span class="muted">● FREE</span>'
+            if period:
+                if period[0] and period[1]:
+                    period_text = period[0].strftime("%d.%m.%Y") + " bis " + period[1].strftime("%d.%m.%Y")
+                elif period[0]:
+                    period_text = period[0].strftime("%d.%m.%Y") + " bis unbegrenzt"
+                else:
+                    period_text = "vor dem 01.12.2026 bis unbegrenzt"
+                status += '<br><small class="muted">Dieser Server hat Premium von ' + html.escape(period_text) + '.</small>'
             action = "disable" if enabled else "enable"
             button = "Premium deaktivieren" if enabled else "Premium aktivieren"
             guild_rows.append(
