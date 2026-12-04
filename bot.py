@@ -12579,61 +12579,55 @@ async def _site_uptime_monitor():
 
 
 def _build_site_analytics_embed(period="30d"):
-    period_title={"24h":"LETZTE 24 STUNDEN","7d":"LETZTE 7 TAGE","30d":"LETZTE 30 TAGE"}.get(period,"LETZTE 30 TAGE")
-    embed=discord.Embed(
-        title="🐺 IRONWOLF  |  WEBSITE STATUS",
-        description=f"**{period_title}**  ·  Live-Überwachung aller IronWolf-Websites",
-        color=discord.Color.from_rgb(75,190,125),
+    periods = {
+        "24h": (24, "LETZTE 24 STUNDEN", 24, "pro Stunde"),
+        "7d": (168, "LETZTE 7 TAGE", 7, "pro Tag"),
+        "30d": (720, "LETZTE 30 TAGE", 30, "pro Tag"),
+    }
+    hours, title, divisor, unit = periods.get(period, periods["30d"])
+    embed = discord.Embed(
+        title="🐺 IRONWOLF  |  WEBSITE-ANALYTICS",
+        description=f"📊 **{title}**  ·  Besucher und Seitenaufrufe deiner drei Plattformen",
+        color=discord.Color.from_rgb(139, 205, 72),
         timestamp=datetime.now(timezone.utc),
     )
-    total_outages=0
-    for site,name,url in _UPTIME_SITES:
-        s24=_uptime_snapshot(site,24)
-        s7=_uptime_snapshot(site,168)
-        s30=_uptime_snapshot(site,720)
-        current=s24
-        online_since=current["online_since"]
-        if current["samples"] and online_since:
-            online_text=_fmt_duration((datetime.now(timezone.utc)-online_since).total_seconds())
-        elif current["samples"]:
-            online_text="Status wird geprüft"
-        else:
-            online_text="Messung startet"
-        availability=lambda x: f"{x['availability']:.2f}%" if x["availability"] is not None else "Noch keine Daten"
-        incidents=s30["outages"]
-        total_outages+=incidents
-        last=s30["last_outage"]
-        if last:
-            last_text=f"{_fmt_ago(last[0])} · Dauer ca. `{_fmt_duration((last[1]-last[0]).total_seconds())}`"
-        else:
-            last_text="Kein bestätigter Ausfall"
+    sites = [
+        ("dashboard", "🌐 Dashboard", "https://ironwolf-bot.up.railway.app/"),
+        ("qr", "🔳 QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
+        ("creative", "🎨 Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
+    ]
+    total_views = 0
+    total_visitors = 0
+    for site, label, url in sites:
+        views, visitors = _site_analytics_query(
+            site, hours, legacy_dashboard=(site == "dashboard")
+        )
+        total_views += views
+        total_visitors += visitors
+        average = views / divisor
         embed.add_field(
-            name=f"🟢  {name}  ·  [Website öffnen ↗]({url})",
+            name=f"{label}  ·  [Website öffnen ↗]({url})",
             value=(
-                f"🕒 **Online seit:** `{online_text}`\n"
-                f"📶 **Verfügbarkeit:** 24 Std. `{availability(s24)}`  ·  7 Tage `{availability(s7)}`  ·  30 Tage `{availability(s30)}`\n"
-                f"⚠️ **Ausfälle (30 Tage):** `{incidents}`  ·  zusammen `{_fmt_duration(s30['downtime'])}`  ·  längster `{_fmt_duration(s30['longest'])}`\n"
-                f"🛠️ **Letzter Ausfall:** {last_text}"
+                f"👁️ **Aufrufe:** `{views:,}`   ·   👤 **Besucher:** `{visitors:,}`\n"
+                f"📈 **Durchschnitt:** Ø `{average:,.1f}` Aufrufe {unit}"
             ),
             inline=False,
         )
-    with sqlite3.connect(_UPTIME_DB,timeout=10) as conn:
-        row=conn.execute("SELECT value FROM meta WHERE key='measurement_started'").fetchone()
-    started=datetime.fromisoformat(row[0]) if row else datetime.now(timezone.utc)
-    days=max(0,(datetime.now(timezone.utc)-started).days)
-    embed.set_image(url="attachment://ironwolf_website_traffic.png")
     embed.add_field(
-        name="📋 GESAMTSTATUS",
-        value=f"**{len(_UPTIME_SITES)} Websites** überwacht  ·  **{total_outages}** bestätigte Ausfälle (30 Tage)\nMessung seit `{days} Tag(en)`  ·  Aussetzer unter 4 Minuten zählen nicht als Ausfall",
+        name="🏆 GESAMTÜBERSICHT",
+        value=(
+            f"👁️ **Aufrufe:** `{total_views:,}`   ·   👤 **Besucher-Summen:** `{total_visitors:,}`\n"
+            f"📈 **Durchschnitt:** Ø `{total_views / divisor:,.1f}` Aufrufe {unit}"
+        ),
         inline=False,
     )
-    embed.set_footer(text="Automatische HTTP-Prüfung jede Minute · Grau = noch keine Messdaten")
+    embed.set_image(url="attachment://ironwolf_website_traffic.png")
+    embed.set_footer(text="Besucher = anonyme Browser-Kennungen · Zeitraum über die Knöpfe wählen")
     return embed
 
 
 def _build_site_analytics_payload(period):
-    """Build the complete uptime status message and chart."""
-    _uptime_init()
+    """Build the selected-period traffic report and chart."""
     return _build_site_analytics_embed(period), _build_site_analytics_chart(period)
 
 
@@ -12750,9 +12744,6 @@ async def _site_analytics_report_loop():
 @bot.listen("on_ready")
 async def start_site_analytics_reporter():
     global _site_analytics_report_task
-    global _site_uptime_monitor_task
-    if _site_uptime_monitor_task is None or _site_uptime_monitor_task.done():
-        _site_uptime_monitor_task = asyncio.create_task(_site_uptime_monitor(), name="ironwolf-site-uptime-monitor")
     if _site_analytics_report_task is None or _site_analytics_report_task.done():
         saved_period = data.get("ironwolf_site_analytics_period", "30d")
         if saved_period not in {"24h", "7d", "30d"}:
