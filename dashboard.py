@@ -1914,11 +1914,11 @@ def _module_navigation():
         ("auto-nickname", "🏷️ Auto Nickname", "/auto-nickname"),
         ("reaction-roles", "🔁 Reaction Roles", "/reaction-roles"),
         ("roles", "🎖️ Roles & Rewards", "?section=roles#settings-panel"),
-        ("verification", "🔐 Member Verification", "/verification"),
         ("verified-accounts", "🎮 Gaming Account Verification", "/verified-accounts"),
 
         ("__ai_category__", "🆓 FREE MODULES", ""),
-        ("invite-tracker", "📨 Invite Tracker", "?section=invite_tracker#settings-panel"),
+        ("verification", "🔐 Member Verification · FREE", "/verification"),
+        ("invite-tracker", "📨 Invite Tracker · FREE", "?section=invite_tracker#settings-panel"),
 
         ("__ai_category__", "⚙️ SERVER & ROLEPLAY", ""),
         ("channels", "📡 Channels & Logs", "?section=channels#settings-panel"),
