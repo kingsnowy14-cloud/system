@@ -152,6 +152,10 @@ def init_db():
             conn.execute("ALTER TABLE projects ADD COLUMN brand_url TEXT NOT NULL DEFAULT 'https://ironwolf-bot.up.railway.app'")
         if "pages_json" not in columns:
             conn.execute("ALTER TABLE projects ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'")
+        conn.execute("""CREATE TABLE IF NOT EXISTS shared_templates(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, owner_name TEXT NOT NULL,
+            name TEXT NOT NULL, description TEXT DEFAULT '', data_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0)""")
 
 def csrf_token():
     if "csrf" not in session:
@@ -252,10 +256,15 @@ def editor_page(project, message=""):
     .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}
     .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
     .preview-bar{{height:42px;flex:0 0 42px;background:#111a2b;color:#b8c8df;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.78rem}}
-    .preview-frame{{width:100%;height:100%;flex:1;min-height:0;border:0;background:white}}
+     .preview-frame{{width:100%;height:100%;flex:1;min-height:0;border:0;background:white}}
+    .page-toolbar{{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 12px;padding:10px 14px;flex-wrap:wrap}}
+    .page-toolbar p{{margin:2px 0 0}}.page-tabs-top{{display:flex;gap:7px;flex-wrap:wrap;align-items:center}}
+    .page-tabs-top button{{margin:0;padding:8px 13px;border-radius:999px;white-space:nowrap}}
+    .page-tabs-top button.active{{background:linear-gradient(120deg,#49e5ff,#9d8bff);color:#071321;border:0;font-weight:850}}
     .inspector{{max-height:none}}.inspector input,.inspector textarea{{font-size:.86rem;padding:10px}}
     .tiny{{font-size:.75rem;color:var(--muted)}}.upload-label{{display:block;border:1px dashed rgba(73,229,255,.4);padding:10px;border-radius:10px;text-align:center;cursor:pointer;color:#a8eefa;font-size:.82rem}}
-    .upload-label input{{display:none}}
+     .upload-label input{{display:none}}
+    .page-toolbar{{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 12px;padding:10px 14px;flex-wrap:wrap}}.page-toolbar p{{margin:2px 0 0}}.page-tabs-top{{display:flex;gap:7px;flex-wrap:wrap;align-items:center}}.page-tabs-top button{{margin:0;padding:8px 13px;border-radius:999px;white-space:nowrap}}.page-tabs-top button.active{{background:linear-gradient(120deg,#49e5ff,#9d8bff);color:#071321;border:0;font-weight:850}}.save-template-form{{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}}.save-template-form input{{max-width:230px}}.save-template-form button{{margin:0}}.public-template-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin:18px 0 34px}}.public-template{{display:flex;flex-direction:column;gap:8px}}.public-template .tiny{{flex:1}}.public-template button{{width:100%}}.template-owner{{font-size:.72rem;color:var(--muted)}}
     @media(max-width:1050px){{body{{overflow:auto}}.wrap{{padding:12px}}.studio{{height:auto;grid-template-columns:minmax(220px,1fr) minmax(0,2fr)}}.preview-wrap{{min-height:70vh}}.preview-frame{{min-height:65vh}}.inspector{{grid-column:1/-1;max-height:520px}}}}
     @media(max-width:680px){{.studio{{grid-template-columns:1fr;height:auto}}.preview-wrap{{min-height:65vh}}.preview-frame{{min-height:60vh}}.inspector{{grid-column:auto}}}}
     </style>
@@ -266,10 +275,12 @@ def editor_page(project, message=""):
     </div>
     {f'<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;border-color:#49e5ff66"><div><strong>Deine Website ist veröffentlicht!</strong><p class="tiny" style="margin:3px 0 0"><a href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">{html.escape(public_url)}</a></p></div><div class="row"><button type="button" class="secondary" id="copy-public-url" data-url="{html.escape(public_url, quote=True)}">Link kopieren</button><a class="button" href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">Website öffnen ↗</a></div></div>' if published else ''}
     {f'<div class="card">{html.escape(message)}</div>' if message else ''}
+    <form class="save-template-form" method="post" action="/project/{project['id']}/template-save"><input type="hidden" name="csrf" value="{csrf}"><input name="template_name" maxlength="70" placeholder="Name deiner Vorlage" required><input name="template_description" maxlength="180" placeholder="Kurze Beschreibung"><button class="secondary" type="submit">Als öffentliche Vorlage teilen</button></form>
     <form id="site-form" method="post" action="/project/{project['id']}/save">
     <input type="hidden" name="csrf" value="{csrf}">
     <input type="hidden" name="sections_json" id="sections-json" value="{html.escape(project['sections_json'] or '[]', quote=True)}">
     <input type="hidden" name="pages_json" id="pages-json" value="{html.escape(project['pages_json'] or '[]', quote=True)}">
+    <div class="page-toolbar card"><div><div class="eyebrow">SEITEN-NAVIGATION</div><p class="tiny">Wähle die Seite, die du bearbeiten möchtest.</p></div><div id="page-tabs" class="page-tabs-top"></div></div>
     <div class="studio">
       <aside class="studio-panel">
         <div class="eyebrow">DEIN KI-ASSISTENT</div><h2>Was soll ich ändern?</h2>
@@ -279,7 +290,7 @@ def editor_page(project, message=""):
         <button type="button" id="ai-apply" style="width:100%">✦ Nachricht an KI senden</button>
         <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
-        <h2>Seiten</h2><div id="page-tabs" class="row" style="gap:6px"></div><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button>
+        <h2>Seiten</h2><button type="button" class="secondary" id="add-page">＋ Seite hinzufügen</button><p class="tiny">Die Seitenauswahl findest du oben über der Vorschau.</p>
         <p class="tiny">Rechtsklick auf die Website öffnet das Einfüge-Menü für Texte, Abschnitte und Buttons.</p>
       </aside>
       <main class="preview-wrap"><div class="preview-bar"><span>VORSCHAU · Texte direkt anklicken</span><a href="/preview/{html.escape(project['slug'])}" target="_blank">Vollbild ↗</a></div>
@@ -322,9 +333,9 @@ def editor_page(project, message=""):
       const pageTabs=document.getElementById('page-tabs');
       function syncPage(){{let p=pages[activePage];p.title=form.elements.title.value;p.subtitle=form.elements.subtitle.value;p.body=form.elements.body.value;p.sections=sections}}
       function loadPage(){{let p=pages[activePage];form.elements.title.value=p.title||'';form.elements.subtitle.value=p.subtitle||'';form.elements.body.value=p.body||'';sections=p.sections||[];field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}}
-      function drawPages(){{pageTabs.replaceChildren();pageTabs.style.display='flex';pageTabs.style.flexDirection='column';pages.forEach((p,i)=>{{
-        const row=document.createElement('div');row.className='card';row.style.cssText='display:flex;align-items:center;gap:5px;padding:7px;margin:4px 0';
-        const select=document.createElement('button');select.type='button';select.className=i===activePage?'':'secondary';select.textContent=(i===activePage?'● ':'')+(p.name||'Seite '+(i+1));select.style.cssText='flex:1;text-align:left;min-width:0';select.onclick=()=>{{syncPage();activePage=i;drawPages();loadPage()}};
+      function drawPages(){{pageTabs.replaceChildren();pageTabs.style.display='flex';pageTabs.style.flexDirection='row';pages.forEach((p,i)=>{{
+        const row=document.createElement('div');row.className='card';row.style.cssText='display:flex;align-items:center;gap:4px;padding:0;margin:0;background:transparent;border:0;box-shadow:none';
+        const select=document.createElement('button');select.type='button';select.className=i===activePage?'active':'secondary';select.textContent=(i===activePage?'● ':'')+(p.name||'Seite '+(i+1));select.style.cssText='flex:1;text-align:left;min-width:0';select.onclick=()=>{{syncPage();activePage=i;drawPages();loadPage()}};
         const rename=document.createElement('button');rename.type='button';rename.className='secondary';rename.textContent='✎';rename.title='Seite umbenennen';rename.onclick=()=>{{const name=prompt('Name der Seite:',p.name||'Seite');if(name&&name.trim()){{p.name=name.trim().slice(0,60);drawPages()}}}};
         const up=document.createElement('button');up.type='button';up.className='secondary';up.textContent='↑';up.disabled=i===0;up.onclick=()=>{{syncPage();[pages[i-1],pages[i]]=[pages[i],pages[i-1]];if(activePage===i)activePage=i-1;else if(activePage===i-1)activePage=i;drawPages()}};
         const down=document.createElement('button');down.type='button';down.className='secondary';down.textContent='↓';down.disabled=i===pages.length-1;down.onclick=()=>{{syncPage();[pages[i+1],pages[i]]=[pages[i],pages[i+1]];if(activePage===i)activePage=i+1;else if(activePage===i+1)activePage=i;drawPages()}};
@@ -547,7 +558,10 @@ def projects():
     template_style = """<style>.template-card{min-height:470px;display:flex;flex-direction:column;transition:transform .2s,border-color .2s}.template-card:hover{transform:translateY(-5px);border-color:#49e5ff66}.template-card p{flex:1}.template-shot{height:230px;border-radius:14px;margin:-8px -8px 18px;overflow:hidden;padding:15px;background:radial-gradient(circle at 50% 30%,#1d5267,#101a2d 68%);border:1px solid #ffffff20;position:relative}.template-shot:after{content:'';position:absolute;inset:auto 0 0;height:65px;background:linear-gradient(transparent,#080e1b99);pointer-events:none}.shot-gaming{background:radial-gradient(circle at 75% 30%,#6937a4,#18142f 65%)}.shot-business{background:radial-gradient(circle at 70% 20%,#5b634d,#17202a 70%)}.shot-nav{font-size:9px;display:flex;justify-content:space-between;color:#e8faff;border-bottom:1px solid #ffffff20;padding-bottom:9px}.shot-nav span{font-size:8px;color:#b8c8da}.shot-hero{text-align:center;padding:24px 8px 8px;position:relative;z-index:1}.shot-hero small{font-size:8px;color:#8ef0ff;letter-spacing:2px;font-weight:800}.shot-hero h2{font-size:22px;margin:7px 0;color:#fff}.shot-hero p{font-size:10px;margin:4px;color:#c3d4e8}.shot-cta{display:inline-block;font-size:9px;font-weight:800;padding:6px 13px;background:#73e8f5;color:#071321;border-radius:20px;margin-top:8px}.shot-gaming .shot-cta{background:#c59aff}.shot-business .shot-cta{background:#d8d1a2}.shot-cards{display:flex;gap:7px;margin-top:13px;position:relative;z-index:1}.shot-cards i{height:29px;flex:1;background:linear-gradient(145deg,#ffffff22,#ffffff08);border:1px solid #ffffff20;border-radius:7px}.template-card form{margin-top:10px}</style>"""
     analysis_html = ('<p class="tiny">' + html.escape(analysis_error) + '</p>') if analysis_error else ""
     server_html = ('<p class="tiny">Server: ' + html.escape(str(server_analysis.get("name") or "Discord-Server")) + ' · ' + str(len(server_analysis.get("channels", []))) + ' Kanäle · ' + str(len(server_analysis.get("roles", []))) + ' Rollen erkannt</p>') if server_analysis else ""
-    content = '<div class="eyebrow">SERVERANALYSE</div><h1>Deine Website-Vorschläge</h1><p>IronWolf hat deinen ausgewählten Discord-Server analysiert und die drei passendsten Startpunkte sortiert. Du kannst jede Vorlage anpassen oder frei beginnen.</p>' + analysis_html + server_html + '<div class="eyebrow">DIE 3 EMPFEHLUNGEN</div>' + template_style + '<div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>'
+    with db() as conn:
+        shared = conn.execute("SELECT * FROM shared_templates ORDER BY uses DESC, created_at DESC LIMIT 60").fetchall()
+    shared_cards = ''.join(f"""<article class="card public-template"><div class="eyebrow">COMMUNITY-VORLAGE</div><h2>{html.escape(t["name"])}</h2><p>{html.escape(t["description"] or "Von der IronWolf-Community geteilt.")}</p><p class="template-owner">Von {html.escape(t["owner_name"])} · {t["uses"]} Nutzungen</p><form method="post" action="/template/{t["id"]}/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="name" value="{html.escape(t["name"],quote=True)}"><button>Vorlage verwenden →</button></form></article>""" for t in shared)
+    content = '<div class="eyebrow">SERVERANALYSE</div><h1>Deine Website-Vorschläge</h1><p>Wähle eine fertige Vorlage oder erstelle deine eigene Website. Vorlagen werden mit Design und Inhalt übernommen.</p>' + analysis_html + server_html + '<div class="eyebrow">STARTVORLAGEN</div>' + template_style + '<div class="grid">' + cards_html + own + '</div><h2 style="margin-top:42px">Vorlagen aus der Community</h2><p>Öffentliche Vorlagen, die andere IronWolf-Nutzer erstellt und geteilt haben.</p><div class="public-template-grid">' + (shared_cards or '<p>Noch wurden keine Community-Vorlagen geteilt.</p>') + '</div><h2 style="margin-top:42px">Deine Websites</h2><div class="grid">' + (cards or '<p>Noch keine Projekte erstellt.</p>') + '</div>'
     return shell(content)
 
 @app.route("/project/create", methods=["POST"])
@@ -620,6 +634,41 @@ def create_project():
         cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at,sections_json)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,button_text,button_url,accent,0,now,now,json.dumps(sections, ensure_ascii=False)))
+        project_id = cur.lastrowid
+    return redirect(url_for("edit_project", project_id=project_id))
+
+@app.route("/project/<int:project_id>/template-save", methods=["POST"])
+def save_shared_template(project_id):
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    project = project_for(project_id)
+    name = request.form.get("template_name", "").strip()[:70]
+    description = request.form.get("template_description", "").strip()[:180]
+    if not name: abort(400)
+    data = {key: project[key] for key in ("title","subtitle","body","button_text","button_url","accent","background_color","background_url","sections_json","pages_json")}
+    with db() as conn:
+        conn.execute("INSERT INTO shared_templates(owner_id,owner_name,name,description,data_json,created_at) VALUES(?,?,?,?,?,?)",
+            (session["user_id"], session.get("username","IronWolf Nutzer")[:100], name, description, json.dumps(data,ensure_ascii=False), int(time.time())))
+    return redirect(url_for("projects"))
+
+@app.route("/template/<int:template_id>/create", methods=["POST"])
+def create_from_shared_template(template_id):
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    if not session.get("guild_id"): abort(403)
+    with db() as conn:
+        template = conn.execute("SELECT * FROM shared_templates WHERE id=?", (template_id,)).fetchone()
+        if not template: abort(404)
+        data = json.loads(template["data_json"])
+        name = request.form.get("name", template["name"]).strip()[:80] or template["name"]
+        slug = slugify(name) + "-" + secrets.token_hex(3)
+        now = int(time.time())
+        cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at,sections_json,background_color,background_url,pages_json)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (session["guild_id"],session["user_id"],name,slug,"Öffentliche IronWolf-Vorlage: "+template["name"],data.get("title",name),data.get("subtitle",""),data.get("body",""),data.get("button_text",""),data.get("button_url",""),data.get("accent","#8b7cff"),0,now,now,data.get("sections_json","[]"),data.get("background_color","#0b1020"),data.get("background_url",""),data.get("pages_json","[]")))
+        conn.execute("UPDATE shared_templates SET uses=uses+1 WHERE id=?", (template_id,))
         project_id = cur.lastrowid
     return redirect(url_for("edit_project", project_id=project_id))
 
