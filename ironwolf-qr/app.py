@@ -159,15 +159,12 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 8 + dashboard_size + 18
-    opacity = 255 - round(255 * max(0, min(100, int(transparency))) / 100)
-    canvas = Image.new("RGBA", (width, height), (242, 246, 250, opacity))
+    canvas = Image.new("RGBA", (width, height), (255, 255, 255, 255))
     draw = ImageDraw.Draw(canvas, "RGBA")
-    accent = (55, 142, 190, opacity)
     card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
-    draw.rounded_rectangle(card, radius=26, fill=(255, 255, 255, 255), outline=(55, 142, 190, 255), width=4)
+    draw.rectangle(card, fill=(255, 255, 255, 255))
     footer_panel = (outer - 2, footer_y - 8, width - outer + 2, height - 12)
-    draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255, 255))
-    draw.rounded_rectangle((12, 12, width - 13, height - 13), radius=32, outline=accent, width=4)
+    draw.rectangle(footer_panel, fill=(255, 255, 255, 255))
     x0, y0 = outer + quiet, qr_top
     finder = lambda x, y: (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
     for y, row in enumerate(matrix):
@@ -178,16 +175,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
                     draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=(*dark, 255))
                 else:
                     draw.rounded_rectangle((x1, y1, x1 + module - 1, y1 + module - 1), radius=module // 8, fill=dark)
-    # Add the IronWolf emblem in a small white center badge. High error
-    # correction (H) keeps the QR robust while the logo makes it recognizable.
-    logo_size = int(qr_size * 0.155)
-    cx, cy = x0 + qr_size // 2, y0 + qr_size // 2
-    pad = max(10, module)
-    draw.ellipse((cx - logo_size // 2 - pad, cy - logo_size // 2 - pad,
-                  cx + logo_size // 2 + pad, cy + logo_size // 2 + pad),
-                 fill=(255, 255, 255, 255), outline=(*dark, 255), width=max(2, module // 5))
-    wolf_mark(draw, cx, cy, logo_size, (*dark, 255))
-
+    # Keep the main QR completely plain: black modules on a white field.
     footer = "Made with IronWolf Studios"
     footer_max_width = width - 2 * outer - 24
     font_size = 30
@@ -201,11 +189,11 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     box = draw.textbbox((0, 0), footer, font=font_footer)
     text_width, text_height = box[2] - box[0], box[3] - box[1]
     draw.text(((width - text_width) / 2, footer_y + max(0, (footer_text_height - text_height) / 2)),
-              footer, font=font_footer, fill=(*dark, 255))
+              footer, font=font_footer, fill=(0, 0, 0, 255))
     dashboard = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=3)
     dashboard.add_data("https://ironwolf-bot.up.railway.app/")
     dashboard.make(fit=True)
-    mini = dashboard.make_image(fill_color=dark, back_color=light).convert("RGB")
+    mini = dashboard.make_image(fill_color=(0, 0, 0), back_color=(255, 255, 255)).convert("RGB")
     mini = mini.resize((dashboard_size, dashboard_size), Image.Resampling.NEAREST)
     canvas.paste(mini, ((width - dashboard_size) // 2, footer_y + footer_text_height + 8))
     return canvas
@@ -230,8 +218,7 @@ def generate_qr():
             return jsonify(error="The content is too long (maximum 2,500 characters)."), 400
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
-        transparency = max(0, min(100, int(data.get("transparency", 0))))
-        image = make_branded_qr(payload, foreground, background, transparency)
+        image = make_branded_qr(payload, "#000000", "#FFFFFF", 0)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
