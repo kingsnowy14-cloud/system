@@ -109,7 +109,7 @@ def make_branded_qr(payload, foreground, background, prompt):
     # Header panel and studio wordmark.
     draw.rounded_rectangle((quiet, 24, width-quiet, 132), radius=28, fill=dark)
     try:
-        font_big = ImageFont.truetype("DejaVuSans-Bold.ttf",  thirty :=  thirty if False else 30)
+        font_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 30)
     except Exception:
         font_big = ImageFont.load_default()
     try:
