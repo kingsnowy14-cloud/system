@@ -12482,10 +12482,16 @@ def _build_site_analytics_embed(period="30d"):
     return embed
 
 
+def _build_site_analytics_payload(period):
+    """Build the complete analytics message away from the Discord event loop."""
+    return _build_site_analytics_embed(period), _build_site_analytics_chart(period)
+
+
 class SiteAnalyticsView(discord.ui.View):
     def __init__(self, period="30d"):
         super().__init__(timeout=None)
         self.period = period
+        self._update_lock = asyncio.Lock()
         self._sync_styles()
 
     def _sync_styles(self):
@@ -12498,17 +12504,21 @@ class SiteAnalyticsView(discord.ui.View):
                 )
 
     async def _change_period(self, interaction, period):
-        self.period = period
-        self._sync_styles()
-        chart = _build_site_analytics_chart(period)
-        file = discord.File(chart, filename="ironwolf_website_traffic.png")
-        await interaction.response.edit_message(
-            embed=_build_site_analytics_embed(period),
-            attachments=[file],
-            view=self,
-        )
-        data["ironwolf_site_analytics_period"] = period
-        save_json(DATA_FILE, data)
+        # Acknowledge the click immediately; chart rendering and SQLite reads
+        # run off the Discord event loop so the interaction never times out.
+        await interaction.response.defer(thinking=False)
+        async with self._update_lock:
+            self.period = period
+            self._sync_styles()
+            embed, chart = await asyncio.to_thread(_build_site_analytics_payload, period)
+            file = discord.File(chart, filename="ironwolf_website_traffic.png")
+            await interaction.edit_original_response(
+                embed=embed,
+                attachments=[file],
+                view=self,
+            )
+            data["ironwolf_site_analytics_period"] = period
+            save_json(DATA_FILE, data)
 
     @discord.ui.button(label="24 Stunden", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:24h")
     async def last_24h(self, interaction, button):
