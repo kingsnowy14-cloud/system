@@ -296,7 +296,7 @@ def editor_page(project, message=""):
     <style>
     body{{overflow:hidden}}.wrap{{width:100%;max-width:none;margin:0;padding:12px 18px 18px}}
     body>.wrap>nav{{display:none!important}}
-    .studio{{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:12px;height:calc(100vh - 88px);min-height:620px}}.studio>.inspector{{display:none!important}}.studio>.preview-wrap{{grid-column:2}}#add-page,#page-tabs,.save-template-details{{display:none!important}}
+    .studio{{display:grid;grid-template-columns:minmax(270px,310px) minmax(320px,1fr) minmax(270px,330px);gap:12px;height:calc(100vh - 88px);min-height:620px}}.studio>.inspector{{display:block!important}}.studio>.preview-wrap{{grid-column:2}}#add-page,#page-tabs,.save-template-details{{display:none!important}}@media(max-width:1100px){{body{{overflow:auto}}.studio{{grid-template-columns:minmax(260px,1fr) minmax(0,1.4fr);height:auto;min-height:0}}.studio>.preview-wrap{{grid-column:1/-1;min-height:65vh;grid-row:2}}.studio>.inspector{{grid-column:1/-1;grid-row:3}}}}@media(max-width:680px){{.studio{{display:flex;flex-direction:column}}.studio-panel{{max-height:none}}.preview-wrap{{height:65vh;min-height:420px}}}}
     .studio-panel{{background:rgba(12,19,33,.97);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0;min-height:0;overflow:auto;box-shadow:var(--glow)}}
     .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}.studio-panel{{backdrop-filter:blur(18px)}}.studio-panel label{{display:block;margin:10px 0 5px;font-size:.78rem;color:#b9c9df;font-weight:700}}.studio-panel input:not([type=color]):not([type=file]),.studio-panel textarea,.studio-panel select{{width:100%;border-radius:11px;padding:10px 12px;background:rgba(5,12,24,.82);border:1px solid rgba(150,180,220,.2)}}.studio-panel button{{border-radius:11px;min-height:38px}}.save-template-details{{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(12,19,33,.72)}}.save-template-details summary{{cursor:pointer;font-weight:750;color:#c7d7ed}}.save-template-details[open] .save-template-form{{margin-top:12px}}.studio-panel .tiny{{line-height:1.55}}
     .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
@@ -328,9 +328,9 @@ def editor_page(project, message=""):
     <div class="studio">
       <aside class="studio-panel">
         <div class="eyebrow">DEIN KI-ASSISTENT</div><h2>Was soll ich ändern?</h2>
-        <p class="tiny">Beschreibe alles ausschließlich der KI. Lade bis zu 10 Bilder hoch; die KI wählt Platzierung, Zuschnitt und Größe automatisch.</p>
+        <p class="tiny">Beschreibe Änderungen der KI oder bearbeite Texte und Inhaltsblöcke rechts selbst. Bilder werden nach dem Upload hier angezeigt; die KI platziert und optimiert sie passend zum Inhalt.</p>
         <div id="ai-chat" style="display:flex;flex-direction:column;gap:9px;max-height:34vh;overflow:auto;padding:8px 2px;margin:8px 0"><div class="card" style="padding:11px;margin:0"><strong>IronWolf AI</strong><p class="tiny" style="margin:4px 0 0">Hallo! Ich kann deine komplette Website gestalten. Sag mir einfach, was ich ändern oder neu erstellen soll.</p></div></div>
-        <label class="upload-label" style="margin:10px 0">＋ Bis zu 10 Bilder hinzufügen<input type="file" id="ai-images" accept="image/png,image/jpeg,image/webp" multiple></label><div id="ai-image-list" class="tiny">Noch keine Bilder ausgewählt.</div><textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
+        <label class="upload-label" style="margin:10px 0">＋ Bis zu 10 Bilder hinzufügen<input type="file" id="ai-images" accept="image/png,image/jpeg,image/webp" multiple></label><div id="ai-image-list" class="tiny">Noch keine Bilder ausgewählt.</div><div id="ai-image-previews" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0"></div><textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
         <button type="button" id="ai-apply" style="width:100%">✦ Nachricht an KI senden</button>
         <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
@@ -351,7 +351,7 @@ def editor_page(project, message=""):
         <label>Bild als Hintergrund</label><input name="background_url" id="background-url" value="{html.escape(project['background_url'] or '', quote=True)}" placeholder="https://…">
          <label class="upload-label">＋ Bild hochladen<input type="file" id="background-upload" accept="image/png,image/jpeg,image/webp"></label>
         <p class="tiny">PNG, JPG oder WebP · maximal 500 MB. Große Bilder werden in Teilen übertragen.</p>
-        <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Inhaltsblöcke</h2><p class="tiny">Jeder Bereich deiner Website ist ein eigener Block. Bearbeite Überschrift, Text, Bild und Transparenz hier direkt.</p><div class="row" id="add-block-controls" style="gap:6px;margin:8px 0 12px;flex-wrap:wrap"><button type="button" class="secondary" data-add-block="text">＋ Text</button><button type="button" class="secondary" data-add-block="image">＋ Bild</button><button type="button" class="secondary" data-add-block="feature">＋ Abschnitt</button><button type="button" class="secondary" data-add-block="button">＋ Button</button></div><div id="section-list"></div>
+        <hr style="border-color:var(--line);opacity:.5;margin:16px 0"><h2>Inhaltsblöcke</h2><p class="tiny">Füge Text- oder Bildblöcke hinzu, bearbeite Texte direkt, verschiebe Blöcke mit den Pfeilen oder per Ziehen und lösche nicht benötigte Blöcke.</p><div class="row" id="add-block-controls" style="gap:6px;margin:8px 0 12px;flex-wrap:wrap"><button type="button" class="secondary" data-add-block="text">＋ Text</button><button type="button" class="secondary" data-add-block="image">＋ Bild</button><button type="button" class="secondary" data-add-block="feature">＋ Abschnitt</button><button type="button" class="secondary" data-add-block="button">＋ Button</button></div><div id="section-list"></div>
         <button type="submit" style="width:100%">Änderungen speichern</button>
       </aside>
     </div></form>
@@ -360,7 +360,7 @@ def editor_page(project, message=""):
       const form=document.getElementById('site-form'), field=document.getElementById('sections-json'), list=document.getElementById('section-list');
       let sections=[];try{{sections=JSON.parse(field.value||'[]')}}catch(e){{sections=[]}}
       function draw(){{list.replaceChildren();if(!sections.length){{const empty=document.createElement('p');empty.className='tiny';empty.textContent='Noch keine Inhaltsblöcke. Füge oben einen neuen Block hinzu.';list.append(empty)}}sections.forEach((s,i)=>{{
-        const card=document.createElement('div');card.className='card';card.style.padding='12px';card.style.margin='9px 0';card.style.border='1px solid rgba(73,229,255,.2)';
+        const card=document.createElement('div');card.className='card';card.draggable=true;card.style.padding='12px';card.style.margin='9px 0';card.style.border='1px solid rgba(73,229,255,.2)';card.style.cursor='grab';card.addEventListener('dragstart',e=>{{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(i));card.style.opacity='.45'}});card.addEventListener('dragend',()=>{{card.style.opacity='1'}});card.addEventListener('dragover',e=>{{e.preventDefault();e.dataTransfer.dropEffect='move'}});card.addEventListener('drop',e=>{{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&from>=0&&from<sections.length&&from!==i){{const moved=sections.splice(from,1)[0];sections.splice(i,0,moved);field.value=JSON.stringify(sections);draw()}}}});
         const type=document.createElement('select');[['text','Text'],['feature','Feature'],['image','Bild'],['button','Button']].forEach(([v,t])=>{{let o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)}});type.value=s.type||'text';type.onchange=()=>{{s.type=type.value;draw()}};
         const h=document.createElement('input');h.placeholder='Überschrift';h.value=s.heading||'';h.oninput=()=>s.heading=h.value;
         const t=document.createElement('textarea');t.placeholder='Inhalt';t.value=s.text||'';t.oninput=()=>s.text=t.value;
@@ -414,8 +414,10 @@ def editor_page(project, message=""):
           const data=await response.json();if(!response.ok)throw new Error(data.error||'Upload fehlgeschlagen');
           uploadedAiImages.push(data.url);
         }}
-        document.getElementById('ai-image-list').textContent=uploadedAiImages.length+' Bild(er) bereit für die KI.';
-        status.textContent='Bilder hochgeladen. Beschreibe der KI, wie deine Website aussehen soll.';
+        document.getElementById('ai-image-list').textContent=uploadedAiImages.length+' Bild(er) hochgeladen – werden beim nächsten KI-Auftrag verwendet.';
+        const previewGrid=document.getElementById('ai-image-previews');previewGrid.replaceChildren();
+        uploadedAiImages.forEach((url,index)=>{{const wrap=document.createElement('div');wrap.style.cssText='position:relative;min-width:0';const img=document.createElement('img');img.src=url;img.alt='Hochgeladenes Bild '+(index+1);img.loading='lazy';img.style.cssText='width:100%;height:76px;object-fit:cover;border-radius:8px;border:1px solid rgba(73,229,255,.35)';const number=document.createElement('span');number.textContent=String(index+1);number.style.cssText='position:absolute;left:5px;top:5px;background:#071321dd;color:#fff;border-radius:5px;padding:2px 6px;font-size:11px';wrap.append(img,number);previewGrid.append(wrap)}});
+        status.textContent='Bilder hochgeladen und sichtbar. Die KI kann sie jetzt passend in deine Website einbauen.';
         }}catch(err){{status.textContent=err.message;uploadedAiImages=[]}}finally{{imageInput.disabled=false}}
       }};
       document.getElementById('ai-apply').onclick=async()=>{{
@@ -437,7 +439,7 @@ def editor_page(project, message=""):
           if(!saveResponse.ok||!saveData.success)throw new Error(saveData.error||'Die KI hat Änderungen erstellt, aber das Speichern ist fehlgeschlagen. Bitte erneut versuchen.');
           const preview=document.getElementById('site-preview');const previewUrl=new URL(preview.src,window.location.href);previewUrl.searchParams.set('refresh',String(Date.now()));preview.src=previewUrl.toString();
           workingText.textContent='Fertig! Ich habe deine Website bearbeitet und alle Änderungen gespeichert. Die Vorschau wurde aktualisiert.';status.textContent='Website erfolgreich aktualisiert und gespeichert.';
-          document.getElementById('ai-prompt').value='';uploadedAiImages=[];document.getElementById('ai-image-list').textContent='Noch keine Bilder ausgewählt.';document.getElementById('ai-images').value='';
+          document.getElementById('ai-prompt').value='';uploadedAiImages=[];document.getElementById('ai-image-list').textContent='Noch keine Bilder ausgewählt.';document.getElementById('ai-image-previews').replaceChildren();document.getElementById('ai-images').value='';
         }}catch(e){{workingText.textContent='Das hat leider nicht geklappt: '+e.message;status.textContent=e.message;workingText.style.color='#ffaaaa'}}
         finally{{btn.disabled=false;chat.scrollTop=chat.scrollHeight}}
       }};
