@@ -236,7 +236,7 @@ $('textDraft').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.
 function showNotice(message){$('saveStatus').textContent=message}
 async function searchInternetTemplates(){
  const q=$('internetQuery').value.trim(); if(!q){$('internetQuery').focus();return}
- const results=$('internetResults');results.innerHTML='<p class="small">Suche bis zu 100 frei lizenzierte Vorlagen …</p>';
+ const results=$('internetResults');results.innerHTML='<p class="small">Suche bis zu 100 passende Zeichnungen und Illustrationen …</p>';
  try{
   const pages=await Promise.all([1,2,3,4,5].map(async page=>{const response=await fetch('/api/openverse?q='+encodeURIComponent(q)+'&page='+page);const data=await response.json();if(!response.ok)throw new Error(data.error||'Suche fehlgeschlagen');return data.results||[]}));
   const unique=new Map();pages.flat().forEach(item=>{if(item.id&&!unique.has(item.id))unique.set(item.id,item)});
@@ -247,11 +247,11 @@ async function searchInternetTemplates(){
    const b=document.createElement('button');b.className='internet-result';
    const im=document.createElement('img');im.loading='lazy';im.src='/api/openverse-image?id='+encodeURIComponent(item.id);im.alt=item.title||q;
    const title=document.createElement('strong');title.textContent=item.title||'Ohne Titel';
-   const credit=document.createElement('small');credit.textContent=(item.creator||'Unbekannte Urheberschaft')+' · '+String(item.license||'Lizenz prüfen').toUpperCase()+' · Bild öffnen und in Ausmalbild umwandeln';
+   const credit=document.createElement('small');credit.textContent=(item.creator||'Unbekannte Urheberschaft')+' · '+String(item.license||'Lizenz prüfen').toUpperCase()+' · Wikimedia-Illustration · in Ausmalbild umwandeln';
    b.append(im,title,credit);b.onclick=()=>useInternetTemplate(item);results.append(b);
   });
-  showNotice(data.results.length+' lizenzierte Bildreferenzen gefunden');
- }catch(e){results.innerHTML='<p class="small">Die Bildsuche ist gerade nicht erreichbar: '+e.message+'</p>'}
+  showNotice(found.length+' passende Illustrationen von Wikimedia Commons gefunden');
+ }catch(e){results.innerHTML='<p class="small">Die Illustrationssuche ist gerade nicht erreichbar: '+e.message+'</p>'}
 }
 async function useInternetTemplate(item){
  const credit=$('sourceCredit');
