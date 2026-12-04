@@ -231,10 +231,10 @@ def generate_qr():
         data = request.get_json(silent=True) or {}
         payload = build_payload(data)
         if len(payload) > 2500:
-            return jsonify(error="Der Inhalt ist zu lang (maximal 2.500 Zeichen)."), 400
+            return jsonify(error="The content is too long (maximum 2,500 characters)."), 400
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
-        prompt = data.get("design_prompt", "").strip() or "Modernes IronWolf Motiv mit futuristischem Look"
+        prompt = data.get("design_prompt", "").strip() or "Modern IronWolf futuristic design"
         image = make_branded_qr(payload, foreground, background, prompt)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
