@@ -12440,45 +12440,49 @@ def _build_site_analytics_chart(period):
 
 def _build_site_analytics_embed(period="30d"):
     periods = {
-        "24h": (24, "Letzte 24 Stunden", 24, "pro Stunde"),
-        "7d": (168, "Letzte 7 Tage", 7, "pro Tag"),
-        "30d": (720, "Letzte 30 Tage", 30, "pro Tag"),
+        "24h": (24, "LETZTE 24 STUNDEN", 24, "pro Stunde"),
+        "7d": (168, "LETZTE 7 TAGE", 7, "pro Tag"),
+        "30d": (720, "LETZTE 30 TAGE", 30, "pro Tag"),
     }
     hours, title, divisor, unit = periods.get(period, periods["30d"])
     embed = discord.Embed(
-        title="🐺 IRONWOLF · WEBSITE INSIGHTS",
-        description=f"📈 **{title}** · Live-Auswertung deiner drei Plattformen\n"
-                    "Nutze die Zeitraum-Knöpfe unter der Grafik, um die Ansicht umzuschalten.",
-        color=discord.Color.from_rgb(181, 243, 75),
+        title="🐺 IRONWOLF  |  WEBSITE-ANALYTICS",
+        description=f"📊 **{title}**  ·  Aufrufe im gewählten Zeitraum",
+        color=discord.Color.from_rgb(139, 205, 72),
         timestamp=datetime.now(timezone.utc),
     )
     sites = [
-        ("dashboard", "🌐 Dashboard", "https://ironwolf-bot.up.railway.app/"),
-        ("qr", "🔳 QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
-        ("creative", "🎨 Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
+        ("dashboard", "🌐 **Dashboard**", "https://ironwolf-bot.up.railway.app/"),
+        ("qr", "🔳 **QR-Code Studio**", "https://ironwolf-qrcode.up.railway.app/"),
+        ("creative", "🎨 **Creative Studio**", "https://ironwolf-draw-tool.up.railway.app/"),
     ]
-    totals = [0, 0]
+    total_views = 0
+    total_visitors = 0
     for site, label, url in sites:
-        views, visitors = _site_analytics_query(site, hours, legacy_dashboard=(site == "dashboard"))
-        totals[0] += views
-        totals[1] += visitors
+        views, visitors = _site_analytics_query(
+            site, hours, legacy_dashboard=(site == "dashboard")
+        )
+        total_views += views
+        total_visitors += visitors
         average = views / divisor
         embed.add_field(
-            name=f"{label} · [Website öffnen]({url})",
-            value=f"👁️ **{views:,}** Aufrufe  ·  👤 **{visitors:,}** Besucher\n"
-                  f"⚡ Ø **{average:,.1f}** Aufrufe {unit}",
+            name=f"{label}  ·  [Öffnen ↗]({url})",
+            value=(
+                f"**{views:,}** Aufrufe     ·     **{visitors:,}** Besucher\n"
+                f"Ø **{average:,.1f}** Aufrufe {unit}"
+            ),
             inline=False,
         )
     embed.add_field(
-        name="🏆 GESAMTÜBERSICHT",
-        value=f"**{totals[0]:,}** Aufrufe · **{totals[1]:,}** Besucher-Summen\n"
-              f"⚡ Ø **{totals[0] / divisor:,.1f}** Aufrufe {unit}",
+        name="🏆 **ALLE WEBSITES ZUSAMMEN**",
+        value=(
+            f"**{total_views:,}** Aufrufe     ·     **{total_visitors:,}** Besucher-Summen\n"
+            f"Ø **{total_views / divisor:,.1f}** Aufrufe {unit}"
+        ),
         inline=False,
     )
     embed.set_image(url="attachment://ironwolf_website_traffic.png")
-    embed.set_footer(
-        text="Besucher = anonyme Browser-Kennungen · QR & Creative Studio ab Aktivierung erfasst"
-    )
+    embed.set_footer(text="Besucherzahlen = anonyme Browser-Kennungen · Stand")
     return embed
 
 
@@ -12504,23 +12508,44 @@ class SiteAnalyticsView(discord.ui.View):
                 )
 
     async def _change_period(self, interaction, period):
-        # Acknowledge the click immediately; chart rendering and SQLite reads
-        # run off the Discord event loop so the interaction never times out.
-        await interaction.response.defer(thinking=False)
-        async with self._update_lock:
-            self.period = period
-            self._sync_styles()
-            embed, chart = await asyncio.to_thread(_build_site_analytics_payload, period)
-            file = discord.File(chart, filename="ironwolf_website_traffic.png")
-            await interaction.edit_original_response(
-                embed=embed,
-                attachments=[file],
-                view=self,
-            )
-            data["ironwolf_site_analytics_period"] = period
-            save_json(DATA_FILE, data)
+        # Acknowledge the component interaction before doing any work.
+        try:
+            await interaction.response.defer(thinking=False)
+        except discord.InteractionResponded:
+            pass
+        asyncio.create_task(
+            self._render_period(interaction, period),
+            name=f"site-analytics-{period}",
+        )
 
-    @discord.ui.button(label="24 Stunden", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:24h")
+    async def _render_period(self, interaction, period):
+        async with self._update_lock:
+            try:
+                embed, chart = await asyncio.to_thread(
+                    _build_site_analytics_payload, period
+                )
+                self.period = period
+                self._sync_styles()
+                file = discord.File(chart, filename="ironwolf_website_traffic.png")
+                await interaction.edit_original_response(
+                    embed=embed,
+                    attachments=[file],
+                    view=self,
+                )
+                data["ironwolf_site_analytics_period"] = period
+                await asyncio.to_thread(save_json, DATA_FILE, data)
+                print(
+                    f"[SITE ANALYTICS] Button switched view to {period}.",
+                    flush=True,
+                )
+            except Exception as exc:
+                print(
+                    f"[SITE ANALYTICS] Button update failed ({period}): "
+                    f"{type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+
+    @discord.ui.button(label="24 Std.", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:24h")
     async def last_24h(self, interaction, button):
         await self._change_period(interaction, "24h")
 
