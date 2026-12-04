@@ -11974,11 +11974,6 @@ class IronWolfQRGermanButton(discord.ui.View):
 async def ironwolf_qr_module_announcement_on_ready():
     await bot.wait_until_ready()
     sent = data.get(_IRONWOLF_QR_ANNOUNCEMENT_KEY)
-    if sent:
-        # Re-register the persistent button after every reconnect/restart.
-        bot.add_view(IronWolfQRGermanButton())
-        print("[QR ANNOUNCEMENT] Already published; skipping duplicate.", flush=True)
-        return
 
     try:
         channel = await bot.fetch_channel(_IRONWOLF_QR_ANNOUNCEMENT_CHANNEL_ID)
@@ -11986,6 +11981,30 @@ async def ironwolf_qr_module_announcement_on_ready():
             print("[QR ANNOUNCEMENT] Target is not a text channel.", flush=True)
             return
         view = IronWolfQRGermanButton()
+
+        if sent:
+            # Update the existing one-time post in place; never create a duplicate.
+            message_id = sent.get("message_id") if isinstance(sent, dict) else None
+            if message_id:
+                try:
+                    message = await channel.fetch_message(int(message_id))
+                    await message.edit(
+                        content=None,
+                        embed=_ironwolf_qr_announcement_embed(_IRONWOLF_QR_ENGLISH),
+                        view=view,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    bot.add_view(IronWolfQRGermanButton())
+                    print(f"[QR ANNOUNCEMENT] Updated existing post {message.id} as embed.", flush=True)
+                    return
+                except discord.NotFound:
+                    print("[QR ANNOUNCEMENT] Saved post was not found; leaving one-time lock intact.", flush=True)
+                    bot.add_view(IronWolfQRGermanButton())
+                    return
+            bot.add_view(IronWolfQRGermanButton())
+            print("[QR ANNOUNCEMENT] Already published; saved message ID unavailable, skipping duplicate.", flush=True)
+            return
+
         message = await channel.send(
             embed=_ironwolf_qr_announcement_embed(_IRONWOLF_QR_ENGLISH),
             view=view,
