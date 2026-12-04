@@ -9034,7 +9034,6 @@ def guild_page(guild_id):
         ]),
         ("🎮 Gaming & Community Fun", [
             ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
-            ("🎮", "IronWolf Games", "Launch interactive server games", "/games"),
             ("🧩", "Mini-Games", "Counting, quizzes, hangman and more", "/mini-games"),
             ("🎮", "Gaming Verification", "Connect supported gaming accounts", "/verified-accounts"),
         ]),
