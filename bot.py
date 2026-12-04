@@ -12510,15 +12510,12 @@ class SiteAnalyticsView(discord.ui.View):
                 )
 
     async def _change_period(self, interaction, period):
-        # Acknowledge the component interaction before doing any work.
+        # Acknowledge immediately, then edit the actual public message.
         try:
             await interaction.response.defer(thinking=False)
         except discord.InteractionResponded:
             pass
-        asyncio.create_task(
-            self._render_period(interaction, period),
-            name=f"site-analytics-{period}",
-        )
+        await self._render_period(interaction, period)
 
     async def _render_period(self, interaction, period):
         async with self._update_lock:
@@ -12529,15 +12526,18 @@ class SiteAnalyticsView(discord.ui.View):
                 self.period = period
                 self._sync_styles()
                 file = discord.File(chart, filename="ironwolf_website_traffic.png")
-                await interaction.edit_original_response(
+                if interaction.message is None:
+                    raise RuntimeError("Die Statistik-Nachricht wurde nicht gefunden.")
+                await interaction.message.edit(
                     content=content,
                     attachments=[file],
                     view=self,
+                    allowed_mentions=discord.AllowedMentions.none(),
                 )
                 data["ironwolf_site_analytics_period"] = period
                 await asyncio.to_thread(save_json, DATA_FILE, data)
                 print(
-                    f"[SITE ANALYTICS] Button switched view to {period}.",
+                    f"[SITE ANALYTICS] Public message switched to {period}.",
                     flush=True,
                 )
             except Exception as exc:
