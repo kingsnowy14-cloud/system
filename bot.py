@@ -413,7 +413,7 @@ async def announce_private_release(changes):
     )
     embed.set_footer(text="Private server update channel")
     try:
-        await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        await channel.send(embed=embed, view=_site_analytics_view, allowed_mentions=discord.AllowedMentions.none())
     except (discord.Forbidden, discord.HTTPException) as exc:
         print(f"[RELEASE ANNOUNCEMENT] Could not post to configured channel: {type(exc).__name__}: {exc}", flush=True)
         return
@@ -3766,7 +3766,7 @@ async def refresh_birthday_calendar(guild, cfg=None):
     embed.set_footer(text="Wird automatisch aktualisiert, wenn ein Geburtstag eingetragen wird.")
     try:
         message = await channel.fetch_message(int(message_id))
-        await message.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        await message.edit(embed=embed, view=_site_analytics_view, allowed_mentions=discord.AllowedMentions.none())
         return True
     except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError) as exc:
         print(f"[BIRTHDAY] Could not update calendar message in guild {guild.id}: {type(exc).__name__}: {exc}", flush=True)
@@ -12340,54 +12340,109 @@ def _site_analytics_query(site, hours, legacy_dashboard=False):
     return int(views or 0), int(visitors or 0)
 
 
-def _build_site_analytics_embed():
+def _build_site_analytics_embed(period="all"):
+    periods = {
+        "24h": (24, "Letzte 24 Stunden", 24, "pro Stunde"),
+        "7d": (168, "Letzte 7 Tage", 7, "pro Tag"),
+        "30d": (720, "Letzte 30 Tage", 30, "pro Tag"),
+    }
+    selected = [periods[period]] if period in periods else list(periods.values())
     embed = discord.Embed(
-        title="🐺 IronWolf · Website-Analyse",
+        title="🐺 IRONWOLF · WEBSITE INSIGHTS",
         description=(
-            "Besuche der drei IronWolf-Websites · automatische Aktualisierung alle 6 Stunden\n"
-            "Aufrufe = Seitenaufrufe · Besucher = anonyme, wiederkehrende Browser-Kennungen"
+            "📈 Live-Auswertung deiner drei Plattformen\\n"
+            "Wähle unten einen Zeitraum – die gesamte Analyse passt sich direkt an."
         ),
         color=discord.Color.from_rgb(181, 243, 75),
         timestamp=datetime.now(timezone.utc),
     )
     sites = [
-        ("dashboard", "🌐 IronWolf Dashboard", "https://ironwolf-bot.up.railway.app/"),
-        ("qr", "🔳 IronWolf QR-Code", "https://ironwolf-qrcode.up.railway.app/"),
-        ("creative", "🎨 IronWolf Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
+        ("dashboard", "🌐 Dashboard", "https://ironwolf-bot.up.railway.app/"),
+        ("qr", "🔳 QR-Code Studio", "https://ironwolf-qrcode.up.railway.app/"),
+        ("creative", "🎨 Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
     ]
-    combined = {24: [0, 0], 168: [0, 0], 720: [0, 0]}
+    total_views = 0
+    total_visitors = 0
     for site, label, url in sites:
         metrics = []
-        for hours, title, divisor, unit in [
-            (720, "30 Tage", 30, "pro Tag"),
-            (168, "7 Tage", 7, "pro Tag"),
-            (24, "24 Stunden", 24, "pro Std."),
-        ]:
+        site_views = 0
+        site_visitors = 0
+        for hours, title, divisor, unit in selected:
             views, visitors = _site_analytics_query(
                 site, hours, legacy_dashboard=(site == "dashboard")
             )
-            combined[hours][0] += views
-            combined[hours][1] += visitors
+            site_views += views
+            site_visitors += visitors
             average = views / divisor
             metrics.append(
-                f"**{title}:** {views:,} Aufrufe · {visitors:,} Besucher · Ø {average:,.1f} {unit}"
+                f"**{title}**\\n"
+                f"👁️ **{views:,}** Aufrufe  ·  👤 **{visitors:,}** Besucher\\n"
+                f"⚡ Ø **{average:,.1f}** Aufrufe {unit}"
             )
-        embed.add_field(name=f"[{label}]({url})", value="\n".join(metrics), inline=False)
-    totals = []
-    for hours, title, divisor, unit in [
-        (720, "30 Tage", 30, "pro Tag"),
-        (168, "7 Tage", 7, "pro Tag"),
-        (24, "24 Stunden", 24, "pro Std."),
-    ]:
-        views, visitors = combined[hours]
-        totals.append(
-            f"**{title}:** {views:,} Aufrufe · {visitors:,} Besucher-Summen · Ø {views/divisor:,.1f} {unit}"
+        total_views += site_views
+        total_visitors += site_visitors
+        embed.add_field(name=f"{label}  ↗", value="\\n\\n".join(metrics), inline=False)
+    overall = []
+    for hours, title, divisor, unit in selected:
+        views = sum(
+            _site_analytics_query(site, hours, legacy_dashboard=(site == "dashboard"))[0]
+            for site, _, _ in sites
         )
-    embed.add_field(name="📊 Gesamt über alle Websites", value="\n".join(totals), inline=False)
+        visitors = sum(
+            _site_analytics_query(site, hours, legacy_dashboard=(site == "dashboard"))[1]
+            for site, _, _ in sites
+        )
+        overall.append(
+            f"**{title}:** {views:,} Aufrufe  ·  {visitors:,} Besucher-Summen  ·  Ø {views/divisor:,.1f} {unit}"
+        )
+    embed.add_field(name="🏆 GESAMTÜBERSICHT", value="\\n".join(overall), inline=False)
     embed.set_footer(
-        text="Dashboard: vorhandene Tagesstatistik für 7/30 Tage. QR & Creative Studio: Zählung ab Aktivierung. Besucher werden je Website anonym gezählt."
+        text="Besucher = anonyme Browser-Kennungen · QR & Creative Studio werden ab Aktivierung erfasst"
     )
     return embed
+
+
+class SiteAnalyticsView(discord.ui.View):
+    def __init__(self, period="all"):
+        super().__init__(timeout=None)
+        self.period = period
+        self._sync_styles()
+
+    def _sync_styles(self):
+        for child in self.children:
+            if isinstance(child, discord.ui.Button):
+                child.style = (
+                    discord.ButtonStyle.success
+                    if child.custom_id == f"ironwolf:site-analytics:{self.period}"
+                    else discord.ButtonStyle.secondary
+                )
+
+    async def _change_period(self, interaction, period):
+        self.period = period
+        self._sync_styles()
+        await interaction.response.edit_message(
+            embed=_build_site_analytics_embed(period),
+            view=self,
+        )
+
+    @discord.ui.button(label="24 Stunden", emoji="🕒", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:24h")
+    async def last_24h(self, interaction, button):
+        await self._change_period(interaction, "24h")
+
+    @discord.ui.button(label="7 Tage", emoji="📅", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:7d")
+    async def last_7d(self, interaction, button):
+        await self._change_period(interaction, "7d")
+
+    @discord.ui.button(label="30 Tage", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="ironwolf:site-analytics:30d")
+    async def last_30d(self, interaction, button):
+        await self._change_period(interaction, "30d")
+
+    @discord.ui.button(label="Alle Zeiträume", emoji="🔄", style=discord.ButtonStyle.success, custom_id="ironwolf:site-analytics:all")
+    async def all_periods(self, interaction, button):
+        await self._change_period(interaction, "all")
+
+
+_site_analytics_view = SiteAnalyticsView()
 
 
 async def _site_analytics_report_loop():
@@ -12397,7 +12452,7 @@ async def _site_analytics_report_loop():
             channel = bot.get_channel(_SITE_ANALYTICS_CHANNEL_ID)
             if channel is None:
                 channel = await bot.fetch_channel(_SITE_ANALYTICS_CHANNEL_ID)
-            embed = _build_site_analytics_embed()
+            embed = _build_site_analytics_embed(_site_analytics_view.period)
             message_id = data.get(_SITE_ANALYTICS_MESSAGE_KEY)
             message = None
             if message_id:
