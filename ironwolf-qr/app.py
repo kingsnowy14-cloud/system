@@ -74,7 +74,7 @@ def wolf_mark(draw, cx, cy, size, color):
 def generate_ai_art(prompt):
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("Gemini ist noch nicht mit IronWolf QR verbunden.")
+        raise RuntimeError("Image generation is not configured yet. Please try again later.")
     model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
     description = (prompt or "Futuristisches IronWolf Design").strip()[:240]
     instruction = (
@@ -104,13 +104,13 @@ def generate_ai_art(prompt):
         detail = exc.read().decode("utf-8", "ignore")[:500]
         app.logger.error("Gemini image generation returned HTTP %s: %s", exc.code, detail)
         if exc.code == 429:
-            raise RuntimeError("Gemini hat das kostenlose Bildkontingent für diesen API-Key auf 0 gesetzt. Aktiviere in Google AI Studio bzw. Google Cloud die Abrechnung für die Gemini API und versuche es danach erneut.") from exc
+            raise RuntimeError("Image generation is currently unavailable for this account. Please check the image-generation service billing or usage limits, then try again.") from exc
         if exc.code in (401, 403):
-            raise RuntimeError("Der Gemini-API-Key ist ungültig oder hat keine Berechtigung für die Bildgenerierung. Bitte prüfe den Key und den API-Zugriff in Google AI Studio.") from exc
-        raise RuntimeError("Die KI-Bilderstellung ist gerade fehlgeschlagen. Bitte versuche es erneut.") from exc
+            raise RuntimeError("Image generation is not authorized. Please check the service credentials and permissions.") from exc
+        raise RuntimeError("Custom artwork could not be generated right now. Please try again.") from exc
     except Exception as exc:
         app.logger.exception("Gemini image generation request failed")
-        raise RuntimeError("Gemini konnte das Motiv gerade nicht erstellen. Bitte versuche es erneut.") from exc
+        raise RuntimeError("The design could not be created right now. Please try again.") from exc
     image_data = (result.get("output_image") or {}).get("data")
     if not image_data:
         for item in result.get("output", []):
@@ -118,11 +118,11 @@ def generate_ai_art(prompt):
                 image_data = item["data"]
                 break
     if not image_data:
-        raise RuntimeError("Gemini hat diesmal kein Bild zurückgegeben. Bitte versuche es erneut.")
+        raise RuntimeError("No artwork was returned this time. Please try again.")
     try:
         return Image.open(io.BytesIO(base64.b64decode(image_data))).convert("RGB")
     except Exception as exc:
-        raise RuntimeError("Das KI-Bild konnte nicht verarbeitet werden.") from exc
+        raise RuntimeError("The artwork could not be processed.") from exc
 
 def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
     # Each prompt selects a visual theme, not just a color: themed frame art,
