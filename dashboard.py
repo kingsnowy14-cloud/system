@@ -4178,6 +4178,53 @@ def _apply_dashboard_language_to_direct_pages(response):
     return response
 
 
+@app.after_request
+def set_site_analytics_visitor_cookie(response):
+    visitor_id = request.environ.get("iw_site_visitor_id")
+    if visitor_id and request.environ.get("iw_site_set_visitor_cookie") == "1":
+        response.set_cookie(
+            "iw_site_visitor", visitor_id, max_age=60 * 60 * 24 * 365,
+            httponly=True, secure=True, samesite="Lax", path="/",
+        )
+    return response
+
+
+@app.route("/api/site-analytics/track", methods=["POST"])
+def receive_site_analytics_event():
+    expected = os.getenv("SITE_ANALYTICS_SECRET") or os.getenv("DASHBOARD_SECRET_KEY") or ""
+    supplied = request.headers.get("X-IronWolf-Analytics-Key", "")
+    if not expected or not hmac.compare_digest(supplied, expected):
+        abort(403)
+    payload = request.get_json(silent=True) or {}
+    site = str(payload.get("site", "")).strip().lower()
+    if site not in {"qr", "creative"}:
+        return {"error": "invalid site"}, 400
+    visitor_id = str(payload.get("visitor_id", ""))
+    if not re.fullmatch(r"[a-f0-9]{32}", visitor_id):
+        return {"error": "invalid visitor"}, 400
+    path = str(payload.get("path", "/"))[:300]
+    if not path.startswith("/") or path.startswith(("/api/", "/static/")):
+        return {"error": "invalid path"}, 400
+    try:
+        with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=1.0) as conn:
+            conn.execute("PRAGMA busy_timeout=1000")
+            conn.execute("""CREATE TABLE IF NOT EXISTS site_page_views (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                site TEXT NOT NULL,
+                visited_at TEXT NOT NULL,
+                visitor_id TEXT NOT NULL,
+                path TEXT NOT NULL
+            )""")
+            conn.execute(
+                "INSERT INTO site_page_views(site,visited_at,visitor_id,path) VALUES(?,?,?,?)",
+                (site, datetime.now(timezone.utc).isoformat(timespec="seconds"), visitor_id, path),
+            )
+        return {"ok": True}, 202
+    except sqlite3.Error as exc:
+        print(f"[SITE ANALYTICS] Could not store {site} event: {type(exc).__name__}", flush=True)
+        return {"error": "storage unavailable"}, 503
+
+
 @app.route("/admin/website-statistics")
 def website_statistics():
     if str(session.get("user_id", "")) != "1493110334280564807":
@@ -4957,6 +5004,23 @@ def log_dashboard_navigation():
                     conn.execute("PRAGMA busy_timeout=250")
                     _ensure_page_views_schema(conn)
                     conn.execute("INSERT INTO page_views(day,path,views) VALUES(date('now'),?,1) ON CONFLICT(day,path) DO UPDATE SET views=views+1", (path[:300],))
+                    visitor_id = request.cookies.get("iw_site_visitor", "")
+                    is_new_visitor = not re.fullmatch(r"[a-f0-9]{32}", visitor_id)
+                    if is_new_visitor:
+                        visitor_id = secrets.token_hex(16)
+                        request.environ["iw_site_set_visitor_cookie"] = "1"
+                    request.environ["iw_site_visitor_id"] = visitor_id
+                    conn.execute("""CREATE TABLE IF NOT EXISTS site_page_views (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        site TEXT NOT NULL,
+                        visited_at TEXT NOT NULL,
+                        visitor_id TEXT NOT NULL,
+                        path TEXT NOT NULL
+                    )""")
+                    conn.execute(
+                        "INSERT INTO site_page_views(site,visited_at,visitor_id,path) VALUES(?,?,?,?)",
+                        ("dashboard", datetime.now(timezone.utc).isoformat(timespec="seconds"), visitor_id, path[:300]),
+                    )
                     discord_name = str(session.get("discord_username", "")).strip()
                     if discord_name:
                         conn.execute(
