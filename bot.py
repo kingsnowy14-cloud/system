@@ -11954,6 +11954,12 @@ Probiere das neue Modul jetzt aus:
 **IronWolf – wächst mit jedem neuen Modul!** 🐺"""
 
 
+def _ironwolf_qr_announcement_embed(message_text):
+    """Render the QR announcement as a clean Discord embed."""
+    title, _, description = message_text.partition("\n\n")
+    return discord.Embed(title=title, description=description, color=discord.Color.blurple())
+
+
 class IronWolfQRGermanButton(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -11961,7 +11967,7 @@ class IronWolfQRGermanButton(discord.ui.View):
     @discord.ui.button(label="Deutsch", emoji="🇩🇪", style=discord.ButtonStyle.secondary,
                        custom_id="ironwolf:qr_announcement:german_v1")
     async def show_german(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message(_IRONWOLF_QR_GERMAN, ephemeral=True)
+        await interaction.response.send_message(embed=_ironwolf_qr_announcement_embed(_IRONWOLF_QR_GERMAN), ephemeral=True)
 
 
 @bot.listen("on_ready")
@@ -11981,7 +11987,7 @@ async def ironwolf_qr_module_announcement_on_ready():
             return
         view = IronWolfQRGermanButton()
         message = await channel.send(
-            _IRONWOLF_QR_ENGLISH,
+            embed=_ironwolf_qr_announcement_embed(_IRONWOLF_QR_ENGLISH),
             view=view,
             allowed_mentions=discord.AllowedMentions.none(),
         )
