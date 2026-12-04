@@ -328,8 +328,8 @@ def editor_page(project, message=""):
         const im=document.createElement('input');im.placeholder='Bild-URL';im.value=s.image_url||'';im.hidden=type.value!=='image';im.oninput=()=>s.image_url=im.value;
         const bt=document.createElement('input');bt.placeholder='Button-Text';bt.value=s.button_text||'';bt.hidden=type.value!=='button';bt.oninput=()=>s.button_text=bt.value;
         const bu=document.createElement('input');bu.placeholder='Button-Link (https://…)';bu.value=s.button_url||'';bu.hidden=type.value!=='button';bu.oninput=()=>s.button_url=bu.value;
-        const transparencyLabel=document.createElement('label');transparencyLabel.textContent='Transparenz: '+(Number(s.transparency)||0)+'%';transparencyLabel.style.cssText='font-size:.78rem;margin:8px 0 3px';
-        const transparency=document.createElement('input');transparency.type='range';transparency.min='0';transparency.max='90';transparency.step='5';transparency.value=String(Math.max(0,Math.min(90,Number(s.transparency)||0)));transparency.style.cssText='width:100%;padding:0;accent-color:#49e5ff';
+        const transparencyLabel=document.createElement('label');transparencyLabel.textContent='Transparenz: '+(s.transparency===undefined?100:(Number(s.transparency)||0))+'%';transparencyLabel.style.cssText='font-size:.78rem;margin:8px 0 3px';
+        const transparency=document.createElement('input');transparency.type='range';transparency.min='0';transparency.max='100';transparency.step='5';transparency.value=String(Math.max(0,Math.min(100,s.transparency===undefined?100:(Number(s.transparency)||0))));transparency.style.cssText='width:100%;padding:0;accent-color:#49e5ff';
         transparency.oninput=()=>{{s.transparency=Number(transparency.value);transparencyLabel.textContent='Transparenz: '+s.transparency+'%';card.style.background='rgba(11,18,31,'+(1-s.transparency/100)+')'}};
         transparency.onchange=()=>{{field.value=JSON.stringify(sections);document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}};
         const controls=document.createElement('div');controls.className='row';
@@ -351,12 +351,12 @@ def editor_page(project, message=""):
         row.append(select,rename,up,down,del);pageTabs.append(row);
       }})}}
       document.getElementById('add-page').onclick=()=>{{syncPage();if(pages.length>=20){{alert('Maximal 20 Seiten pro Website.');return}}let n=pages.length+1;pages.push({{name:'Seite '+n,title:'Neue Seite',subtitle:'',body:'',sections:[]}});activePage=pages.length-1;drawPages();loadPage()}};
-      document.querySelectorAll('[data-add-block]').forEach(btn=>btn.onclick=()=>{{const kind=btn.dataset.addBlock;sections.push({{type:kind,heading:kind==='image'?'Neues Bild':kind==='button'?'Neuer Button':kind==='feature'?'Neuer Abschnitt':'Neuer Textblock',text:'Hier deinen Inhalt eingeben.',image_url:'',button_text:'Mehr erfahren',button_url:'',transparency:0}});field.value=JSON.stringify(sections);draw();document.getElementById('ai-status').textContent='Neuer Inhaltsblock hinzugefügt. Bearbeite ihn unten und speichere.';list.lastElementChild?.scrollIntoView({{behavior:'smooth',block:'nearest'}})}};
+      document.querySelectorAll('[data-add-block]').forEach(btn=>btn.onclick=()=>{{const kind=btn.dataset.addBlock;sections.push({{type:kind,heading:kind==='image'?'Neues Bild':kind==='button'?'Neuer Button':kind==='feature'?'Neuer Abschnitt':'Neuer Textblock',text:'Hier deinen Inhalt eingeben.',image_url:'',button_text:'Mehr erfahren',button_url:'',transparency:100}});field.value=JSON.stringify(sections);draw();document.getElementById('ai-status').textContent='Neuer Inhaltsblock hinzugefügt. Bearbeite ihn unten und speichere.';list.lastElementChild?.scrollIntoView({{behavior:'smooth',block:'nearest'}})}};
       form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages)}};drawPages();
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
-        if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':(d.kind==='image'?'Neues Bild':'Neuer Textbereich'),text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:'',transparency:0}});field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
-        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data;let index=Number(d.index);if(d.action==='reorder'){{const from=Number(d.from),to=Number(d.to);if(from<0||to<0||from>=sections.length||to>=sections.length)return;const moved=sections.splice(from,1)[0];sections.splice(to,0,moved)}}else{{if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(90,(Number(sections[index].transparency)||0)+Number(d.delta||0)));if(d.action==='set_transparency')sections[index].transparency=Math.max(0,Math.min(90,Number(d.value)||0))}}field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
+        if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':(d.kind==='image'?'Neues Bild':'Neuer Textbereich'),text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:'',transparency:100}});field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
+        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data;let index=Number(d.index);if(d.action==='reorder'){{const from=Number(d.from),to=Number(d.to);if(from<0||to<0||from>=sections.length||to>=sections.length)return;const moved=sections.splice(from,1)[0];sections.splice(to,0,moved)}}else{{if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(90,(Number(sections[index].transparency)||0)+Number(d.delta||0)));if(d.action==='set_transparency')sections[index].transparency=Math.max(0,Math.min(100,Number(d.value)||0))}}field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
         if(ev.data.type!=='ironwolf-inline-edit')return;
         const data=ev.data;
         if(typeof data.title==='string')form.elements.namedItem('title').value=data.title.slice(0,100);
@@ -427,7 +427,7 @@ def render_site(project, preview=False):
         image_url = str(item.get("image_url") or "")
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
-        try: opacity = max(0, min(90, int(item.get("transparency", 0) or 0)))
+        try: opacity = max(0, min(100, int(item.get("transparency", 100) if item.get("transparency") is not None else 100)))
         except (TypeError, ValueError): opacity = 0
         blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" data-transparency="{opacity}" style="border-top:3px solid {accent};background:rgba(11,18,31,{1-opacity/100:.2f});min-height:0;display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
@@ -457,7 +457,7 @@ def render_site(project, preview=False):
       menuButton('↑ Block nach oben',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:-1}));
       menuButton('↓ Block nach unten',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
       const opacityWrap=document.createElement('label');opacityWrap.textContent='Hintergrund-Transparenz';opacityWrap.style.cssText='display:block;padding:8px 11px;color:#dceaff;font-size:12px';
-      const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='90';opacity.step='5';opacity.value='0';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.onchange=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
+      const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='100';opacity.step='5';opacity.value='100';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.oninput=()=>{if(selectedBlock){selectedBlock.dataset.transparency=opacity.value;selectedBlock.style.background='rgba(11,18,31,'+(1-Number(opacity.value)/100)+')'}};opacity.onchange=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
       menuButton('× Block löschen',()=>selectedBlock&&confirm('Diesen Inhaltsblock wirklich löschen?')&&send({action:'delete',index:Number(selectedBlock.dataset.sectionIndex)}));
       document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>{
         card.style.cursor='grab';card.draggable=true;
@@ -469,17 +469,17 @@ def render_site(project, preview=False):
         card.addEventListener('dragend',()=>{draggedIndex=null});
       });
       // Eigenes Kontextmenü nur innerhalb der Website-Vorschau öffnen.
-      document.addEventListener('contextmenu',e=>{
-        const site=e.target.closest('.site');if(!site)return;
-        e.preventDefault();
-        selectedBlock=e.target.closest('.site>.card[data-section-index]');
+      window.addEventListener('contextmenu',e=>{
+        const target=e.target instanceof Element?e.target:null;const site=target&&target.closest('.site');if(!site||!site.contains(target))return;
+        e.preventDefault();e.stopPropagation();
+        selectedBlock=target.closest('.site>section.card[data-section-index]');
         document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');
         if(selectedBlock){
           selectedBlock.style.outline='2px solid #49e5ff';
-          opacity.value=String(Number(selectedBlock.dataset.transparency)||0);
+          opacity.value=String(selectedBlock.dataset.transparency===undefined?100:(Number(selectedBlock.dataset.transparency)||0));
           selectedLabel.textContent='BLOCK '+(Number(selectedBlock.dataset.sectionIndex)+1)+' AUSGEWÄHLT';
         }else{
-          opacity.value='0';selectedLabel.textContent='KEIN BLOCK AUSGEWÄHLT · ELEMENT EINFÜGEN';
+          opacity.value='100';selectedLabel.textContent='KEIN BLOCK AUSGEWÄHLT · ELEMENT EINFÜGEN';
         }
         menu.style.display='block';
         const x=Math.min(e.clientX,window.innerWidth-menu.offsetWidth-8);
@@ -848,7 +848,7 @@ def save_project(project_id):
                 if image_url and not (image_url.startswith("https://") or image_url.startswith("/uploads/")): image_url = ""
                 button_url = str(item.get("button_url") or "")[:500]
                 if button_url and not button_url.startswith(("https://", "http://")): button_url = ""
-                clean_page_sections.append({"type":kind,"heading":str(item.get("heading") or "")[:120],"text":str(item.get("text") or "")[:3000],"image_url":image_url,"button_text":str(item.get("button_text") or "")[:80],"button_url":button_url,"transparency":max(0,min(90,int(item.get("transparency",0) or 0)))})
+                clean_page_sections.append({"type":kind,"heading":str(item.get("heading") or "")[:120],"text":str(item.get("text") or "")[:3000],"image_url":image_url,"button_text":str(item.get("button_text") or "")[:80],"button_url":button_url,"transparency":max(0,min(100,int(item.get("transparency",100) if item.get("transparency") is not None else 100)))})
             clean_pages.append({"name":str(page.get("name") or "Seite")[:60],"title":str(page.get("title") or "")[:100],"subtitle":str(page.get("subtitle") or "")[:220],"body":str(page.get("body") or "")[:12000],"sections":clean_page_sections})
         pages_json = json.dumps(clean_pages, ensure_ascii=False)
     except (ValueError, TypeError):
@@ -867,7 +867,7 @@ def save_project(project_id):
             if button_url and not button_url.startswith(("https://", "http://")): button_url = ""
             clean_sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
                 "text": str(item.get("text") or "")[:3000], "image_url": image_url,
-                "button_text": str(item.get("button_text") or "")[:80], "button_url": button_url, "transparency": max(0, min(90, int(item.get("transparency", 0) or 0)))})
+                "button_text": str(item.get("button_text") or "")[:80], "button_url": button_url, "transparency": max(0, min(100, int(item.get("transparency", 100) if item.get("transparency") is not None else 100)))})
     except (ValueError, TypeError):
         abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
