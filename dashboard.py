@@ -12555,7 +12555,7 @@ def guild_applications(guild_id):
 
 @app.route("/guild/<guild_id>/commands", methods=["GET", "POST"])
 def guild_commands(guild_id):
-    """Manage only the ! and . prefix variants; slash commands stay enabled."""
+    """Manage prefix and slash commands for this server."""
     guild, response = _authorized_guild(guild_id)
     if response:
         return response
@@ -12564,58 +12564,86 @@ def guild_commands(guild_id):
     disabled = set(cfg.get("disabled_commands", []))
     records = []
     seen = set()
-    hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
+    hidden_server_builders = {"theislebau", "serverbau", "serverrpbau", "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
         if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
             continue
         name = command.qualified_name
         for prefix in ("!", "."):
             key = "prefix:" + prefix + name
-            if key in seen:
-                continue
-            seen.add(key)
-            records.append((key, prefix + name, key not in disabled))
-    records.sort(key=lambda row: row[1].casefold())
+            if key not in seen:
+                seen.add(key)
+                records.append({"key": key, "name": prefix + name, "kind": "Prefix", "group": command.cog_name or "Allgemein"})
+    for command in _bot.tree.walk_commands():
+        if isinstance(command, app_commands.Group):
+            continue
+        key = "slash:/" + command.qualified_name
+        if key in seen:
+            continue
+        seen.add(key)
+        binding = getattr(command, "binding", None)
+        records.append({"key": key, "name": "/" + command.qualified_name, "kind": "Slash", "group": binding.__class__.__name__ if binding else "Allgemein"})
+    records.sort(key=lambda row: (row["kind"].casefold(), row["group"].casefold(), row["name"].casefold()))
     if request.method == "POST":
         if not _csrf_ok():
-            abort(400, "CSRF validation failed. Reload the page.")
+            abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         actor_id = str(session.get("user_id", ""))
         actor = guild.get_member(int(actor_id)) if actor_id.isdigit() else None
         if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
-            abort(403, "Administrator or Manage Server permission is required.")
+            abort(403, "Administrator- oder Server-verwalten-Rechte erforderlich.")
         mode = request.form.get("mode", "")
         selected = request.form.getlist("command_keys")
-        valid = {row[0] for row in records}
+        valid = {row["key"] for row in records}
         if mode == "all_on":
-            disabled = {key for key in disabled if not key.startswith(("prefix:!", "prefix:."))}
+            disabled = {key for key in disabled if not key.startswith(("prefix:!", "prefix:.", "slash:/"))}
         elif mode == "all_off":
             disabled.update(valid)
         elif mode in {"enable", "disable"}:
             if any(key not in valid for key in selected):
-                abort(400, "Invalid prefix command selection.")
+                abort(400, "Ungültige Befehlsauswahl.")
             if mode == "enable":
                 disabled.difference_update(selected)
             else:
                 disabled.update(selected)
         else:
-            abort(400, "Unknown command setting.")
+            abort(400, "Unbekannte Befehlsaktion.")
         cfg["disabled_commands"] = sorted(disabled)
         _save_json(data_path("config.json"), _config)
-        _audit_dashboard_change(guild.id, "Prefix Commands", actor_id, mode + " " + str(len(selected)) + " commands")
+        _audit_dashboard_change(guild.id, "Befehlsverwaltung", actor_id, mode + " · " + str(len(selected)) + " Befehle")
         return redirect(url_for("guild_commands", guild_id=gid, saved="1"))
-    body = '<section class="card"><h1>Prefix Commands</h1><p class="muted">Hier kannst du ausschließlich !- und .-Befehle verwalten. Slash-Befehle (/) bleiben immer aktiv.</p>'
+    body = (
+        '<section class="card"><h1>⌘ Befehle verwalten</h1>'
+        '<p class="muted">Schalte Slash-Befehle (/) sowie Prefix-Befehle (! und .) pro Server ein oder aus. '
+        'Die Änderung gilt nur für diesen Discord-Server.</p>'
+    )
     if request.args.get("saved"):
-        body += '<div class="notice">Einstellungen gespeichert.</div>'
-    body += '<form method="post">' + _csrf_field()
-    body += '<button name="mode" value="all_on" type="submit">Alle !- und .-Befehle einschalten</button> '
-    body += '<button class="danger" name="mode" value="all_off" type="submit">Alle !- und .-Befehle ausschalten</button></form>'
-    body += '<form method="post">' + _csrf_field()
-    for key, name, enabled in records:
-        checked = " checked" if enabled else ""
-        body += '<label class="role-option"><input type="checkbox" name="command_keys" value="' + html.escape(key) + '"' + checked + '> ' + html.escape(name) + (' <span class="muted">ON</span>' if enabled else ' <span class="muted">OFF</span>') + '</label>'
-    body += '<button name="mode" value="enable" type="submit">Ausgewählte einschalten</button> <button class="danger" name="mode" value="disable" type="submit">Ausgewählte ausschalten</button></form>'
-    body += '<p><a href="/guild/' + gid + '">← Zur Serverübersicht</a></p></section>'
-    return _render(guild.name + " · Prefix Commands", body)
+        body += '<div class="notice">✅ Befehls-Einstellungen gespeichert.</div>'
+    body += '<div class="iw-command-actions"><form method="post">' + _csrf_field() + '<button name="mode" value="all_on" type="submit">✓ Alle aktivieren</button> <button class="danger" name="mode" value="all_off" type="submit">⏻ Alle deaktivieren</button></form></div>'
+    body += '<form method="post" id="iw-command-form">' + _csrf_field()
+    body += '<input type="search" id="iw-command-search" placeholder="🔎 Befehl oder Modul suchen…" aria-label="Befehle durchsuchen">'
+    for row in records:
+        enabled = row["key"] not in disabled
+        body += (
+            '<label class="iw-command-toggle" data-search="' + html.escape((row["name"] + " " + row["group"] + " " + row["kind"]).casefold(), quote=True) + '">'
+            '<span class="iw-command-meta"><strong>' + html.escape(row["name"]) + '</strong>'
+            '<small>' + html.escape(row["kind"] + " · " + row["group"]) + '</small></span>'
+            '<input type="checkbox" name="command_keys" value="' + html.escape(row["key"], quote=True) + '"' + (' checked' if enabled else '') + '>'
+            '<span class="iw-switch" aria-hidden="true"></span></label>'
+        )
+    body += (
+        '<div class="iw-command-actions"><button name="mode" value="enable" type="submit">✓ Auswahl aktivieren</button> '
+        '<button class="danger" name="mode" value="disable" type="submit">⏻ Auswahl deaktivieren</button></div></form>'
+        '<style>.iw-command-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;margin:7px 0;border:1px solid var(--border);border-radius:12px;cursor:pointer;background:var(--card)}'
+        '.iw-command-meta{display:grid;gap:3px}.iw-command-meta small{color:var(--muted);font-size:12px}.iw-command-toggle input{position:absolute;opacity:0;pointer-events:none}'
+        '.iw-switch{width:42px;height:24px;flex:0 0 42px;border-radius:20px;background:#737373;position:relative;transition:background .15s}'
+        '.iw-switch:after{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:white;transition:transform .15s}'
+        '.iw-command-toggle input:checked+.iw-switch{background:#15966b}.iw-command-toggle input:checked+.iw-switch:after{transform:translateX(18px)}'
+        '.iw-command-toggle input:focus-visible+.iw-switch{outline:3px solid var(--accent,#5865f2);outline-offset:3px}.iw-command-actions{margin:14px 0}'
+        '#iw-command-search{width:100%;box-sizing:border-box;margin:12px 0;padding:11px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:inherit}</style>'
+        '<script>(function(){const input=document.getElementById("iw-command-search");if(!input)return;input.addEventListener("input",function(){const q=input.value.trim().toLocaleLowerCase();document.querySelectorAll(".iw-command-toggle").forEach(function(row){row.hidden=!row.dataset.search.includes(q);});});})();</script>'
+        '<p><a class="button secondary" href="/guild/' + gid + '">← Zur Serverübersicht</a></p></section>'
+    )
+    return _render(guild.name + " · Befehle", body)
 
 
 @app.route("/guild/<guild_id>/actions", methods=["GET", "POST"])
