@@ -298,13 +298,13 @@ async function loadFiftyColoringTemplates(){
   for(const item of pages.flat()){
    const id=item.id,title=(item.title||'').toLocaleLowerCase('de').replace(/[^a-z0-9äöüß]+/g,' ').trim(),creator=(item.creator||'').toLocaleLowerCase().trim();
    if(!id||byId.has(id)||!title)continue;
-   const fingerprint=title+'|'+creator;
+   const fingerprint=title;
    if(seenTitles.has(fingerprint))continue;
    seenTitles.add(fingerprint);byId.set(id,item);
   }
   let items=[...byId.values()];
   if(items.length<50){
-   const extras=await Promise.all(queries.slice(0,5).map(async q=>{
+   const extras=await Promise.all(queries.map(async q=>{
     const r=await fetch('/api/openverse?q='+encodeURIComponent(q)+'&page=2');if(!r.ok)return [];
     const d=await r.json();return d.results||[];
    }));
