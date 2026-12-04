@@ -12380,7 +12380,6 @@ def _build_site_analytics_chart(period):
     sites = [
         ("dashboard", "Dashboard", (75, 166, 255)),
         ("qr", "QR-Code Studio", (58, 205, 151)),
-        ("creative", "Creative Studio", (183, 132, 255)),
     ]
     series = [(key, label, color, _site_analytics_series(key, period))
               for key, label, color in sites]
@@ -12405,10 +12404,11 @@ def _build_site_analytics_chart(period):
 
     totals = [sum(values) for _, _, _, values in series]
     total_all = sum(totals)
-    # Three KPI tiles.
-    tile_x = [62, 485, 908]
+    # KPI tiles adapt to the two remaining websites.
+    tile_width = 520 if len(series) == 2 else 390
+    tile_x = [180, 700] if len(series) == 2 else [62, 485, 908]
     for x, (_, label, color, values), total in zip(tile_x, series, totals):
-        draw.rounded_rectangle((x, 155, x+390, 240), radius=16, fill=(31, 40, 55), outline=(57, 69, 87), width=1)
+        draw.rounded_rectangle((x, 155, x+tile_width, 240), radius=16, fill=(31, 40, 55), outline=(57, 69, 87), width=1)
         draw.ellipse((x+20, 180, x+34, 194), fill=color)
         draw.text((x+48, 174), label, font=label_font, fill=(183, 195, 210))
         draw.text((x+48, 199), f"{total:,} Aufrufe".replace(",", "."), font=value_font, fill=(247, 249, 252))
@@ -12430,7 +12430,7 @@ def _build_site_analytics_chart(period):
         for series_index, (_, _, color, values) in enumerate(series):
             value = values[index]
             bar_height = (bottom-top)*value/scale_max
-            x = center + (series_index-1)*(bar_width+4)
+            x = center + (series_index-(len(series)-1)/2)*(bar_width+4)
             if value:
                 draw.rounded_rectangle((x, bottom-bar_height, x+bar_width, bottom), radius=4, fill=color)
         if count <= 7 or index % (3 if period == "24h" else 5) == 0 or index == count-1:
@@ -12456,13 +12456,12 @@ def _build_site_analytics_message(period="30d"):
     hours, title, divisor, unit = periods.get(period, periods["30d"])
     lines = [
         "🐺 **IRONWOLF | WEBSITE-ANALYTICS**",
-        f"📊 **{title}** · Besucher und Seitenaufrufe deiner drei Websites",
+        f"📊 **{title}** · Besucher und Seitenaufrufe deiner zwei Websites",
         "",
     ]
     sites = [
         ("dashboard", "🌐 **Dashboard**", "https://ironwolf-bot.up.railway.app/"),
         ("qr", "🔳 **QR-Code Studio**", "https://ironwolf-qrcode.up.railway.app/"),
-        ("creative", "🎨 **Creative Studio**", "https://ironwolf-draw-tool.up.railway.app/"),
     ]
     total_views = 0
     total_visitors = 0
@@ -12484,7 +12483,7 @@ def _build_site_analytics_message(period="30d"):
         f"　👁️ **Aufrufe:** `{total_views:,}`  ·  👤 **Besucher-Summen:** `{total_visitors:,}`".replace(",", "."),
         f"　⚡ **Durchschnitt:** `{total_views / divisor:,.1f}` Aufrufe {unit}".replace(",", "."),
         "",
-        "_Besucher = anonyme Browser-Kennungen · QR- und Creative-Statistik ab Aktivierung_",
+        "_Besucher = anonyme Browser-Kennungen · QR-Statistik ab Aktivierung_",
     ])
     return "\n".join(lines)
 
