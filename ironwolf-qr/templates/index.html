@@ -57,7 +57,7 @@ input:focus,textarea:focus,select:focus{border-color:#4bdcff;box-shadow:0 0 0 3p
 .placeholder .qrghost{color:#5edfff;text-shadow:0 0 24px #31cfff66}
 .download{border-color:#3a819d;color:#9beeff;background:#09253a}
 .download:hover{background:#10364c}
-.privacy{color:#7899b2}
+.privacy{color:#7899b2}.transparency-setting{margin:18px 0 15px}.transparency-setting label{display:flex;justify-content:space-between;gap:12px}.transparency-setting label strong{color:#7eeaff}.transparency-setting input{padding:0;accent-color:#42d7ef}.setting-help{margin:6px 0 0;color:#829bb2;font-size:11px}
 .feature{border-color:#1d4560;background:linear-gradient(145deg,#0c1a2a,#081321);box-shadow:inset 0 1px #8deaff0b;transition:transform .2s,border-color .2s}
 .feature:hover{transform:translateY(-3px);border-color:#3a9cba}
 .feature i{color:#67e7ff;text-shadow:0 0 16px #30cfff66}
@@ -77,19 +77,25 @@ footer{border-top-color:#1b4560;color:#7895ac}
 <div class="types" role="group" aria-label="QR code type">
 <button class="type active" data-kind="url"><span>↗</span>Link</button><button class="type" data-kind="text"><span>▤</span>Text</button><button class="type" data-kind="wifi"><span>⌁</span>Wi-Fi</button><button class="type" data-kind="email"><span>✉</span>Email</button><button class="type" data-kind="phone"><span>⌕</span>Phone</button>
 </div>
+<div class="type-help" id="type-help"><b>Link — for websites and online content</b>Send people directly to your website, online store, social profile, digital menu, or sign-up page.</div>
 <div id="dynamic-fields"><div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div></div>
 <div class="chat">
 <div class="chathead"><div class="chaticon">✦</div><div><b>IronWolf Design Studio</b><small>Describe how you want your QR code to look</small></div></div>
 <p>Describe a theme or choose a preset. The built-in IronWolf engine creates original themed artwork locally, then places your real scannable QR code in a clear center card.</p>
 <div class="chatrow"><input id="design-prompt" maxlength="240" placeholder="Describe your QR style..."><button id="apply-design" type="button">Apply</button></div>
-<div class="chips"><button class="chip" type="button" data-prompt="Dinosaur theme, prehistoric jungle, deep greens, organic details">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristic spaceship theme, metallic panels, sci-fi details">🚀 Raumschiff</button><button class="chip" type="button" data-prompt="Outer space theme, stars, galaxies, cosmic violet">🌌 Weltraum</button><button class="chip" type="button" data-prompt="Cyberpunk neon theme, futuristic lines, electric cyan">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy dragon theme, mystical symbols, enchanted gold">🐉 Fantasy</button></div>
+<div class="chips"><button class="chip" type="button" data-prompt="Dinosaur theme, prehistoric jungle, deep greens, organic details">🦖 Dino</button><button class="chip" type="button" data-prompt="Futuristic spaceship theme, metallic panels, sci-fi details">🚀 Spaceship</button><button class="chip" type="button" data-prompt="Outer space theme, stars, galaxies, cosmic violet">🌌 Space</button><button class="chip" type="button" data-prompt="Cyberpunk neon theme, futuristic lines, electric cyan">⚡ Cyberpunk</button><button class="chip" type="button" data-prompt="Fantasy dragon theme, mystical symbols, enchanted gold">🐉 Fantasy</button></div>
 <div class="chatreply" id="chat-reply" aria-live="polite"></div>
 </div>
-<button class="primary" id="generate">✦ Branded QR-Code generieren →</button><p class="error" id="error" role="alert"></p>
+<div class="field transparency-setting">
+<label for="transparency">Artwork background transparency <strong id="transparency-value">0%</strong></label>
+<input id="transparency" type="range" min="0" max="90" step="5" value="0">
+<p class="setting-help">0% = solid background · 90% = mostly transparent. The QR card stays white and easy to scan.</p>
+</div>
+<button class="primary" id="generate">✦ Create branded QR code →</button><p class="error" id="error" role="alert"></p>
 </div>
 <aside class="card preview">
 <div class="cardhead"><h2>Your preview</h2><span class="step">02 / PREVIEW</span></div>
-<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your high-resolution IronWolf design will appear here</b><p>Enter your content and describe your artwork to get started.</p></div><div class="result" id="result"><img id="qr-image" alt="Dein gebrandeter IronWolf QR-Code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
+<div class="previewbox"><div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Your high-resolution IronWolf design will appear here</b><p>Enter your content and describe your artwork to get started.</p></div><div class="result" id="result"><img id="qr-image" alt="Your branded IronWolf QR code"><a class="download" id="download" download="ironwolf-studios-qr.png">↓ Download PNG</a></div></div>
 <p class="privacy">Original artwork · Made with IronWolf</p>
 </aside>
 </section>
@@ -104,18 +110,19 @@ const fields=document.getElementById("dynamic-fields");
 const templates={
 url:'<div class="field"><label for="value">Website URL</label><input id="value" maxlength="2500" placeholder="https://example.com"></div>',
 text:'<div class="field"><label for="value">Your text</label><textarea id="value" maxlength="2500" placeholder="Enter your text here..."></textarea></div>',
-wifi:'<div class="field"><label for="ssid">Wi-Fi name (SSID)</label><input id="ssid" maxlength="128" placeholder="My Wi-Fi"></div><div class="field"><label for="password">Wi-Fi password</label><input id="password" type="text" maxlength="128" placeholder="Password"></div><div class="field"><label for="security">Security</label><select id="security"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">Kein Password</option></select></div>',
+wifi:'<div class="field"><label for="ssid">Wi-Fi name (SSID)</label><input id="ssid" maxlength="128" placeholder="My Wi-Fi"></div><div class="field"><label for="password">Wi-Fi password</label><input id="password" type="text" maxlength="128" placeholder="Password"></div><div class="field"><label for="security">Security</label><select id="security"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">No password</option></select></div>',
 email:'<div class="field"><label for="email">Email address</label><input id="email" type="email" placeholder="name@example.com"></div><div class="two"><div class="field"><label for="subject">Subject</label><input id="subject" placeholder="Subject"></div><div class="field"><label for="body">Message</label><input id="body" placeholder="Message"></div></div>',
 phone:'<div class="field"><label for="phone">Phone number</label><input id="phone" type="tel" placeholder="+43 123 456789"></div>'
 };
 const typeDescriptions={
  url:"<b>Link — for websites and online content</b>Send people directly to your website, online store, social profile, digital menu, or sign-up page.",
- text:"<b>Text – für Infos, Hinweise und Messageen</b>Zeigt nach dem Scannen einen gespeicherten Text: zum Beispiel Öffnungszeiten, eine kurze Anleitung, Kontaktdaten oder eine persönliche Message.",
- wifi:"<b>Wi-Fi — make connecting easy</b>Besucher scannen den Code und können dem WLAN beitreten, ohne Netzwerkname und Password selbst einzutippen. Ideal für Zuhause, Cafés, Hotels und Büros.",
+ text:"<b>Text — for information and messages</b>Display saved text after scanning, such as opening hours, instructions, contact details, or a short message.",
+ wifi:"<b>Wi-Fi — make connecting easy</b>Let visitors join your wireless network without typing the network name or password. Great for homes, cafés, hotels, and offices.",
  email:"<b>Email — make it easy to get in touch</b>Opens a pre-addressed email, optionally with a subject and message. Ideal for support, enquiries, and feedback.",
- phone:"<b>Phone — call with one tap</b>Öffnet die Phone number im Smartphone, damit man dich mit einem Tipp anrufen kann. Gut für Visitenkarten, Fahrzeuge, Geschäfte oder Service-Schilder."
+ phone:"<b>Phone — call with one tap</b>Opens the phone number on a smartphone, making it easy to call you. Ideal for business cards, vehicles, shops, and service signs."
 };
 document.querySelectorAll(".type").forEach(button=>button.addEventListener("click",()=>{kind=button.dataset.kind;document.querySelectorAll(".type").forEach(b=>b.classList.toggle("active",b===button));fields.innerHTML=templates[kind];document.getElementById("type-help").innerHTML=typeDescriptions[kind];document.getElementById("error").style.display="none";}));
+document.getElementById("transparency").addEventListener("input",e=>{document.getElementById("transparency-value").textContent=e.target.value+"%";});
 function applyDesign(prompt){
  const input=document.getElementById("design-prompt");input.value=prompt;
  document.getElementById("chat-reply").textContent="Design applied: “"+prompt+"”. Generate your QR code to apply this style.";
@@ -127,12 +134,12 @@ document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click"
 document.getElementById("generate").addEventListener("click",async()=>{
  const button=document.getElementById("generate"),error=document.getElementById("error");
  const value=id=>document.getElementById(id)?.value||"";
- const payload={kind,design_prompt:value("design-prompt")};
+ const payload={kind,design_prompt:value("design-prompt"),transparency:Number(value("transparency")||0)};
  ["value","ssid","password","security","email","subject","body","phone"].forEach(key=>{if(document.getElementById(key))payload[key]=value(key);});
  button.disabled=true;button.textContent="Creating your design …";error.style.display="none";
  try{
   const response=await fetch("/api/qr",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  const data=await response.json();if(!response.ok)throw new Error(data.error||"QR-Code konnte nicht erstellt werden.");
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not create the QR code.");
   const img=document.getElementById("qr-image"),download=document.getElementById("download");
   img.src=data.image;download.href=data.image;
   document.getElementById("placeholder").style.display="none";document.getElementById("result").style.display="block";download.style.display="block";
