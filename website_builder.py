@@ -10,6 +10,7 @@ import re
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -23,6 +24,8 @@ BOT_API = os.getenv("IRONWOLF_BOT_API_URL", "https://ironwolf-bot.up.railway.app
 BOT_TOKEN = os.getenv("WEBSITE_BUILDER_API_TOKEN", "")
 CLIENT_ID = os.getenv("WEBSITE_BUILDER_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("WEBSITE_BUILDER_CLIENT_SECRET", "")
+GEMINI_API_KEY = os.getenv("WEBSITE_BUILDER_GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("WEBSITE_BUILDER_GEMINI_MODEL", "gemini-2.0-flash")
 REDIRECT_URI = os.getenv("WEBSITE_BUILDER_REDIRECT_URI", "")
 DATA_DIR = Path(os.getenv("WEBSITE_BUILDER_DATA_DIR", "/data"))
 if not DATA_DIR.exists():
@@ -56,10 +59,15 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
 @media(max-width:650px){.wrap{padding:22px 15px}nav{align-items:flex-start}.hero{padding-top:20px}}
 """
 
+@contextmanager
 def db():
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 def init_db():
     with db() as conn:
@@ -116,6 +124,27 @@ def project_for(project_id):
     if row is None:
         abort(404)
     return row
+
+def generate_site_content(prompt, name):
+    """Use Gemini to draft structured website copy; never execute generated code."""
+    if not GEMINI_API_KEY:
+        return {}
+    instruction = ("Create German website copy. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent. Do not return HTML, CSS, JS, code or markdown. button_url must be empty unless the user supplied a safe https URL. accent must be a six-digit hex color. Keep body readable with short paragraphs. Project name: " + name[:80] + ". User brief: " + prompt[:1200])
+    try:
+        response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
+            params={"key": GEMINI_API_KEY},
+            json={"contents": [{"parts": [{"text": instruction}]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.65}}, timeout=25)
+        response.raise_for_status()
+        raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+        value = json.loads(raw)
+        if not isinstance(value, dict): return {}
+        accent = str(value.get("accent", ""))
+        return {"title": str(value.get("title") or name)[:100], "subtitle": str(value.get("subtitle") or "")[:220],
+            "body": str(value.get("body") or "")[:12000], "button_text": str(value.get("button_text") or "")[:50],
+            "button_url": str(value.get("button_url") or "")[:500], "accent": accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else "#e5b94f"}
+    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as exc:
+        print("[WEBSITE BUILDER] AI draft unavailable: " + type(exc).__name__, flush=True)
+        return {}
 
 def slugify(value):
     value = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
@@ -221,7 +250,7 @@ def guilds():
         return shell('<div class="card"><h1>Bot-Verknüpfung fehlt</h1><p>' + html.escape(str(exc)) + '</p></div>'), 503
     session["allowed_guilds"] = [str(g["id"]) for g in items]
     if not items:
-        return shell('<div class="card"><h1>Kein freigeschalteter Server</h1><p>Du brauchst Administrator- oder „Server verwalten“-Rechte auf einem Discord-Server, auf dem IronWolf installiert ist.</p><a class="button" href="/logout-link">Abmelden</a></div>')
+        return shell('<div class="card"><h1>Kein freigeschalteter Server</h1><p>Du brauchst Administrator- oder „Server verwalten“-Rechte auf einem Discord-Server, auf dem IronWolf installiert ist.</p><a class="button" href="/">Zur Startseite</a></div>')
     cards = ''.join(f'<form class="card" method="post" action="/guild/select"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="guild_id" value="{html.escape(str(g["id"]), quote=True)}"><h2>{html.escape(g["name"])}</h2><p>IronWolf ist installiert · Serververwaltung bestätigt</p><button>Server auswählen</button></form>' for g in items)
     return shell('<div class="eyebrow">DISCORD VERBINDUNG</div><h1>Wähle deinen Server</h1><div class="grid">' + cards + '</div>')
 
@@ -257,15 +286,20 @@ def create_project():
     name = request.form.get("name", "").strip()[:80]
     prompt = request.form.get("prompt", "").strip()[:1200]
     if not name: abort(400)
-    title = name
-    subtitle = prompt[:180] if prompt else "Willkommen auf meiner neuen Website."
-    body = prompt or "Hier beginnt deine Website. Passe diesen Text im Editor an."
+    generated = generate_site_content(prompt, name) if prompt else {}
+    title = generated.get("title", name)
+    subtitle = generated.get("subtitle", prompt[:180] if prompt else "Willkommen auf meiner neuen Website.")
+    body = generated.get("body", prompt or "Hier beginnt deine Website. Passe diesen Text im Editor an.")
+    button_text = generated.get("button_text", "Kontakt aufnehmen")
+    button_url = generated.get("button_url", "")
+    accent = generated.get("accent", "#e5b94f")
+    if not button_url.startswith(("https://", "http://")): button_url = ""
     slug = slugify(name)
     now = int(time.time())
     with db() as conn:
         cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,"Kontakt aufnehmen","", "#e5b94f",0,now,now))
+            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,button_text,button_url,accent,0,now,now))
         project_id = cur.lastrowid
     return redirect(url_for("edit_project", project_id=project_id))
 
