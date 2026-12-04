@@ -78,6 +78,9 @@ def init_db():
             title TEXT NOT NULL, subtitle TEXT DEFAULT '', body TEXT DEFAULT '', button_text TEXT DEFAULT '',
             button_url TEXT DEFAULT '', accent TEXT DEFAULT '#e5b94f', published INTEGER DEFAULT 0,
             created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+        if "sections_json" not in columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN sections_json TEXT NOT NULL DEFAULT '[]'")
 
 def csrf_token():
     if "csrf" not in session:
@@ -131,7 +134,7 @@ def generate_site_content(prompt, name):
     """Use Gemini to draft structured website copy; never execute generated code."""
     if not GEMINI_API_KEY:
         return {}
-    instruction = ("Create German website copy. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent. Do not return HTML, CSS, JS, code or markdown. button_url must be empty unless the user supplied a safe https URL. accent must be a six-digit hex color. Keep body readable with short paragraphs. Project name: " + name[:80] + ". User brief: " + prompt[:1200])
+    instruction = ("Create a complete German website draft. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of 2-6 objects with keys type, heading, text, image_url. type must be one of text, image, feature. Use concise useful content. image_url must be empty unless a safe https image URL is supplied by the user. button_url must be empty unless the user supplied a safe https URL. accent must be a six-digit hex color. Project name: " + name[:80] + ". User brief: " + prompt[:1200])
     try:
         response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
             params={"key": GEMINI_API_KEY},
@@ -141,9 +144,19 @@ def generate_site_content(prompt, name):
         value = json.loads(raw)
         if not isinstance(value, dict): return {}
         accent = str(value.get("accent", ""))
+        sections = []
+        for item in value.get("sections", [])[:8]:
+            if not isinstance(item, dict): continue
+            kind = item.get("type", "text")
+            if kind not in ("text", "image", "feature"): kind = "text"
+            image_url = str(item.get("image_url") or "")[:1000]
+            if not image_url.startswith("https://"): image_url = ""
+            sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
+                "text": str(item.get("text") or "")[:3000], "image_url": image_url})
         return {"title": str(value.get("title") or name)[:100], "subtitle": str(value.get("subtitle") or "")[:220],
             "body": str(value.get("body") or "")[:12000], "button_text": str(value.get("button_text") or "")[:50],
-            "button_url": str(value.get("button_url") or "")[:500], "accent": accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else "#e5b94f"}
+            "button_url": str(value.get("button_url") or "")[:500], "accent": accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else "#e5b94f",
+            "sections": sections}
     except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as exc:
         print("[WEBSITE BUILDER] AI draft unavailable: " + type(exc).__name__, flush=True)
         return {}
@@ -167,14 +180,45 @@ def editor_page(project, message=""):
     <label>Button-Text</label><input name="button_text" maxlength="50" value="{html.escape(project['button_text'], quote=True)}">
     <label>Button-Link (https://)</label><input name="button_url" maxlength="500" value="{html.escape(project['button_url'], quote=True)}">
     <label>Akzentfarbe</label><input name="accent" type="color" value="{html.escape(project['accent'], quote=True)}">
+    <textarea id="sections-json" name="sections_json" hidden>{html.escape(project['sections_json'] or '[]')}</textarea>
     <button>Änderungen speichern</button></form></section>
+    <section class="card"><h2>Seitenbereiche</h2><p>Baue deine Seite wie bei einem visuellen Website-Baukasten aus einzelnen Abschnitten auf. Du kannst Bereiche hinzufügen, bearbeiten, löschen und nach oben oder unten verschieben.</p>
+    <div id="section-list"></div><button type="button" class="secondary" id="add-section">+ Abschnitt hinzufügen</button></section>
     <section class="card"><h2>Veröffentlichen</h2><p>Status: <span class="pill">{'Online' if published else 'Entwurf'}</span></p>
     <p>Deine öffentliche Website erhält einen eigenen Link. Du kannst sie jederzeit wieder offline nehmen.</p>
     <div class="row"><a class="button secondary" href="/preview/{html.escape(project['slug'])}" target="_blank">Vorschau öffnen</a>
     {f'<a class="button" href="/site/{html.escape(project["slug"])}" target="_blank">Website öffnen</a>' if published else ''}
     </div><form method="post" action="/project/{project['id']}/publish"><input type="hidden" name="csrf" value="{csrf}"><button>{'Veröffentlichung aufheben' if published else 'Jetzt veröffentlichen'}</button></form>
     <p class="small muted">Projekt-Link: /site/{html.escape(project['slug'])}</p></section></div>
-    <p><a href="/projects">← Zur Projektübersicht</a></p>"""
+    <p><a href="/projects">← Zur Projektübersicht</a></p>
+    <script>
+    (() => {
+      const field=document.getElementById('sections-json'), list=document.getElementById('section-list');
+      let sections=[]; try { sections=JSON.parse(field.value||'[]'); } catch(e) { sections=[]; }
+      const esc=s=>String(s||'');
+      function draw(){
+        list.replaceChildren();
+        sections.forEach((s,i)=>{
+          const card=document.createElement('div'); card.className='card'; card.style.margin='12px 0';
+          const type=document.createElement('select');
+          [['text','Textbereich'],['feature','Feature / Highlight'],['image','Bildbereich']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o);});
+          type.value=s.type||'text'; type.addEventListener('change',()=>{s.type=type.value;draw();});
+          const heading=document.createElement('input'); heading.placeholder='Überschrift'; heading.maxLength=120; heading.value=esc(s.heading); heading.addEventListener('input',()=>s.heading=heading.value);
+          const body=document.createElement('textarea'); body.placeholder='Text für diesen Abschnitt'; body.maxLength=3000; body.value=esc(s.text); body.addEventListener('input',()=>s.text=body.value);
+          const img=document.createElement('input'); img.placeholder='Bild-URL (https://...)'; img.value=esc(s.image_url); img.hidden=type.value!=='image'; img.addEventListener('input',()=>s.image_url=img.value);
+          const controls=document.createElement('div'); controls.className='row';
+          [['↑',()=>{if(i>0){[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw();}}],['↓',()=>{if(i<sections.length-1){[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw();}}],['Entfernen',()=>{sections.splice(i,1);draw();}]].forEach(([label,fn])=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.addEventListener('click',fn);controls.append(b);});
+          const label=document.createElement('label');label.textContent='Abschnittstyp';card.append(label,type);
+          const h=document.createElement('label');h.textContent='Überschrift';card.append(h,heading);
+          const t=document.createElement('label');t.textContent='Inhalt';card.append(t,body);
+          const il=document.createElement('label');il.textContent='Bild-URL';il.hidden=type.value!=='image';card.append(il,img,controls);list.append(card);
+        });
+      }
+      document.getElementById('add-section').addEventListener('click',()=>{sections.push({type:'text',heading:'Neuer Abschnitt',text:'Dein Inhalt',image_url:''});draw();});
+      document.querySelector('form[action$="/save"]').addEventListener('submit',()=>{field.value=JSON.stringify(sections);});
+      draw();
+    })();
+    </script>"""
     return shell(content, project["name"] + " · Editor")
 
 def render_site(project, preview=False):
@@ -184,7 +228,22 @@ def render_site(project, preview=False):
     button = ""
     if project["button_text"] and project["button_url"].startswith(("https://", "http://")):
         button = f'<a class="button" href="{html.escape(project["button_url"], quote=True)}" rel="noopener noreferrer">{html.escape(project["button_text"])}</a>'
-    content = f"""<style>:root{{--gold:{accent}}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section><section class="site-content">{html.escape(project['body'])}</section><footer class="footer">Erstellt mit IronWolf Website Builder</footer></main>"""
+    sections = []
+    try:
+        sections = json.loads(project["sections_json"] or "[]")
+    except (ValueError, TypeError):
+        sections = []
+    blocks = []
+    for item in sections[:12]:
+        if not isinstance(item, dict): continue
+        heading = html.escape(str(item.get("heading") or "")[:120])
+        text = html.escape(str(item.get("text") or "")[:3000])
+        kind = item.get("type", "text")
+        image_url = str(item.get("image_url") or "")
+        media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith("https://") else ""
+        blocks.append(f'<section class="card" style="border-top:3px solid {accent}"><h2>{heading}</h2><p style="white-space:pre-wrap">{text}</p>{media}</section>')
+    fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
+    content = f"""<style>:root{{--gold:{accent}}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}<footer class="footer">Erstellt mit IronWolf Website Builder</footer></main>"""
     return shell(content, project["title"])
 
 @app.route("/healthz")
@@ -296,13 +355,15 @@ def create_project():
     button_text = generated.get("button_text", "Kontakt aufnehmen")
     button_url = generated.get("button_url", "")
     accent = generated.get("accent", "#e5b94f")
+    sections = generated.get("sections", [])
+    if not isinstance(sections, list): sections = []
     if not button_url.startswith(("https://", "http://")): button_url = ""
     slug = slugify(name)
     now = int(time.time())
     with db() as conn:
-        cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,button_text,button_url,accent,0,now,now))
+        cur = conn.execute("""INSERT INTO projects(guild_id,owner_id,name,slug,prompt,title,subtitle,body,button_text,button_url,accent,published,created_at,updated_at,sections_json)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (session["guild_id"],session["user_id"],name,slug,prompt,title,subtitle,body,button_text,button_url,accent,0,now,now,json.dumps(sections, ensure_ascii=False)))
         project_id = cur.lastrowid
     return redirect(url_for("edit_project", project_id=project_id))
 
@@ -326,10 +387,24 @@ def save_project(project_id):
     accent = request.form.get("accent", "#e5b94f")
     if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
+    try:
+        sections = json.loads(request.form.get("sections_json", "[]"))
+        if not isinstance(sections, list): raise ValueError()
+        clean_sections = []
+        for item in sections[:12]:
+            if not isinstance(item, dict): continue
+            kind = item.get("type", "text")
+            if kind not in ("text", "feature", "image"): kind = "text"
+            image_url = str(item.get("image_url") or "")[:1000]
+            if image_url and not image_url.startswith("https://"): image_url = ""
+            clean_sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
+                "text": str(item.get("text") or "")[:3000], "image_url": image_url})
+    except (ValueError, TypeError):
+        abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
-        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,updated_at=?
+        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,updated_at=?,sections_json=?
             WHERE id=? AND guild_id=? AND owner_id=?""",
-            (title,subtitle,body,button_text,button_url,accent,int(time.time()),project_id,session["guild_id"],session["user_id"]))
+            (title,subtitle,body,button_text,button_url,accent,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),project_id,session["guild_id"],session["user_id"]))
     return editor_page(project_for(project_id), "Änderungen gespeichert.")
 
 @app.route("/project/<int:project_id>/publish", methods=["POST"])
