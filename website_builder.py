@@ -231,7 +231,7 @@ def generate_site_content(prompt, name):
             if not image_url.startswith(("https://", "/uploads/")): image_url = ""
             button_url = str(item.get("button_url") or "")[:500]
             if not button_url.startswith(("https://", "http://")): button_url = ""
-            try: transparency = max(0, min(90, int(item.get("transparency", 0) or 0)))
+            try: transparency = max(0, min(100, int(item.get("transparency", 100) if item.get("transparency") is not None else 100)))
             except (TypeError, ValueError): transparency = 0
             sections.append({"type": kind, "heading": str(item.get("heading") or "")[:120],
                 "text": str(item.get("text") or "")[:3000], "image_url": image_url,
@@ -259,7 +259,7 @@ def editor_page(project, message=""):
     body>.wrap>nav{{display:none!important}}
     .studio{{display:grid;grid-template-columns:minmax(265px,22vw) minmax(0,1fr) minmax(280px,23vw);gap:12px;height:calc(100vh - 88px);min-height:620px}}
     .studio-panel{{background:rgba(12,19,33,.97);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0;min-height:0;overflow:auto;box-shadow:var(--glow)}}
-    .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}
+    .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}.studio-panel{{backdrop-filter:blur(18px)}}.studio-panel label{{display:block;margin:10px 0 5px;font-size:.78rem;color:#b9c9df;font-weight:700}}.studio-panel input:not([type=color]):not([type=file]),.studio-panel textarea,.studio-panel select{{width:100%;border-radius:11px;padding:10px 12px;background:rgba(5,12,24,.82);border:1px solid rgba(150,180,220,.2)}}.studio-panel button{{border-radius:11px;min-height:38px}}.save-template-details{{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(12,19,33,.72)}}.save-template-details summary{{cursor:pointer;font-weight:750;color:#c7d7ed}}.save-template-details[open] .save-template-form{{margin-top:12px}}.studio-panel .tiny{{line-height:1.55}}
     .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
     .preview-bar{{height:42px;flex:0 0 42px;background:#111a2b;color:#b8c8df;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.78rem}}
      .preview-frame{{width:100%;height:100%;flex:1;min-height:0;border:0;background:white}}
@@ -281,8 +281,8 @@ def editor_page(project, message=""):
     </div>
     {f'<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;border-color:#49e5ff66"><div><strong>Deine Website ist veröffentlicht!</strong><p class="tiny" style="margin:3px 0 0"><a href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">{html.escape(public_url)}</a></p></div><div class="row"><button type="button" class="secondary" id="copy-public-url" data-url="{html.escape(public_url, quote=True)}">Link kopieren</button><a class="button" href="{html.escape(public_url, quote=True)}" target="_blank" rel="noopener">Website öffnen ↗</a></div></div>' if published else ''}
     {f'<div class="card">{html.escape(message)}</div>' if message else ''}
-    <form class="save-template-form" method="post" action="/project/{project['id']}/template-save"><input type="hidden" name="csrf" value="{csrf}"><input name="template_name" maxlength="70" placeholder="Name deiner Vorlage" required><input name="template_description" maxlength="180" placeholder="Kurze Beschreibung"><button class="secondary" type="submit">Als öffentliche Vorlage teilen</button><span class="tiny">Bitte vorher deine Änderungen speichern.</span></form>
-    <form id="site-form" method="post" action="/project/{project['id']}/save">
+    <details class="save-template-details"><summary>Vorlage mit der Community teilen</summary><form class="save-template-form" method="post" action="/project/{project['id']}/template-save"><input type="hidden" name="csrf" value="{csrf}"><input name="template_name" maxlength="70" placeholder="Name deiner Vorlage" required><input name="template_description" maxlength="180" placeholder="Kurze Beschreibung"><button class="secondary" type="submit">Als öffentliche Vorlage teilen</button><span class="tiny">Bitte vorher deine Änderungen speichern.</span></form>
+    </details><form id="site-form" method="post" action="/project/{project['id']}/save">
     <input type="hidden" name="csrf" value="{csrf}">
     <input type="hidden" name="sections_json" id="sections-json" value="{html.escape(project['sections_json'] or '[]', quote=True)}">
     <input type="hidden" name="pages_json" id="pages-json" value="{html.escape(project['pages_json'] or '[]', quote=True)}">
@@ -356,7 +356,7 @@ def editor_page(project, message=""):
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
         if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':(d.kind==='image'?'Neues Bild':'Neuer Textbereich'),text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:'',transparency:100}});field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
-        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data;let index=Number(d.index);if(d.action==='reorder'){{const from=Number(d.from),to=Number(d.to);if(from<0||to<0||from>=sections.length||to>=sections.length)return;const moved=sections.splice(from,1)[0];sections.splice(to,0,moved)}}else{{if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(90,(Number(sections[index].transparency)||0)+Number(d.delta||0)));if(d.action==='set_transparency')sections[index].transparency=Math.max(0,Math.min(100,Number(d.value)||0))}}field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
+        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data;let index=Number(d.index);if(d.action==='reorder'){{const from=Number(d.from),to=Number(d.to);if(from<0||to<0||from>=sections.length||to>=sections.length)return;const moved=sections.splice(from,1)[0];sections.splice(to,0,moved)}}else{{if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(100,(Number(sections[index].transparency)||0)+Number(d.delta||0)));if(d.action==='set_transparency')sections[index].transparency=Math.max(0,Math.min(100,Number(d.value)||0))}}field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
         if(ev.data.type!=='ironwolf-inline-edit')return;
         const data=ev.data;
         if(typeof data.title==='string')form.elements.namedItem('title').value=data.title.slice(0,100);
@@ -670,7 +670,7 @@ def create_project():
     if template in template_prompts:
         prompt = (template_prompts[template] + ("\n\nZusätzliche Wünsche: " + prompt if prompt else "")).strip()[:1200]
     if not name: abort(400)
-    generated = {} if template in ("community","gaming","business","streamer","portfolio","restaurant","event","tech") else (generate_site_content(prompt, name) if prompt else {})
+    generated = generate_site_content(prompt, name) if prompt else {}
     if not generated and template in template_prompts:
         defaults = {
             "community": {
@@ -771,6 +771,7 @@ def create_project():
     accent = generated.get("accent", "#e5b94f")
     sections = generated.get("sections", [])
     if not isinstance(sections, list): sections = []
+    sections = [dict(item, transparency=100) if isinstance(item, dict) else item for item in sections]
     if not button_url.startswith(("https://", "http://")): button_url = ""
     slug = slugify(name)
     now = int(time.time())
