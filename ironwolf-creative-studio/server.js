@@ -1,7 +1,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const root=__dirname,PORT=process.env.PORT||3000;
 const CLIENT=process.env.DISCORD_CLIENT_ID,SECRET=process.env.DISCORD_CLIENT_SECRET,BOT=process.env.DISCORD_TOKEN,GUILD=process.env.GUILD_ID;
-const BASE='https://ironwolf-creative-studio-production.up.railway.app',REDIRECT=BASE+'/auth/callback',SESSION_SECRET=process.env.IW_SESSION_SECRET||process.env.DASHBOARD_SECRET_KEY;
+const BASE='https://ironwolf-draw-tool.up.railway.app',REDIRECT=BASE+'/auth/callback',SESSION_SECRET=process.env.IW_SESSION_SECRET||process.env.DASHBOARD_SECRET_KEY;
 const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
 function sign(value){return crypto.createHmac('sha256',SESSION_SECRET||'missing-secret').update(value).digest('base64url')}
 function cookie(res,name,value,maxAge=600){res.setHeader('Set-Cookie',(res.getHeader('Set-Cookie')||[]).concat(name+'='+value+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge))}
