@@ -458,7 +458,7 @@ def render_site(project, preview=False):
       menuButton('↓ Block nach unten',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
       const opacityWrap=document.createElement('label');opacityWrap.textContent='Hintergrund-Transparenz';opacityWrap.style.cssText='display:block;padding:8px 11px;color:#dceaff;font-size:12px';
       const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='100';opacity.step='5';opacity.value='100';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.oninput=()=>{if(selectedBlock){selectedBlock.dataset.transparency=opacity.value;selectedBlock.style.background=Number(opacity.value)>=100?'transparent':'rgba(11,18,31,'+(1-Number(opacity.value)/100)+')';selectedBlock.style.backdropFilter='blur('+(1-Number(opacity.value)/100)*12+'px)'}};opacity.onchange=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
-      menuButton('× Block löschen',()=>selectedBlock&&confirm('Diesen Inhaltsblock wirklich löschen?')&&send({action:'delete',index:Number(selectedBlock.dataset.sectionIndex)}));
+      menuButton('× Block löschen',()=>{if(!selectedBlock)return;const index=Number(selectedBlock.dataset.sectionIndex);if(!Number.isInteger(index))return;send({action:'delete',index});selectedBlock=null;menu.style.display='none'});
       document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>{
         card.style.cursor='grab';card.draggable=true;
         card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'});
@@ -468,6 +468,13 @@ def render_site(project, preview=False):
         card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
         card.addEventListener('dragend',()=>{draggedIndex=null});
       });
+      // Das Menü folgt der Maus, solange die rechte Maustaste gehalten wird.
+      let rightDrag=false;
+      const placeMenu=(x,y)=>{const maxX=Math.max(8,window.innerWidth-menu.offsetWidth-8),maxY=Math.max(8,window.innerHeight-menu.offsetHeight-8);menu.style.left=Math.max(8,Math.min(x,maxX))+'px';menu.style.top=Math.max(8,Math.min(y,maxY))+'px'};
+      window.addEventListener('pointerdown',e=>{if(e.button===2)rightDrag=true});
+      window.addEventListener('pointermove',e=>{if(rightDrag&&(e.buttons&2)&&menu.style.display==='block')placeMenu(e.clientX+10,e.clientY+10)});
+      window.addEventListener('pointerup',e=>{if(e.button===2)rightDrag=false});
+      window.addEventListener('blur',()=>{rightDrag=false});
       // Eigenes Kontextmenü nur innerhalb der Website-Vorschau öffnen.
       window.addEventListener('contextmenu',e=>{
         const target=e.target instanceof Element?e.target:null;const site=target&&target.closest('.site');if(!site||!site.contains(target))return;
@@ -482,9 +489,7 @@ def render_site(project, preview=False):
           opacity.value='100';selectedLabel.textContent='KEIN BLOCK AUSGEWÄHLT · ELEMENT EINFÜGEN';
         }
         menu.style.display='block';
-        const x=Math.min(e.clientX,window.innerWidth-menu.offsetWidth-8);
-        const y=Math.min(e.clientY,window.innerHeight-menu.offsetHeight-8);
-        menu.style.left=Math.max(8,x)+'px';menu.style.top=Math.max(8,y)+'px';
+        placeMenu(e.clientX+10,e.clientY+10);
       });
       document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
