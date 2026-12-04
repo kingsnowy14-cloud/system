@@ -89,7 +89,7 @@ def generate_ai_art(prompt):
     body = json.dumps({
         "model": model,
         "input": instruction,
-        "response_format": {"type": "image", "mime_type": "image/png", "aspect_ratio": "3:4", "image_size": "1K"}
+        "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": "3:4", "image_size": "1K"}
     }).encode("utf-8")
     req = urllib.request.Request(
         "https://generativelanguage.googleapis.com/v1beta/interactions",
