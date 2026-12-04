@@ -458,7 +458,7 @@ def save_project(project_id):
     if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", background_color): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
-    if background_url and not background_url.startswith(("https://", "/uploads/")): abort(400)
+    if background_url and not background_url.startswith("/uploads/"): abort(400)
     try:
         sections = json.loads(request.form.get("sections_json", "[]"))
         if not isinstance(sections, list): raise ValueError()
@@ -512,6 +512,8 @@ def upload_project_image(project_id):
     extension = allowed.get(image.mimetype)
     if not extension:
         return jsonify({"error": "Erlaubt sind PNG, JPG und WebP."}), 400
+    if request.content_length and request.content_length > 10 * 1024 * 1024 + 65536:
+        return jsonify({"error": "Das Bild darf maximal 10 MB groß sein."}), 413
     filename = secrets.token_hex(18) + extension
     image.save(UPLOAD_DIR / filename)
     return jsonify({"url": "/uploads/" + filename})
