@@ -21,6 +21,16 @@ async function botHasGuild(id){if(!BOT)return false;const r=await discord('/guil
 async function authStatus(req){const s=getSession(req);if(!s)return {state:'needs_login'};if(!BOT||!CLIENT||!SESSION_SECRET)return {state:'setup_error'};if(!s.adminGuilds.length)return {state:'no_admin_servers',user:s.user};if(!s.selectedGuild)return {state:'select_server',user:s.user};const g=s.adminGuilds.find(x=>x.id===s.selectedGuild);if(!g||!(await botHasGuild(s.selectedGuild))){s.selectedGuild=null;return {state:'select_server',user:s.user}}return {state:'authorized',user:s.user,guild:g}}
 function readBody(req,max=10000){return new Promise((resolve,reject)=>{let b='';req.on('data',c=>{b+=c;if(b.length>max)reject(new Error('Body too large'));});req.on('end',()=>{try{resolve(JSON.parse(b||'{}'))}catch{reject(new Error('Invalid JSON'))}});req.on('error',reject)})}
 function inviteUrl(guildId){const q=new URLSearchParams({client_id:CLIENT,scope:'bot applications.commands',permissions:'8',guild_id:guildId,disable_guild_select:'true'});return 'https://discord.com/oauth2/authorize?'+q.toString()}
+function recordSiteVisit(req,res,pagePath){
+ let visitor=getCookie(req,'iw_site_visitor');
+ if(!/^[a-f0-9]{32}$/.test(visitor)){visitor=crypto.randomBytes(16).toString('hex');setCookie(res,'iw_site_visitor',visitor,31536000)}
+ const secret=process.env.SITE_ANALYTICS_SECRET;
+ if(!secret)return;
+ fetch(process.env.SITE_ANALYTICS_URL||'https://ironwolf-bot.up.railway.app/api/site-analytics/track',{
+  method:'POST',headers:{'Content-Type':'application/json','X-IronWolf-Analytics-Key':secret},
+  body:JSON.stringify({site:'creative',path:pagePath,visitor_id:visitor}),signal:AbortSignal.timeout(2000)
+ }).catch(()=>{});
+}
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname==='/healthz'){res.writeHead(200);return res.end('ok')}
@@ -134,6 +144,7 @@ const server=http.createServer(async(req,res)=>{try{
  }
  if(u.pathname==='/auth/logout'){const s=getSession(req);if(s){for(const [id,v] of sessions)if(v===s)sessions.delete(id)}setCookie(res,'iw_session','',0);res.writeHead(302,{Location:'/'});return res.end()}
  if(u.pathname==='/'||u.pathname==='/index.html'){
+  recordSiteVisit(req,res,u.pathname);
   const status=await authStatus(req);
   if(status.state!=='authorized'){
    const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('</body>','<div id="authGate" data-state="'+status.state+'" data-user="'+(status.user?String(status.user.username||''):'')+'"></div><script src="/auth-gate.js"></script></body>');
