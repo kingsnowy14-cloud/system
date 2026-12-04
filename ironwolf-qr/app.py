@@ -1,7 +1,10 @@
 import base64
 import io
+import json
 import os
 import re
+import urllib.error
+import urllib.request
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -68,7 +71,61 @@ def wolf_mark(draw, cx, cy, size, color):
     draw.polygon([(cx-.13*s,cy+.12*s),(cx+.13*s,cy+.12*s),(cx,cy+.30*s)], fill=(255,255,255))
 
 
-def make_branded_qr(payload, foreground, background, prompt):
+def generate_ai_art(prompt):
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    api_token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    if not account_id or not api_token:
+        raise RuntimeError("Free artwork generation is not connected yet. Please try again later.")
+    model = os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
+    description = (prompt or "Futuristic IronWolf design").strip()[:240]
+    instruction = (
+        "Create a premium vertical poster background for a custom QR code. "
+        "Theme and art direction: " + description + ". "
+        "Make it cinematic, richly detailed, layered and visually striking, with scenery "
+        "around the outer edges. Do not draw any QR code, barcode, lettering, logo, words, "
+        "numbers or watermark. Leave the exact center visually calm and uncluttered because "
+        "a real scannable QR code will be placed there afterwards. Portrait composition."
+    )
+    body = json.dumps({
+        "prompt": instruction,
+        "width": 768,
+        "height": 1024,
+        "num_steps": 4
+    }).encode("utf-8")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+    req = urllib.request.Request(
+        url, data=body,
+        headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=100) as response:
+            raw = response.read()
+            content_type = response.headers.get("Content-Type", "")
+        if "application/json" in content_type:
+            result = json.loads(raw.decode("utf-8"))
+            image_data = result.get("result")
+            if isinstance(image_data, dict):
+                image_data = image_data.get("image")
+            if isinstance(image_data, str):
+                raw = base64.b64decode(image_data)
+        return Image.open(io.BytesIO(raw)).convert("RGB")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "ignore")[:400]
+        app.logger.error("Free image generation returned HTTP %s: %s", exc.code, detail)
+        if exc.code in (401, 403):
+            raise RuntimeError("Free artwork generation is not authorized. Check the connected service credentials and permissions.") from exc
+        if exc.code == 429:
+            raise RuntimeError("The free image-generation daily limit has been reached. Please try again later.") from exc
+        raise RuntimeError("Custom artwork could not be generated right now. Please try again.") from exc
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        app.logger.exception("Free image generation request failed")
+        raise RuntimeError("The design could not be created right now. Please try again.") from exc
+
+
+def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
     # Each prompt selects a visual theme, not just a color: themed frame art,
     # module geometry, accents and a matching palette surround the untouched QR.
     p = (prompt or "").lower()
@@ -121,24 +178,23 @@ def make_branded_qr(payload, foreground, background, prompt):
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 10 + dashboard_size + 18
-    # Build a designed canvas from the selected theme — no generated background image.
-    canvas = Image.new("RGB", (width, height), light)
-    # Subtle vertical gradient gives the card depth while keeping the QR quiet zone clean.
-    top_tint = tuple(min(255, int(v * 0.96 + a * 0.04)) for v, a in zip(light, accent))
-    pixels = canvas.load()
-    for yy in range(height):
-        blend = yy / max(1, height - 1) * 0.10
-        color = tuple(int(base * (1 - blend) + tint * blend) for base, tint in zip(light, top_tint))
-        for xx in range(width):
-            pixels[xx, yy] = color
+    # Use AI-generated themed artwork as the surrounding background when available.
+    if ai_art is not None:
+        canvas = ImageOps.fit(ai_art.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
+    else:
+        canvas = Image.new("RGB", (width, height), light)
     draw = ImageDraw.Draw(canvas)
-    # Layered frame and header/footer panels form the visual design around the real QR.
-    draw.rounded_rectangle((14, 14, width - 15, height - 15), radius=30, outline=accent, width=5)
-    draw.rounded_rectangle((outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16), radius=24, fill=light, outline=accent, width=5)
-    draw.rounded_rectangle((18, footer_y - 10, width - 19, height - 20), radius=22, fill=light, outline=accent, width=2)
-    # Accent bars and corner marks add a deliberate themed graphic layout.
-    draw.rounded_rectangle((width // 2 - 54, 22, width // 2 + 54, 29), radius=4, fill=accent)
-    draw.line((28, footer_y - 19, width - 29, footer_y - 19), fill=accent, width=2)
+    if ai_art is not None:
+        card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
+        draw.rounded_rectangle(card, radius=22, fill=(255, 255, 255), outline=accent, width=4)
+        footer_panel = (10, footer_y - 8, width - 10, height - 12)
+        draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255))
+    else:
+        draw.rounded_rectangle((14, 14, width - 15, height - 15), radius=30, outline=accent, width=5)
+        draw.rounded_rectangle((outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16), radius=24, fill=light, outline=accent, width=5)
+        draw.rounded_rectangle((18, footer_y - 10, width - 19, height - 20), radius=22, fill=light, outline=accent, width=2)
+        draw.rounded_rectangle((width // 2 - 54, 22, width // 2 + 54, 29), radius=4, fill=accent)
+        draw.line((28, footer_y - 19, width - 29, footer_y - 19), fill=accent, width=2)
 
     # Decorative border and corner artwork live outside the QR quiet zone.
     draw.rounded_rectangle((8, 8, width - 9, height - 9), radius=28, outline=accent, width=4)
@@ -235,7 +291,8 @@ def generate_qr():
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
         prompt = data.get("design_prompt", "").strip() or "Modern IronWolf futuristic design"
-        image = make_branded_qr(payload, foreground, background, prompt)
+        ai_art = generate_ai_art(prompt)
+        image = make_branded_qr(payload, foreground, background, prompt, ai_art=ai_art)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
