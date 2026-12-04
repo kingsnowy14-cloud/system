@@ -12298,6 +12298,130 @@ async def ironwolf_guild_directory_on_remove(guild):
     await refresh_ironwolf_guild_directory()
 
 
+
+# Periodic overview of visits to the three public IronWolf websites.
+_SITE_ANALYTICS_CHANNEL_ID = 1566196935667359754
+_SITE_ANALYTICS_MESSAGE_KEY = "ironwolf_site_analytics_message_id"
+_site_analytics_report_task = None
+
+
+def _site_analytics_query(site, hours, legacy_dashboard=False):
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
+    with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=3) as conn:
+        conn.execute("PRAGMA busy_timeout=3000")
+        conn.execute("""CREATE TABLE IF NOT EXISTS site_page_views (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            site TEXT NOT NULL,
+            visited_at TEXT NOT NULL,
+            visitor_id TEXT NOT NULL,
+            path TEXT NOT NULL
+        )""")
+        if site == "dashboard" and legacy_dashboard and hours > 24:
+            days = 30 if hours > 24 * 7 else 7
+            offset = 29 if days == 30 else 6
+            views = conn.execute(
+                "SELECT COALESCE(SUM(views),0) FROM page_views WHERE day >= date('now', ?)",
+                (f"-{offset} days",),
+            ).fetchone()[0]
+        else:
+            views = conn.execute(
+                "SELECT COUNT(*) FROM site_page_views WHERE site=? AND visited_at>=?",
+                (site, cutoff),
+            ).fetchone()[0]
+        visitors = conn.execute(
+            "SELECT COUNT(DISTINCT visitor_id) FROM site_page_views WHERE site=? AND visited_at>=?",
+            (site, cutoff),
+        ).fetchone()[0]
+    return int(views or 0), int(visitors or 0)
+
+
+def _build_site_analytics_embed():
+    embed = discord.Embed(
+        title="🐺 IronWolf · Website-Analyse",
+        description=(
+            "Besuche der drei IronWolf-Websites · automatische Aktualisierung alle 6 Stunden\n"
+            "Aufrufe = Seitenaufrufe · Besucher = anonyme, wiederkehrende Browser-Kennungen"
+        ),
+        color=discord.Color.from_rgb(181, 243, 75),
+        timestamp=datetime.now(timezone.utc),
+    )
+    sites = [
+        ("dashboard", "🌐 IronWolf Dashboard", "https://ironwolf-bot.up.railway.app/"),
+        ("qr", "🔳 IronWolf QR-Code", "https://ironwolf-qrcode.up.railway.app/"),
+        ("creative", "🎨 IronWolf Creative Studio", "https://ironwolf-draw-tool.up.railway.app/"),
+    ]
+    combined = {24: [0, 0], 168: [0, 0], 720: [0, 0]}
+    for site, label, url in sites:
+        metrics = []
+        for hours, title, divisor, unit in [
+            (720, "30 Tage", 30, "pro Tag"),
+            (168, "7 Tage", 7, "pro Tag"),
+            (24, "24 Stunden", 24, "pro Std."),
+        ]:
+            views, visitors = _site_analytics_query(
+                site, hours, legacy_dashboard=(site == "dashboard")
+            )
+            combined[hours][0] += views
+            combined[hours][1] += visitors
+            average = views / divisor
+            metrics.append(
+                f"**{title}:** {views:,} Aufrufe · {visitors:,} Besucher · Ø {average:,.1f} {unit}"
+            )
+        embed.add_field(name=f"[{label}]({url})", value="\n".join(metrics), inline=False)
+    totals = []
+    for hours, title, divisor, unit in [
+        (720, "30 Tage", 30, "pro Tag"),
+        (168, "7 Tage", 7, "pro Tag"),
+        (24, "24 Stunden", 24, "pro Std."),
+    ]:
+        views, visitors = combined[hours]
+        totals.append(
+            f"**{title}:** {views:,} Aufrufe · {visitors:,} Besucher-Summen · Ø {views/divisor:,.1f} {unit}"
+        )
+    embed.add_field(name="📊 Gesamt über alle Websites", value="\n".join(totals), inline=False)
+    embed.set_footer(
+        text="Dashboard: vorhandene Tagesstatistik für 7/30 Tage. QR & Creative Studio: Zählung ab Aktivierung. Besucher werden je Website anonym gezählt."
+    )
+    return embed
+
+
+async def _site_analytics_report_loop():
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        try:
+            channel = bot.get_channel(_SITE_ANALYTICS_CHANNEL_ID)
+            if channel is None:
+                channel = await bot.fetch_channel(_SITE_ANALYTICS_CHANNEL_ID)
+            embed = _build_site_analytics_embed()
+            message_id = data.get(_SITE_ANALYTICS_MESSAGE_KEY)
+            message = None
+            if message_id:
+                try:
+                    message = await channel.fetch_message(int(message_id))
+                except (discord.NotFound, ValueError, TypeError):
+                    message = None
+            if message is None:
+                message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                data[_SITE_ANALYTICS_MESSAGE_KEY] = message.id
+                save_json(DATA_FILE, data)
+            else:
+                await message.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            print(f"[SITE ANALYTICS] Report refreshed in channel {_SITE_ANALYTICS_CHANNEL_ID}.", flush=True)
+        except Exception as exc:
+            print(f"[SITE ANALYTICS] Report update failed: {type(exc).__name__}: {exc}", flush=True)
+        await asyncio.sleep(6 * 60 * 60)
+
+
+@bot.listen("on_ready")
+async def start_site_analytics_reporter():
+    global _site_analytics_report_task
+    if _site_analytics_report_task is None or _site_analytics_report_task.done():
+        _site_analytics_report_task = asyncio.create_task(
+            _site_analytics_report_loop(), name="ironwolf-site-analytics-report"
+        )
+
+
 setup_wolfguard(bot, guild_config, config, data, save_json, CONFIG_FILE, DATA_FILE)
 
 
