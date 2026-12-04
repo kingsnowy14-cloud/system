@@ -18,7 +18,7 @@ const json=(res,status,obj)=>send(res,status,JSON.stringify(obj),{"content-type"
 const cookie=(res,name,value,maxAge)=>res.setHeader("Set-Cookie",name+"="+value+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+maxAge);
 const parseCookies=req=>Object.fromEntries((req.headers.cookie||"").split(";").map(v=>v.trim()).filter(Boolean).map(v=>{const i=v.indexOf("=");return [v.slice(0,i),v.slice(i+1)]}));
 const sign=value=>crypto.createHmac("sha256",SESSION_SECRET).update(value).digest("hex");
-function getSession(req){const raw=parseCookies(req).iw_logo_session||"";const dot=raw.lastIndexOf(".");if(dot<1)return null;const id=raw.slice(0,dot),sig=raw.slice(dot+1);if(!/^[a-f0-9]{64}$/.test(id)||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(sign(id))))return null;const s=sessions.get(id);if(!s||s.expires<Date.now()){sessions.delete(id);return null}return {id,...s}}
+function getSession(req){const raw=parseCookies(req).iw_logo_session||"";const dot=raw.lastIndexOf(".");if(dot<1)return null;const id=raw.slice(0,dot),sig=raw.slice(dot+1);if(!/^[a-f0-9]{64}$/.test(id)||!/^[a-f0-9]{64}$/.test(sig)||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(sign(id))))return null;const s=sessions.get(id);if(!s||s.expires<Date.now()){sessions.delete(id);return null}return {id,...s}}
 function requireSession(req,res){const s=getSession(req);if(!s){json(res,401,{error:"Bitte zuerst mit Discord anmelden."});return null}return s}
 async function discord(pathname,options={}){const r=await fetch("https://discord.com/api/v10"+pathname,options);const body=await r.json().catch(()=>({}));if(!r.ok)throw new Error(body.message||("Discord API "+r.status));return body}
 function redirect(res,url){res.writeHead(302,{Location:url,"cache-control":"no-store"});res.end()}
@@ -27,7 +27,7 @@ async function handle(req,res){
  if(pathname==="/healthz")return send(res,200,"ok");
  if(pathname==="/auth/login"){
   if(!CLIENT_ID||!CLIENT_SECRET)return send(res,503,"Discord OAuth ist noch nicht konfiguriert. Bitte Discord Client ID und Secret in Railway hinterlegen.");
-  const state=crypto.randomBytes(24).toString("hex");oauthStates.set(state,Date.now()+10*60*1000);
+  const state=crypto.randomBytes(24).toString("hex");oauthStates.set(state,Date.now()+10*60*1000);cookie(res,"iw_logo_oauth",state,600);
   const params=new URLSearchParams({client_id:CLIENT_ID,redirect_uri:REDIRECT_URI,response_type:"code",scope:"identify guilds",state,prompt:"consent"});
   return redirect(res,"https://discord.com/oauth2/authorize?"+params.toString());
  }
