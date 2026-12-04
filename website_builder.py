@@ -4,6 +4,7 @@ Run as its own Railway service: python website_builder.py
 The editor stores structured content only; user-submitted code is never executed.
 """
 import html
+import base64
 import json
 import os
 import re
@@ -208,15 +209,27 @@ def project_for(project_id):
         abort(404)
     return row
 
-def generate_site_content(prompt, name):
+def generate_site_content(prompt, name, image_urls=None):
     """Use Gemini to draft structured website copy; never execute generated code."""
     if not GEMINI_API_KEY:
         return {}
-    instruction = ("You are the precise editing assistant inside IronWolf Studios. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of objects with keys type, heading, text, image_url, button_text, button_url, transparency; type must be text, image, feature or button. Preserve each section transparency value exactly unless the user asks to change it. Follow the users instruction literally and make only the changes requested. IMPORTANT: preserve every existing field, section, order, text, color, link and image unless the user explicitly asks to change it. Never replace the whole design for a small change. If the user asks for a full redesign, then redesign the complete page. If the user asks to add something, keep all existing content and add it. Use concise, high-quality German copy. Keep existing image_url values unchanged unless asked to change images; never invent image URLs. Keep button_url unchanged unless asked to change it; never invent links. accent must be a six-digit hex color. Project name: " + name[:80] + ". Current website/page and exact user instruction: " + prompt[:7000])
+    instruction = ("You are the ONLY website editor inside IronWolf Studios. Users cannot manually move, resize, edit blocks or add links. Use uploaded images intelligently: choose the best image for each section, crop and size them responsively, and integrate them naturally. Never create external links or buttons with URLs. You are the precise editing assistant inside IronWolf Studios. Return ONLY valid JSON with keys title, subtitle, body, button_text, button_url, accent, sections. Do not return HTML, CSS, JS, code or markdown. sections must be an array of objects with keys type, heading, text, image_url, button_text, button_url, transparency; type must be text, image, feature or button. Preserve each section transparency value exactly unless the user asks to change it. Follow the users instruction literally and make only the changes requested. IMPORTANT: preserve every existing field, section, order, text, color, link and image unless the user explicitly asks to change it. Never replace the whole design for a small change. If the user asks for a full redesign, then redesign the complete page. If the user asks to add something, keep all existing content and add it. Use concise, high-quality German copy. Keep existing image_url values unchanged unless asked to change images; never invent image URLs. Keep button_url unchanged unless asked to change it; never invent links. accent must be a six-digit hex color. Project name: " + name[:80] + ". Current website/page and exact user instruction: " + prompt[:7000])
     try:
+        parts = [{"text": instruction}]
+        for image_url in (image_urls or [])[:10]:
+            filename = Path(str(image_url).split("?", 1)[0]).name
+            image_path = (UPLOAD_DIR / filename).resolve()
+            if image_path.parent != UPLOAD_DIR.resolve() or not image_path.is_file():
+                continue
+            raw_image = image_path.read_bytes()
+            if len(raw_image) > 12 * 1024 * 1024:
+                continue
+            mime = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":"image/webp"}.get(image_path.suffix.lower())
+            if mime:
+                parts.append({"inlineData": {"mimeType": mime, "data": base64.b64encode(raw_image).decode("ascii")}})
         response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
             params={"key": GEMINI_API_KEY},
-            json={"contents": [{"parts": [{"text": instruction}]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.65}}, timeout=25)
+            json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.65}}, timeout=60)
         response.raise_for_status()
         raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
         value = json.loads(raw)
@@ -257,7 +270,7 @@ def editor_page(project, message=""):
     <style>
     body{{overflow:hidden}}.wrap{{width:100%;max-width:none;margin:0;padding:12px 18px 18px}}
     body>.wrap>nav{{display:none!important}}
-    .studio{{display:grid;grid-template-columns:minmax(265px,22vw) minmax(0,1fr) minmax(280px,23vw);gap:12px;height:calc(100vh - 88px);min-height:620px}}
+    .studio{{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:12px;height:calc(100vh - 88px);min-height:620px}}.studio>.inspector{{display:none!important}}.studio>.preview-wrap{{grid-column:2}}#add-page,#page-tabs,.save-template-details{{display:none!important}}
     .studio-panel{{background:rgba(12,19,33,.97);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0;min-height:0;overflow:auto;box-shadow:var(--glow)}}
     .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}.studio-panel{{backdrop-filter:blur(18px)}}.studio-panel label{{display:block;margin:10px 0 5px;font-size:.78rem;color:#b9c9df;font-weight:700}}.studio-panel input:not([type=color]):not([type=file]),.studio-panel textarea,.studio-panel select{{width:100%;border-radius:11px;padding:10px 12px;background:rgba(5,12,24,.82);border:1px solid rgba(150,180,220,.2)}}.studio-panel button{{border-radius:11px;min-height:38px}}.save-template-details{{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(12,19,33,.72)}}.save-template-details summary{{cursor:pointer;font-weight:750;color:#c7d7ed}}.save-template-details[open] .save-template-form{{margin-top:12px}}.studio-panel .tiny{{line-height:1.55}}
     .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
@@ -289,9 +302,9 @@ def editor_page(project, message=""):
     <div class="studio">
       <aside class="studio-panel">
         <div class="eyebrow">DEIN KI-ASSISTENT</div><h2>Was soll ich ändern?</h2>
-        <p class="tiny">Schreibe deine Änderungswünsche wie in Base44. Die KI überarbeitet Inhalte und Seitenbereiche.</p>
+        <p class="tiny">Beschreibe alles ausschließlich der KI. Lade bis zu 10 Bilder hoch; die KI wählt Platzierung, Zuschnitt und Größe automatisch.</p>
         <div id="ai-chat" style="display:flex;flex-direction:column;gap:9px;max-height:34vh;overflow:auto;padding:8px 2px;margin:8px 0"><div class="card" style="padding:11px;margin:0"><strong>IronWolf AI</strong><p class="tiny" style="margin:4px 0 0">Hallo! Ich kann deine komplette Website gestalten. Sag mir einfach, was ich ändern oder neu erstellen soll.</p></div></div>
-        <textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
+        <label class="upload-label" style="margin:10px 0">＋ Bis zu 10 Bilder hinzufügen<input type="file" id="ai-images" accept="image/png,image/jpeg,image/webp" multiple></label><div id="ai-image-list" class="tiny">Noch keine Bilder ausgewählt.</div><textarea id="ai-prompt" placeholder="Schreib mit der KI … z. B. Erstelle eine moderne Startseite mit Services und Kontaktbereich"></textarea>
         <button type="button" id="ai-apply" style="width:100%">✦ Nachricht an KI senden</button>
         <p id="ai-status" class="tiny">Enter zum Senden · Shift + Enter für neue Zeile.</p>
         <hr style="border-color:var(--line);opacity:.5;margin:16px 0">
@@ -361,18 +374,36 @@ def editor_page(project, message=""):
         if(Array.isArray(data.sections)){{sections=data.sections.slice(0,12);field.value=JSON.stringify(sections);draw()}}
         document.getElementById('ai-status').textContent='Änderung direkt auf der Website übernommen. Speichern nicht vergessen.';
       }});
+      let uploadedAiImages=[];
+      const imageInput=document.getElementById('ai-images');
+      if(imageInput)imageInput.onchange=async()=>{{
+        const files=[...imageInput.files];
+        if(files.length>10){{document.getElementById('ai-status').textContent='Bitte höchstens 10 Bilder auswählen.';imageInput.value='';return}}
+        uploadedAiImages=[];const status=document.getElementById('ai-status');imageInput.disabled=true;
+        try{{for(const file of files){{
+          if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Nur PNG, JPG und WebP sind erlaubt.');
+          if(file.size>10*1024*1024)throw new Error('Jedes Bild darf höchstens 10 MB groß sein.');
+          const fd=new FormData();fd.append('image',file);fd.append('csrf','{csrf}');
+          const response=await fetch('/project/{project['id']}/upload',{{method:'POST',body:fd}});
+          const data=await response.json();if(!response.ok)throw new Error(data.error||'Upload fehlgeschlagen');
+          uploadedAiImages.push(data.url);
+        }}
+        document.getElementById('ai-image-list').textContent=uploadedAiImages.length+' Bild(er) bereit für die KI.';
+        status.textContent='Bilder hochgeladen. Beschreibe der KI, wie deine Website aussehen soll.';
+        }}catch(err){{status.textContent=err.message;uploadedAiImages=[]}}finally{{imageInput.disabled=false}}
+      }};
       document.getElementById('ai-apply').onclick=async()=>{{
         const prompt=document.getElementById('ai-prompt').value.trim(),status=document.getElementById('ai-status'),btn=document.getElementById('ai-apply');
         if(!prompt){{status.textContent='Bitte zuerst eine Änderungsanweisung schreiben.';return}}
         const chat=document.getElementById('ai-chat');
         const userBubble=document.createElement('div');userBubble.className='card';userBubble.style.cssText='padding:10px;margin:0;background:rgba(73,229,255,.09)';userBubble.innerHTML='<strong>Du</strong>';const userText=document.createElement('p');userText.className='tiny';userText.style.margin='4px 0 0';userText.textContent=prompt;userBubble.append(userText);chat.append(userBubble);chat.scrollTop=chat.scrollHeight;
         btn.disabled=true;status.textContent='IronWolf AI arbeitet an deiner Website …';
-        try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt,active_page:{{name:pages[activePage]?.name||'Seite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections}}}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
+        try{{const res=await fetch('/project/{project['id']}/ai-edit',{{method:'POST',headers:{{'Content-Type':'application/json','X-CSRF-Token':'{csrf}'}},body:JSON.stringify({{prompt,image_urls:uploadedAiImages,active_page:{{name:pages[activePage]?.name||'Seite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections}}}})}});const data=await res.json();if(!res.ok)throw new Error(data.error||'KI nicht verfügbar');
           Object.entries(data.fields||{{}}).forEach(([k,v])=>{{let el=form.elements.namedItem(k);if(el)el.value=v}});
           if(Array.isArray(data.sections)){{sections=data.sections;field.value=JSON.stringify(sections);draw()}}
           syncPage();document.getElementById('pages-json').value=JSON.stringify(pages);
           const reply=document.createElement('div');reply.className='card';reply.style.cssText='padding:10px;margin:0';reply.innerHTML='<strong>IronWolf AI</strong>';const replyText=document.createElement('p');replyText.className='tiny';replyText.style.margin='4px 0 0';replyText.textContent='Fertig – ich habe den Entwurf angepasst. Du kannst rechts weiter bearbeiten oder direkt Elemente auf der Vorschau anklicken. Speichere, um alles zu sichern.';reply.append(replyText);chat.append(reply);chat.scrollTop=chat.scrollHeight;
-          status.textContent='Vorschlag übernommen · Bitte speichern.';document.getElementById('ai-prompt').value='';
+          status.textContent='KI-Entwurf wird gespeichert …';document.getElementById('pages-json').value=JSON.stringify(pages);field.value=JSON.stringify(sections);form.requestSubmit();
         }}catch(e){{status.textContent=e.message}}finally{{btn.disabled=false}}
       }};
       document.getElementById('ai-prompt').addEventListener('keydown',e=>{{if(e.key==='Enter'&&!e.shiftKey){{e.preventDefault();document.getElementById('ai-apply').click()}}}});
@@ -432,7 +463,8 @@ def render_site(project, preview=False):
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
     page_nav = '<nav aria-label="Website-Seiten" style="position:sticky;top:10px;z-index:50;display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:0 auto 20px;padding:12px;border:1px solid rgba(160,184,230,.22);border-radius:16px;background:rgba(8,16,30,.88);backdrop-filter:blur(16px);box-shadow:0 12px 35px #0005">' + ''.join(f'<a href="?page={i}" {"aria-current=page" if i==page_index else ""} style="font-size:13px;font-weight:800;padding:9px 18px;border:1px solid {accent}88;border-radius:999px;background:{accent if i==page_index else accent+"18"};color:{"#071321" if i==page_index else "#eaf7ff"};text-decoration:none;transition:transform .18s">{html.escape(str(p.get("name") or "Seite"))}</a>' for i,p in enumerate(pages)) + '</nav>' if len(pages)>1 else ''
-    inline_editor = """<style>
+    inline_editor = ""
+    legacy_inline_editor = """<style>
       [contenteditable="true"]{outline:2px dashed #49e5ff!important;outline-offset:5px;border-radius:4px;cursor:text}
       [contenteditable="true"]:focus{outline:2px solid #8b7cff!important;background:#8b7cff12}
       body:after{content:"Bearbeitungsmodus: Texte direkt anklicken";position:fixed;right:14px;bottom:12px;padding:8px 12px;border:1px solid #49e5ff55;border-radius:9px;background:#081322e8;color:#9ceeff;font:12px Inter,system-ui;z-index:99}
@@ -962,11 +994,20 @@ def ai_edit_project(project_id):
         "Ändere ausschließlich, was der Nutzer ausdrücklich verlangt. Bewahre alle anderen Daten exakt. "
         "Aktueller Stand: " + json.dumps(current, ensure_ascii=False) +
         ". Nutzeranweisung (maßgeblich): " + prompt)
-    generated = generate_site_content(brief, project["name"])
+    image_urls = data.get("image_urls") if isinstance(data.get("image_urls"), list) else []
+    image_urls = [str(x)[:200] for x in image_urls[:10] if str(x).startswith("/uploads/")]
+    brief += "\nVom Nutzer hochgeladene Bilder sind als Bilddaten beigefügt. Verwende sie passend in image_url und erfinde keine URLs."
+    generated = generate_site_content(brief, project["name"], image_urls=image_urls)
     if not generated:
         return jsonify({"error": "Der KI-Dienst ist gerade nicht verfügbar. Prüfe den Gemini-API-Schlüssel."}), 503
     fields = {key: generated[key] for key in ("title", "subtitle", "body", "button_text", "button_url", "accent")}
-    return jsonify({"fields": fields, "sections": generated.get("sections", [])})
+    fields["button_url"] = ""
+    clean_sections = generated.get("sections", [])
+    for section in clean_sections:
+        section["button_url"] = ""
+        if section.get("type") == "button":
+            section["type"] = "text"
+    return jsonify({"fields": fields, "sections": clean_sections})
 
 @app.route("/project/<int:project_id>/upload", methods=["POST"])
 def upload_project_image(project_id):
