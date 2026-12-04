@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d16">
+  <meta name="description" content="IronWolf QR – Erstelle kostenlos individuelle QR-Codes für Links, Texte, WLAN, E-Mail und Telefonnummern.">
+  <title>IronWolf QR — Free QR Generator</title>
+  <style>
+    :root{color-scheme:dark;--bg:#090d16;--panel:#111827;--panel2:#151f30;--line:#263449;--muted:#91a0b6;--text:#f4f7fb;--blue:#65a8ff;--cyan:#73e0e8}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -10%,#173254 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+    a{color:inherit;text-decoration:none}.shell{max-width:1120px;margin:auto;padding:0 24px}
+    header{height:78px;border-bottom:1px solid #ffffff12;display:flex;align-items:center}.nav{display:flex;align-items:center;justify-content:space-between;width:100%}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.04em}.mark{width:38px;height:38px;border:1px solid #5ca9ff77;border-radius:12px;display:grid;place-items:center;background:linear-gradient(145deg,#193c63,#101827);color:#9ed4ff;font-size:17px;font-weight:900;box-shadow:0 0 25px #2874bf22}
+    .brand small{display:block;color:var(--muted);font-size:10px;font-weight:600;letter-spacing:.18em;margin-top:-3px}.navlink{color:#aab8ca;font-size:13px}
+    .hero{text-align:center;padding:64px 0 36px}.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid #35577a;border-radius:99px;color:#a8d7ff;background:#14263b;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+    h1{font-size:clamp(38px,6vw,64px);line-height:1.04;letter-spacing:-.055em;margin:19px 0 13px}.grad{background:linear-gradient(90deg,#f5f8ff,#8ac5ff 55%,#7ce4e8);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .hero p{max-width:610px;margin:0 auto;color:var(--muted);font-size:16px}
+    .workspace{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:20px;align-items:start;padding-bottom:60px}
+    .card{background:linear-gradient(160deg,#141f30,#0f1724);border:1px solid var(--line);border-radius:20px;box-shadow:0 20px 70px #0005}.formcard{padding:25px}.preview{padding:25px;position:sticky;top:20px}
+    .cardhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.cardhead h2{font-size:17px;margin:0;letter-spacing:-.02em}.step{color:#7d91aa;font-size:11px;font-weight:800;letter-spacing:.12em}
+    .types{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-bottom:22px}.type{border:1px solid var(--line);border-radius:11px;padding:10px 4px;background:#0d1521;color:#aab8ca;cursor:pointer;font:inherit;font-size:12px;transition:.18s}.type span{display:block;font-size:18px;margin-bottom:4px}.type.active{border-color:#5ca9ff;background:#18314d;color:#eaf5ff;box-shadow:inset 0 0 0 1px #5ca9ff33}
+    label{display:block;color:#c9d4e3;font-size:12px;font-weight:700;margin:0 0 7px}.field{margin-bottom:16px}input,textarea,select{width:100%;border:1px solid #2a3a50;border-radius:10px;background:#0a111c;color:#f5f7fb;padding:12px 13px;font:inherit;outline:none}input:focus,textarea:focus,select:focus{border-color:#65a8ff;box-shadow:0 0 0 3px #65a8ff18}textarea{min-height:88px;resize:vertical}.hint{color:#7789a1;font-size:11px;margin-top:6px}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.colors{display:flex;gap:12px}.colorbox{display:flex;align-items:center;gap:8px;flex:1;background:#0a111c;border:1px solid #2a3a50;border-radius:10px;padding:7px 10px}.colorbox input{width:30px;height:28px;padding:0;border:0;background:transparent}.colorbox span{font-size:12px;color:#aab8ca}
+    .primary{width:100%;border:0;border-radius:11px;padding:14px 18px;background:linear-gradient(100deg,#397ed0,#4c9fe9 55%,#3eb9c4);color:#07111d;font-weight:850;font-size:14px;cursor:pointer;box-shadow:0 8px 25px #267ac444;transition:transform .15s,filter .15s}.primary:hover{filter:brightness(1.08);transform:translateY(-1px)}.primary:disabled{opacity:.6;cursor:wait;transform:none}
+    .previewbox{min-height:300px;background:#0a111c;border:1px dashed #35465e;border-radius:15px;display:grid;place-items:center;padding:18px;text-align:center}.placeholder{color:#7789a1}.placeholder .qrghost{font-size:64px;opacity:.5}.placeholder p{font-size:13px;max-width:220px;margin:8px auto}.result{display:none;width:100%}.result img{display:block;width:min(100%,260px);height:auto;margin:auto;border-radius:8px;background:white;padding:10px}.download{display:none;margin-top:15px;text-align:center;border:1px solid #42658a;border-radius:10px;padding:11px;color:#b9ddff;font-weight:750;font-size:13px}.download:hover{background:#172a40}.error{display:none;color:#ffb4b4;font-size:12px;margin:12px 0 0}.privacy{color:#7f91a8;font-size:11px;text-align:center;margin:15px 0 0}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:0 0 55px}.feature{padding:17px;border:1px solid #253348;border-radius:14px;background:#101927}.feature b{display:block;font-size:13px;margin:8px 0 4px}.feature p{margin:0;color:#8293aa;font-size:12px}.feature i{font-style:normal;color:#82c5ff;font-size:20px}
+    footer{border-top:1px solid #ffffff12;padding:22px 0 30px;color:#7789a1;font-size:11px}.foot{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
+    @media(max-width:780px){.workspace{grid-template-columns:1fr}.preview{position:static}.features{grid-template-columns:1fr}.hero{padding-top:48px}.navlink{display:none}}
+    @media(max-width:430px){.shell{padding:0 14px}.formcard,.preview{padding:18px}.types{gap:4px}.type{font-size:10px}.type span{font-size:16px}.two{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header><div class="shell nav"><a class="brand" href="/"><div class="mark">IW</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>STUDIOS · DIGITAL TOOLS</small></div></a><a class="navlink" href="#generator">QR-CODE GENERATOR</a></div></header>
+<main class="shell">
+  <section class="hero"><div class="eyebrow">✦ 100% kostenlos · ohne Anmeldung</div><h1>Make it scan.<br><span class="grad">Make it simple.</span></h1><p>Erstelle in Sekunden deinen eigenen QR-Code. Schnell, individuell und direkt als PNG herunterladbar.</p></section>
+  <section class="workspace" id="generator">
+    <div class="card formcard">
+      <div class="cardhead"><h2>QR-Code erstellen</h2><span class="step">01 / CREATE</span></div>
+      <div class="types" role="group" aria-label="QR-Code-Typ">
+        <button class="type active" data-kind="url"><span>↗</span>Link</button>
+        <button class="type" data-kind="text"><span>▤</span>Text</button>
+        <button class="type" data-kind="wifi"><span>⌁</span>WLAN</button>
+        <button class="type" data-kind="email"><span>✉</span>E-Mail</button>
+        <button class="type" data-kind="phone"><span>⌕</span>Telefon</button>
+      </div>
+      <div id="dynamic-fields">
+        <div class="field"><label for="value">Website-URL</label><input id="value" maxlength="3000" placeholder="https://example.com" value="https://ironwolf-studios.com"></div>
+      </div>
+      <div class="two">
+        <div class="field"><label>QR-Code-Farbe</label><div class="colorbox"><input id="foreground" type="color" value="#111827"><span>Vordergrund</span></div></div>
+        <div class="field"><label>Hintergrund</label><div class="colorbox"><input id="background" type="color" value="#ffffff"><span>Hintergrund</span></div></div>
+      </div>
+      <button class="primary" id="generate">QR-Code generieren <span aria-hidden="true">→</span></button>
+      <p class="error" id="error" role="alert"></p>
+    </div>
+    <aside class="card preview">
+      <div class="cardhead"><h2>Deine Vorschau</h2><span class="step">02 / PREVIEW</span></div>
+      <div class="previewbox">
+        <div class="placeholder" id="placeholder"><div class="qrghost">▦</div><b>Dein QR-Code erscheint hier</b><p>Wähle einen Typ, gib deinen Inhalt ein und klicke auf „QR-Code generieren“.</p></div>
+        <div class="result" id="result"><img id="qr-image" alt="Generierter QR-Code"><a class="download" id="download" download="ironwolf-qr.png">↓ PNG herunterladen</a></div>
+      </div>
+      <p class="privacy">🔒 Deine Inhalte werden nur zur QR-Erstellung verarbeitet und nicht in einer Datenbank gespeichert.</p>
+    </aside>
+  </section>
+  <section class="features">
+    <div class="feature"><i>⚡</i><b>Sofort erstellt</b><p>QR-Code in wenigen Sekunden generieren – ohne Konto.</p></div>
+    <div class="feature"><i>◈</i><b>Dein eigener Stil</b><p>Vordergrund und Hintergrund passend zu deinem Design wählen.</p></div>
+    <div class="feature"><i>↓</i><b>Direkt herunterladen</b><p>Deinen fertigen QR-Code als PNG speichern und verwenden.</p></div>
+  </section>
+</main>
+<footer><div class="shell foot"><span>© 2026 IronWolf Studios · IronWolf QR</span><span>Free QR Code Generator</span></div></footer>
+<script>
+  let kind = "url";
+  const fields = document.getElementById("dynamic-fields");
+  const templates = {
+    url: '<div class="field"><label for="value">Website-URL</label><input id="value" maxlength="3000" placeholder="https://example.com" value="https://ironwolf-studios.com"></div>',
+    text: '<div class="field"><label for="value">Dein Text</label><textarea id="value" maxlength="3000" placeholder="Schreibe deinen Text hier ..."></textarea></div>',
+    wifi: '<div class="field"><label for="ssid">WLAN-Name (SSID)</label><input id="ssid" maxlength="128" placeholder="Mein WLAN"></div><div class="field"><label for="password">WLAN-Passwort</label><input id="password" type="text" maxlength="128" placeholder="Passwort (bei offenem WLAN leer lassen)"></div><div class="field"><label for="security">Verschlüsselung</label><select id="security"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">Kein Passwort</option></select></div>',
+    email: '<div class="field"><label for="email">E-Mail-Adresse</label><input id="email" type="email" placeholder="name@example.com"></div><div class="two"><div class="field"><label for="subject">Betreff</label><input id="subject" placeholder="Betreff"></div><div class="field"><label for="body">Nachricht</label><input id="body" placeholder="Nachricht"></div></div>',
+    phone: '<div class="field"><label for="phone">Telefonnummer</label><input id="phone" type="tel" placeholder="+43 123 456789"></div>'
+  };
+  document.querySelectorAll(".type").forEach(button => button.addEventListener("click", () => {
+    kind = button.dataset.kind;
+    document.querySelectorAll(".type").forEach(b => b.classList.toggle("active", b === button));
+    fields.innerHTML = templates[kind];
+    document.getElementById("error").style.display = "none";
+  }));
+  document.getElementById("generate").addEventListener("click", async () => {
+    const button = document.getElementById("generate");
+    const error = document.getElementById("error");
+    const value = id => document.getElementById(id)?.value || "";
+    const payload = {kind, foreground:value("foreground"), background:value("background")};
+    ["value","ssid","password","security","email","subject","body","phone"].forEach(key => { if(document.getElementById(key)) payload[key] = value(key); });
+    button.disabled = true; button.textContent = "Wird erstellt …"; error.style.display = "none";
+    try {
+      const response = await fetch("/api/qr", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      const data = await response.json();
+      if(!response.ok) throw new Error(data.error || "QR-Code konnte nicht erstellt werden.");
+      const img = document.getElementById("qr-image");
+      const download = document.getElementById("download");
+      img.src = data.image; download.href = data.image;
+      document.getElementById("placeholder").style.display = "none";
+      document.getElementById("result").style.display = "block";
+      download.style.display = "block";
+    } catch(e) { error.textContent = e.message; error.style.display = "block"; }
+    finally { button.disabled = false; button.innerHTML = 'QR-Code generieren <span aria-hidden="true">→</span>'; }
+  });
+</script>
+</body>
+</html>
