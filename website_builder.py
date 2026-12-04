@@ -695,7 +695,15 @@ def projects():
             headers={"Authorization": "Bearer " + BOT_TOKEN}, timeout=10)
         analysis_response.raise_for_status()
         server_analysis = analysis_response.json()
+        if not isinstance(server_analysis, dict):
+            server_analysis = {}
+        # Normalize optional API fields before template scoring/rendering.
+        for field in ("roles", "channels"):
+            value = server_analysis.get(field)
+            server_analysis[field] = value if isinstance(value, list) else []
+        server_analysis["name"] = str(server_analysis.get("name") or "dein Discord-Server")
     except (requests.RequestException, ValueError):
+        server_analysis = {}
         analysis_error = "Die Serveranalyse war gerade nicht erreichbar. Du kannst trotzdem eine Vorlage auswählen."
     analysis_text = " Discord-Serveranalyse: " + json.dumps(server_analysis, ensure_ascii=False)[:5000] if server_analysis else ""
     templates = [
