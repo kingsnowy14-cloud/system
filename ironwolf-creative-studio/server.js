@@ -43,7 +43,7 @@ const server=http.createServer(async(req,res)=>{try{
   const type=imageResponse.headers.get('content-type')||'image/jpeg';if(!type.startsWith('image/')){res.writeHead(415);return res.end('Not an image')}
   const bytes=Buffer.from(await imageResponse.arrayBuffer());res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(bytes);
  }
-\n if(u.pathname==='/api/hub/images'&&req.method==='GET'){
+ if(u.pathname==='/api/hub/images'&&req.method==='GET'){
   const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Bitte zuerst mit Discord verbinden und einen Server auswählen.'});
   const items=readHub().sort((a,b)=>b.createdAt-a.createdAt).map(({id,name,creatorName,downloads,createdAt,mime})=>({id,name,creatorName,downloads,createdAt,mime}));
   return json(res,200,{images:items});
