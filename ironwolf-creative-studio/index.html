@@ -271,16 +271,55 @@ async function useInternetTemplate(item){
  }catch(e){credit.textContent='Vorlage konnte nicht umgewandelt werden: '+e.message}
 }
 async function loadFiftyColoringTemplates(){
- const queries=['dinosaur coloring book illustration line art','animal coloring book illustration line art','mandala coloring page line art','dragon fantasy coloring book illustration','space rocket vehicle coloring page line art'];
- const results=$('internetResults');results.innerHTML='<p class="small">Suche 50 offen lizenzierte Ausmalmotive …</p>';
+ const queries=[
+  'detailed dinosaur natural history illustration',
+  'wildlife animal vintage scientific illustration',
+  'botanical flowers leaves vintage illustration',
+  'fantasy dragon mythical creature illustration',
+  'underwater coral reef sea life illustration',
+  'space planets astronomy illustration',
+  'classic cars motorcycles vehicle illustration',
+  'birds butterflies insects naturalist illustration',
+  'fairy tale castle architecture illustration',
+  'ornate mandala geometric decorative illustration'
+ ];
+ const results=$('internetResults');results.innerHTML='<p class="small">Suche hochwertige, große und offen lizenzierte Illustrationen. Doppelte Motive werden entfernt …</p>';
  try{
-  const groups=await Promise.all(queries.map(async q=>{const r=await fetch('/api/openverse?q='+encodeURIComponent(q)+'&page=1');const d=await r.json();if(!r.ok)throw new Error(d.error||'Bildersuche fehlgeschlagen');return (d.results||[]).slice(0,10)}));
-  const unique=new Map();groups.flat().forEach(x=>{if(x.id&&!unique.has(x.id))unique.set(x.id,x)});
-  const items=[...unique.values()].slice(0,50);results.innerHTML='';
-  if(!items.length){results.textContent='Keine passenden Bilder gefunden.';return}
-  items.forEach(item=>{const b=document.createElement('button');b.className='internet-result';const im=document.createElement('img');im.loading='lazy';im.src='/api/openverse-image?id='+encodeURIComponent(item.id);im.alt=item.title||'Ausmalvorlage';const t=document.createElement('strong');t.textContent=item.title||'Ausmalvorlage';const cr=document.createElement('small');cr.textContent=(item.creator||'Unbekannt')+' · '+String(item.license||'').toUpperCase()+' · Quelle anzeigen';b.append(im,t,cr);b.onclick=()=>useInternetTemplate(item);results.append(b)});
-  showNotice(items.length+' Vorlagen geladen · Bild anklicken, um Konturen zu erstellen');
- }catch(e){results.innerHTML='<p class="small">Die 50 Vorlagen konnten nicht geladen werden: '+e.message+'</p>'}
+  const pages=await Promise.all(queries.map(async q=>{
+   const r=await fetch('/api/openverse?q='+encodeURIComponent(q)+'&page=1');const d=await r.json();
+   if(!r.ok)throw new Error(d.error||'Bildersuche fehlgeschlagen');return d.results||[];
+  }));
+  const byId=new Map(),seenTitles=new Set();
+  for(const item of pages.flat()){
+   const id=item.id,title=(item.title||'').toLocaleLowerCase('de').replace(/[^a-z0-9äöüß]+/g,' ').trim(),creator=(item.creator||'').toLocaleLowerCase().trim();
+   if(!id||byId.has(id)||!title)continue;
+   const fingerprint=title+'|'+creator;
+   if(seenTitles.has(fingerprint))continue;
+   seenTitles.add(fingerprint);byId.set(id,item);
+  }
+  let items=[...byId.values()];
+  if(items.length<50){
+   const extras=await Promise.all(queries.slice(0,5).map(async q=>{
+    const r=await fetch('/api/openverse?q='+encodeURIComponent(q)+'&page=2');if(!r.ok)return [];
+    const d=await r.json();return d.results||[];
+   }));
+   for(const item of extras.flat()){
+    const id=item.id,title=(item.title||'').toLocaleLowerCase('de').replace(/[^a-z0-9äöüß]+/g,' ').trim(),creator=(item.creator||'').toLocaleLowerCase().trim(),fingerprint=title+'|'+creator;
+    if(id&&title&&!byId.has(id)&&!seenTitles.has(fingerprint)){seenTitles.add(fingerprint);byId.set(id,item)}
+   }
+   items=[...byId.values()];
+  }
+  items=items.slice(0,50);results.innerHTML='';
+  if(!items.length){results.textContent='Keine passenden Illustrationen gefunden.';return}
+  items.forEach((item,index)=>{
+   const b=document.createElement('button');b.className='internet-result';
+   const im=document.createElement('img');im.loading='lazy';im.src='/api/openverse-image?id='+encodeURIComponent(item.id);im.alt=item.title||'Ausmalvorlage';
+   const t=document.createElement('strong');t.textContent=(index+1)+'. '+(item.title||'Illustration');
+   const cr=document.createElement('small');cr.textContent=(item.creator||'Unbekannt')+' · '+String(item.license||'').toUpperCase()+' · '+(item.width&&item.height?item.width+' × '+item.height+' px':'Illustration');
+   b.append(im,t,cr);b.onclick=()=>useInternetTemplate(item);results.append(b);
+  });
+  showNotice(items.length+' unterschiedliche Illustrationen geladen'+(items.length<50?' · Openverse lieferte weniger als 50 passende Treffer':' · keine doppelten Motive'));
+ }catch(e){results.innerHTML='<p class="small">Die Vorlagen konnten nicht geladen werden: '+e.message+'</p>'}
 }
 $('load50Templates').onclick=loadFiftyColoringTemplates;
 $('internetSearch').onclick=searchInternetTemplates;
