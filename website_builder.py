@@ -452,9 +452,13 @@ def save_project(project_id):
     body = request.form.get("body", "").strip()[:12000]
     button_text = request.form.get("button_text", "").strip()[:50]
     button_url = request.form.get("button_url", "").strip()[:500]
-    accent = request.form.get("accent", "#e5b94f")
+    accent = request.form.get("accent", "#8b7cff")
+    background_color = request.form.get("background_color", "#0b1020")
+    background_url = request.form.get("background_url", "").strip()[:1000]
     if not title or not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): abort(400)
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", background_color): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
+    if background_url and not background_url.startswith(("https://", "/uploads/")): abort(400)
     try:
         sections = json.loads(request.form.get("sections_json", "[]"))
         if not isinstance(sections, list): raise ValueError()
@@ -470,10 +474,53 @@ def save_project(project_id):
     except (ValueError, TypeError):
         abort(400, "Ungültige Seitenbereiche.")
     with db() as conn:
-        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,updated_at=?,sections_json=?
+        conn.execute("""UPDATE projects SET title=?,subtitle=?,body=?,button_text=?,button_url=?,accent=?,background_color=?,background_url=?,updated_at=?,sections_json=?
             WHERE id=? AND guild_id=? AND owner_id=?""",
-            (title,subtitle,body,button_text,button_url,accent,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),project_id,session["guild_id"],session["user_id"]))
+            (title,subtitle,body,button_text,button_url,accent,background_color,background_url,int(time.time()),json.dumps(clean_sections, ensure_ascii=False),project_id,session["guild_id"],session["user_id"]))
     return editor_page(project_for(project_id), "Änderungen gespeichert.")
+
+@app.route("/project/<int:project_id>/ai-edit", methods=["POST"])
+def ai_edit_project(project_id):
+    gate = require_login()
+    if gate: return jsonify({"error": "Bitte zuerst anmelden."}), 401
+    project = project_for(project_id)
+    supplied = request.headers.get("X-CSRF-Token", "")
+    if not secrets.compare_digest(supplied, session.get("csrf", "")):
+        return jsonify({"error": "Sicherheitsprüfung fehlgeschlagen. Bitte Seite neu laden."}), 400
+    data = request.get_json(silent=True) or {}
+    prompt = str(data.get("prompt") or "").strip()[:1200]
+    if not prompt: return jsonify({"error": "Bitte eine Änderungsanweisung eingeben."}), 400
+    brief = ("Bestehende Website: " + project["title"] + ". Bisheriger Untertitel: " + project["subtitle"] +
+        ". Bisheriger Inhalt: " + project["body"][:1000] + ". Änderungswunsch: " + prompt)
+    generated = generate_site_content(brief, project["name"])
+    if not generated:
+        return jsonify({"error": "Der KI-Dienst ist gerade nicht verfügbar. Prüfe den Gemini-API-Schlüssel."}), 503
+    fields = {key: generated[key] for key in ("title", "subtitle", "body", "button_text", "button_url", "accent")}
+    return jsonify({"fields": fields, "sections": generated.get("sections", [])})
+
+@app.route("/project/<int:project_id>/upload", methods=["POST"])
+def upload_project_image(project_id):
+    gate = require_login()
+    if gate: return jsonify({"error": "Bitte zuerst anmelden."}), 401
+    project_for(project_id)
+    if not secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
+        return jsonify({"error": "Sicherheitsprüfung fehlgeschlagen."}), 400
+    image = request.files.get("image")
+    if not image or not image.filename:
+        return jsonify({"error": "Keine Bilddatei ausgewählt."}), 400
+    allowed = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+    extension = allowed.get(image.mimetype)
+    if not extension:
+        return jsonify({"error": "Erlaubt sind PNG, JPG und WebP."}), 400
+    filename = secrets.token_hex(18) + extension
+    image.save(UPLOAD_DIR / filename)
+    return jsonify({"url": "/uploads/" + filename})
+
+@app.route("/uploads/<path:filename>")
+def uploaded_image(filename):
+    if not re.fullmatch(r"[a-f0-9]{36}\\.(png|jpg|webp)", filename):
+        abort(404)
+    return send_from_directory(UPLOAD_DIR, filename, max_age=31536000)
 
 @app.route("/project/<int:project_id>/publish", methods=["POST"])
 def publish_project(project_id):
