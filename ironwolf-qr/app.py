@@ -154,7 +154,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     quiet = module * 5
     qr_size = n * module
     outer = 42
-    footer_gap, footer_text_height, dashboard_size = 28, 76, 180
+    footer_gap, footer_text_height, dashboard_size = 30, 112, 260
     width = qr_size + quiet * 2 + outer * 2
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
@@ -178,7 +178,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     # Keep the main QR completely plain: black modules on a white field.
     footer = "Made with IronWolf Studios"
     footer_max_width = width - 2 * outer - 24
-    font_size = 42
+    font_size = 68
     try:
         font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
         while font_size > 16 and draw.textbbox((0, 0), footer, font=font_footer)[2] > footer_max_width:
