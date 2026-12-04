@@ -544,18 +544,23 @@ def projects():
         ("community", "Community & Verein", "Discord-Community, Rollen, Regeln, Team und Beitritt", "Erstelle eine hochwertige Community-Website mit Willkommen-Hero, Vorstellung, Team/Rollen, Regeln, wichtigen Kanälen und Call-to-Action zum Discord-Server.", "Community"),
         ("gaming", "Gaming & E-Sports", "Gaming-Clan, Turniere, Events und Ranglisten", "Erstelle eine dynamische Gaming-/E-Sports-Website mit starkem Hero, Games, Team, Turnieren, Events, News und Discord-Beitritt.", "Gaming"),
         ("business", "Modernes Business", "Professionelles Portal, Portfolio oder Service-Unternehmen", "Erstelle eine elegante professionelle Website mit Leistungsübersicht, Vorteilen, Referenzen, Über-uns und Kontakt-Call-to-Action.", "Business"),
+        ("streamer", "Streamer & Creator", "Persönliche Creator-Seite mit Socials, Streams und Community", "Eine Creator-Website mit starkem Profil, Social-Media-Links, Streaming-Zeiten, Highlights und Community.", "Creator"),
+        ("portfolio", "Kreativ-Portfolio", "Elegantes Portfolio für Design, Fotografie und Projekte", "Ein visuelles Portfolio mit großem Bild, ausgewählten Arbeiten, Leistungen, Über mich und Kontakt.", "Portfolio"),
+        ("restaurant", "Restaurant & Café", "Speisekarte, Öffnungszeiten, Reservierung und Standort", "Eine appetitliche Restaurant-Website mit Hero-Fotografie, Speisekarte, Öffnungszeiten, Reservierung und Kontakt.", "Gastronomie"),
+        ("event", "Event & Festival", "Event-Seite mit Programm, Highlights, Tickets und Infos", "Eine lebendige Event-Website mit Festival-Hero, Programm, Highlights, Zeitplan, Ticket-CTA und Anreiseinfos.", "Event"),
+        ("tech", "Tech & SaaS", "Moderne Produktseite für App, Software oder Startup", "Eine moderne SaaS-Website mit Produktversprechen, Funktionen, Vorteilen, Ablauf, Preisen und Demo-CTA.", "Tech"),
     ]
     profile = (str(server_analysis.get("name", "")) + " " +
         " ".join(str(x.get("name", "")) if isinstance(x, dict) else str(x) for x in server_analysis.get("roles", [])[:40]) + " " +
         " ".join(str(x.get("name", "")) if isinstance(x, dict) else str(x) for x in server_analysis.get("channels", [])[:60])).lower()
     def template_score(key):
-        if key == "gaming": return sum(w in profile for w in ("game", "gaming", "rank", "turnier", "esport", "valorant", "minecraft", "fortnite"))
+        if key in ("gaming","streamer"): return sum(w in profile for w in ("game", "gaming", "rank", "turnier", "esport", "valorant", "minecraft", "fortnite", "stream"))
         if key == "community": return 2 + sum(w in profile for w in ("community", "welcome", "regeln", "support", "member", "ticket"))
         return sum(w in profile for w in ("business", "shop", "service", "portfolio", "projekt", "partner"))
     templates.sort(key=lambda t: template_score(t[0]), reverse=True)
     cards_html = ''.join(f"""<article class="card template-card"><div class="template-shot shot-{key}"><div class="shot-nav">IRONWOLF <span>Home　 About　 Contact</span></div><div class="shot-hero"><small>{label.upper()}</small><h2>{'Deine Community' if key=='community' else ('Next Level Gaming' if key=='gaming' else 'Dein Unternehmen')}</h2><p>{'Gemeinsam stärker. Werde Teil unserer Community.' if key=='community' else ('Play. Compete. Win.' if key=='gaming' else 'Digitale Lösungen mit Anspruch.')}</p><span class="shot-cta">Jetzt entdecken</span></div><div class="shot-cards"><i></i><i></i><i></i></div></div><div class="eyebrow">STARTVORLAGE</div><h2>{label}</h2><p>{desc}</p><form method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="{key}"><input type="hidden" name="name" value="{label}"><input type="hidden" name="prompt" value="{html.escape((prompt + analysis_text)[:1200], quote=True)}"><button style="width:100%">Diese Vorlage wählen →</button></form></article>""" for key,label,desc,prompt,_ in templates)
     own = f"""<form class="card" method="post" action="/project/create"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="template" value="own"><div class="eyebrow">FREIE GESTALTUNG</div><h2>Eigene Website erstellen</h2><p>Starte ohne Vorlage. Beschreibe deine Idee und die KI baut den ersten Entwurf.</p><label>Website-Name</label><input name="name" maxlength="80" placeholder="Meine eigene Website" required><label>Deine Idee</label><textarea name="prompt" maxlength="1200" placeholder="Was soll die Website können? Welchen Stil und welche Inhalte wünschst du dir?"></textarea><button style="width:100%">Mit eigener Idee starten →</button></form>"""
-    template_style = """<style>.template-card{min-height:470px;display:flex;flex-direction:column;transition:transform .2s,border-color .2s}.template-card:hover{transform:translateY(-5px);border-color:#49e5ff66}.template-card p{flex:1}.template-shot{height:230px;border-radius:14px;margin:-8px -8px 18px;overflow:hidden;padding:15px;background:radial-gradient(circle at 50% 30%,#1d5267,#101a2d 68%);border:1px solid #ffffff20;position:relative}.template-shot:after{content:'';position:absolute;inset:auto 0 0;height:65px;background:linear-gradient(transparent,#080e1b99);pointer-events:none}.shot-gaming{background:radial-gradient(circle at 75% 30%,#6937a4,#18142f 65%)}.shot-business{background:radial-gradient(circle at 70% 20%,#5b634d,#17202a 70%)}.shot-nav{font-size:9px;display:flex;justify-content:space-between;color:#e8faff;border-bottom:1px solid #ffffff20;padding-bottom:9px}.shot-nav span{font-size:8px;color:#b8c8da}.shot-hero{text-align:center;padding:24px 8px 8px;position:relative;z-index:1}.shot-hero small{font-size:8px;color:#8ef0ff;letter-spacing:2px;font-weight:800}.shot-hero h2{font-size:22px;margin:7px 0;color:#fff}.shot-hero p{font-size:10px;margin:4px;color:#c3d4e8}.shot-cta{display:inline-block;font-size:9px;font-weight:800;padding:6px 13px;background:#73e8f5;color:#071321;border-radius:20px;margin-top:8px}.shot-gaming .shot-cta{background:#c59aff}.shot-business .shot-cta{background:#d8d1a2}.shot-cards{display:flex;gap:7px;margin-top:13px;position:relative;z-index:1}.shot-cards i{height:29px;flex:1;background:linear-gradient(145deg,#ffffff22,#ffffff08);border:1px solid #ffffff20;border-radius:7px}.template-card form{margin-top:10px}</style>"""
+    template_style = """<style>.template-card{min-height:470px;display:flex;flex-direction:column;transition:transform .2s,border-color .2s}.template-card:hover{transform:translateY(-5px);border-color:#49e5ff66}.template-card p{flex:1}.template-shot{height:230px;border-radius:14px;margin:-8px -8px 18px;overflow:hidden;padding:15px;background:radial-gradient(circle at 50% 30%,#1d5267,#101a2d 68%);border:1px solid #ffffff20;position:relative}.template-shot:after{content:'';position:absolute;inset:auto 0 0;height:65px;background:linear-gradient(transparent,#080e1b99);pointer-events:none}.shot-gaming{background:radial-gradient(circle at 75% 30%,#6937a4,#18142f 65%)}.shot-business{background:radial-gradient(circle at 70% 20%,#5b634d,#17202a 70%)}.shot-streamer{background:radial-gradient(circle at 70% 25%,#8c285b,#21152f 72%)}.shot-portfolio{background:radial-gradient(circle at 70% 20%,#8b7357,#24211f 70%)}.shot-restaurant{background:radial-gradient(circle at 70% 20%,#9a552d,#241812 70%)}.shot-event{background:radial-gradient(circle at 70% 20%,#b83d4b,#27152b 70%)}.shot-tech{background:radial-gradient(circle at 70% 20%,#1d6a86,#101b35 70%)}.shot-nav{font-size:9px;display:flex;justify-content:space-between;color:#e8faff;border-bottom:1px solid #ffffff20;padding-bottom:9px}.shot-nav span{font-size:8px;color:#b8c8da}.shot-hero{text-align:center;padding:24px 8px 8px;position:relative;z-index:1}.shot-hero small{font-size:8px;color:#8ef0ff;letter-spacing:2px;font-weight:800}.shot-hero h2{font-size:22px;margin:7px 0;color:#fff}.shot-hero p{font-size:10px;margin:4px;color:#c3d4e8}.shot-cta{display:inline-block;font-size:9px;font-weight:800;padding:6px 13px;background:#73e8f5;color:#071321;border-radius:20px;margin-top:8px}.shot-gaming .shot-cta{background:#c59aff}.shot-business .shot-cta{background:#d8d1a2}.shot-cards{display:flex;gap:7px;margin-top:13px;position:relative;z-index:1}.shot-cards i{height:29px;flex:1;background:linear-gradient(145deg,#ffffff22,#ffffff08);border:1px solid #ffffff20;border-radius:7px}.template-card form{margin-top:10px}</style>"""
     analysis_html = ('<p class="tiny">' + html.escape(analysis_error) + '</p>') if analysis_error else ""
     server_html = ('<p class="tiny">Server: ' + html.escape(str(server_analysis.get("name") or "Discord-Server")) + ' · ' + str(len(server_analysis.get("channels", []))) + ' Kanäle · ' + str(len(server_analysis.get("roles", []))) + ' Rollen erkannt</p>') if server_analysis else ""
     with db() as conn:
@@ -581,7 +586,7 @@ def create_project():
     if template in template_prompts:
         prompt = (template_prompts[template] + ("\n\nZusätzliche Wünsche: " + prompt if prompt else "")).strip()[:1200]
     if not name: abort(400)
-    generated = generate_site_content(prompt, name) if prompt else {}
+    generated = {} if template in ("community","gaming","business","streamer","portfolio","restaurant","event","tech") else (generate_site_content(prompt, name) if prompt else {})
     if not generated and template in template_prompts:
         defaults = {
             "community": {
@@ -616,6 +621,61 @@ def create_project():
                     {"type":"feature","heading":"So arbeiten wir","text":"Wir hören zu, entwickeln einen klaren Plan und begleiten die Umsetzung Schritt für Schritt."},
                     {"type":"text","heading":"Qualität mit Anspruch","text":"Verlässliche Kommunikation, sorgfältige Arbeit und Lösungen, die langfristig überzeugen."},
                     {"type":"text","heading":"Lass uns sprechen","text":"Erzähl uns von deinem Vorhaben. Gemeinsam finden wir den passenden nächsten Schritt."}
+                ]},
+            "streamer": {
+                "title": "Dein Stream. Deine Community.",
+                "subtitle": "Live dabei sein, Highlights entdecken und gemeinsam wachsen.",
+                "body": "Willkommen auf meiner Creator-Seite! Hier findest du aktuelle Streams, Highlights und alle Wege, mit mir in Kontakt zu bleiben.",
+                "button_text": "Zum Live-Stream", "accent": "#ec65b5",
+                "sections": [
+                    {"type":"image","heading":"Live auf Sendung","text":"Schau bei meinem nächsten Stream vorbei und werde Teil des Chats.","image_url":"https://images.unsplash.com/photo-1593305841991-05c297ba4575?w=1400&q=85"},
+                    {"type":"feature","heading":"Stream-Zeiten","text":"Hier findest du aktuelle Termine und kommende Community-Sessions."},
+                    {"type":"feature","heading":"Highlights & Clips","text":"Die besten Momente, spannende Runden und besondere Community-Augenblicke."},
+                    {"type":"text","heading":"Folge mir","text":"Bleib auf deinen Lieblingsplattformen auf dem Laufenden und verpasse keine Updates."}
+                ]},
+            "portfolio": {
+                "title": "Selected Work. Thoughtful Design.",
+                "subtitle": "Kreative Ideen, klare Konzepte und Arbeiten mit Charakter.",
+                "body": "Ich entwickle visuelle Erlebnisse mit Liebe zum Detail. Entdecke eine Auswahl meiner Arbeiten und erfahre mehr über meinen kreativen Prozess.",
+                "button_text": "Projekt anfragen", "accent": "#d6b58a",
+                "sections": [
+                    {"type":"image","heading":"Ausgewählte Arbeiten","text":"Ein Einblick in aktuelle Projekte und visuelle Experimente.","image_url":"https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=1400&q=85"},
+                    {"type":"feature","heading":"Branding & Design","text":"Markenauftritte mit einer klaren visuellen Sprache und Wiedererkennungswert."},
+                    {"type":"feature","heading":"Fotografie & Digital","text":"Bildwelten und digitale Gestaltung, die Geschichten erzählen."},
+                    {"type":"text","heading":"Über mich","text":"Ich verbinde Neugier, Konzept und sorgfältige Gestaltung zu individuellen Ergebnissen."}
+                ]},
+            "restaurant": {
+                "title": "Guter Geschmack. Gute Zeit.",
+                "subtitle": "Frische Zutaten, ehrliche Küche und ein Platz zum Genießen.",
+                "body": "Willkommen bei uns! Entdecke saisonale Küche, ausgewählte Getränke und eine entspannte Atmosphäre. Wir freuen uns auf deinen Besuch.",
+                "button_text": "Tisch anfragen", "accent": "#e6a15b",
+                "sections": [
+                    {"type":"image","heading":"Aus unserer Küche","text":"Mit Liebe zubereitet und am liebsten gemeinsam genossen.","image_url":"https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=85"},
+                    {"type":"feature","heading":"Unsere Speisekarte","text":"Saisonale Gerichte, frische Zutaten und wechselnde Empfehlungen."},
+                    {"type":"feature","heading":"Öffnungszeiten","text":"Hier findest du unsere aktuellen Öffnungszeiten und Hinweise für deinen Besuch."},
+                    {"type":"text","heading":"Finde uns","text":"Wir freuen uns auf dich. Kontaktiere uns für Reservierungen und Fragen."}
+                ]},
+            "event": {
+                "title": "Ein Wochenende. Unvergessliche Momente.",
+                "subtitle": "Musik, Menschen und Erlebnisse, die verbinden.",
+                "body": "Mach dich bereit für ein besonderes Event. Entdecke das Programm, plane deinen Besuch und sei live dabei.",
+                "button_text": "Tickets sichern", "accent": "#ff657a",
+                "sections": [
+                    {"type":"image","heading":"Das Event-Erlebnis","text":"Freu dich auf besondere Momente, starke Acts und eine großartige Atmosphäre.","image_url":"https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1400&q=85"},
+                    {"type":"feature","heading":"Programm","text":"Entdecke die Highlights und plane deine persönlichen Favoriten."},
+                    {"type":"feature","heading":"Alle Infos","text":"Ort, Einlass, Anreise und wichtige Hinweise für deinen Besuch."},
+                    {"type":"text","heading":"Sei dabei","text":"Sichere dir deinen Platz und erlebe das Event gemeinsam mit uns."}
+                ]},
+            "tech": {
+                "title": "Weniger Aufwand. Mehr Möglichkeiten.",
+                "subtitle": "Eine smarte Lösung für die nächste Stufe deines Projekts.",
+                "body": "Wir machen komplexe Abläufe einfacher. Entdecke eine durchdachte Plattform, die dir hilft, produktiver zu arbeiten und deine Ziele zu erreichen.",
+                "button_text": "Demo entdecken", "accent": "#49d6ed",
+                "sections": [
+                    {"type":"image","heading":"Eine Plattform. Viele Möglichkeiten.","text":"Ein klarer Überblick und Werkzeuge, die sich deinem Workflow anpassen.","image_url":"https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=1400&q=85"},
+                    {"type":"feature","heading":"Einfach starten","text":"Ein intuitiver Einstieg bringt dich ohne Umwege zu deinen wichtigsten Funktionen."},
+                    {"type":"feature","heading":"Alles im Blick","text":"Strukturiere Aufgaben, behalte Fortschritte im Blick und arbeite effizient zusammen."},
+                    {"type":"text","heading":"Bereit loszulegen?","text":"Entdecke, wie die passende Lösung deinen Alltag erleichtern kann."}
                 ]}
         }
         generated = defaults[template]
