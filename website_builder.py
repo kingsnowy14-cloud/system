@@ -356,7 +356,8 @@ def editor_page(project, message=""):
       form.onsubmit=()=>{{syncPage();field.value=JSON.stringify(sections);document.getElementById('pages-json').value=JSON.stringify(pages)}};drawPages();
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
-        if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':'Neuer Textbereich',text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:''}});field.value=JSON.stringify(sections);draw();document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
+        if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':(d.kind==='image'?'Neues Bild':'Neuer Textbereich'),text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:'',transparency:0}});field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
+        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data,index=Number(d.index);if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(90,(Number(sections[index].transparency)||0)+Number(d.delta||0)));field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
         if(ev.data.type!=='ironwolf-inline-edit')return;
         const data=ev.data;
         if(typeof data.title==='string')form.elements.namedItem('title').value=data.title.slice(0,100);
@@ -442,6 +443,20 @@ def render_site(project, preview=False):
     (()=>{const title=document.querySelector('.site-hero h1'),subtitle=document.querySelector('.site-hero>p'),body=document.querySelector('.site-content');
       const menu=document.createElement('div');menu.style.cssText='position:fixed;display:none;z-index:99999;min-width:190px;padding:7px;background:#101a2b;border:1px solid #49e5ff66;border-radius:12px;box-shadow:0 15px 50px #0009;font:13px Inter,system-ui;color:#eaf5ff';
       [['＋ Textbereich einfügen','text'],['▣ Button erstellen','button'],['▧ Bildbereich einfügen','image'],['▤ Inhaltsabschnitt','feature']].forEach(([label,kind])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='display:block;width:100%;margin:2px 0;padding:10px;text-align:left;background:transparent;color:#eaf5ff;border:0;box-shadow:none';b.onclick=()=>{parent.postMessage({type:'ironwolf-context-insert',kind},location.origin);menu.style.display='none'};menu.append(b)});document.body.append(menu);
+      let selectedBlock=null;
+      const toolbar=document.createElement('div');toolbar.style.cssText='position:fixed;left:12px;top:12px;z-index:99998;display:flex;gap:6px;flex-wrap:wrap;padding:9px;background:#101a2bf2;border:1px solid #49e5ff66;border-radius:12px;box-shadow:0 15px 50px #0009;font:12px Inter,system-ui;color:#eaf5ff';
+      const action=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='margin:0;padding:7px 10px;background:#1c2b43;color:#eaf5ff;border:1px solid #49e5ff55;box-shadow:none';b.onclick=fn;toolbar.append(b)};
+      const send=(payload)=>parent.postMessage({type:'ironwolf-block-action',...payload},location.origin);
+      action('＋ Text',()=>parent.postMessage({type:'ironwolf-context-insert',kind:'text'},location.origin));
+      action('＋ Bild',()=>parent.postMessage({type:'ironwolf-context-insert',kind:'image'},location.origin));
+      action('＋ Abschnitt',()=>parent.postMessage({type:'ironwolf-context-insert',kind:'feature'},location.origin));
+      action('↑',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:-1}));
+      action('↓',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
+      action('− Transparenz',()=>selectedBlock&&send({action:'transparency',index:Number(selectedBlock.dataset.sectionIndex),delta:10}));
+      action('+ Transparenz',()=>selectedBlock&&send({action:'transparency',index:Number(selectedBlock.dataset.sectionIndex),delta:-10}));
+      action('× Löschen',()=>selectedBlock&&confirm('Diesen Inhaltsblock wirklich löschen?')&&send({action:'delete',index:Number(selectedBlock.dataset.sectionIndex)}));
+      document.body.append(toolbar);
+      document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'}));
       document.addEventListener('contextmenu',e=>{e.preventDefault();menu.style.left=Math.min(e.clientX,innerWidth-205)+'px';menu.style.top=Math.min(e.clientY,innerHeight-190)+'px';menu.style.display='block'});
       document.addEventListener('click',()=>menu.style.display='none');
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
