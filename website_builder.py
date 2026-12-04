@@ -463,7 +463,7 @@ def projects():
     with db() as conn:
         rows = conn.execute("SELECT * FROM projects WHERE guild_id=? AND owner_id=? ORDER BY updated_at DESC",
             (session["guild_id"], session["user_id"])).fetchall()
-    cards = ''.join(f'<a class="card" href="/project/{r["id"]}"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span></a>' for r in rows)
+    cards = ''.join(f"""<article class="card" style="display:flex;flex-direction:column;gap:12px"><a href="/project/{r["id"]}" style="color:inherit;text-decoration:none;flex:1"><h2>{html.escape(r["name"])}</h2><p>{html.escape(r["subtitle"] or "Noch keine Beschreibung")}</p><span class="pill">{"Online" if r["published"] else "Entwurf"}</span><p class="tiny">Öffnen und bearbeiten →</p></a><form method="post" action="/project/{r["id"]}/delete" onsubmit="return confirm('Website '{html.escape(r["name"], quote=True)}' wirklich endgültig löschen?')"><input type="hidden" name="csrf" value="{csrf_token()}"><button type="submit" class="secondary" style="width:100%;border-color:#a44;color:#ff9999">Entwurf löschen</button></form></article>""" for r in rows)
     csrf = csrf_token()
     server_analysis = {}
     analysis_error = ""
@@ -660,6 +660,17 @@ def uploaded_image(filename):
     if not re.fullmatch(r"[a-f0-9]{36}\\.(png|jpg|webp)", filename):
         abort(404)
     return send_from_directory(UPLOAD_DIR, filename, max_age=31536000)
+
+@app.route("/project/<int:project_id>/delete", methods=["POST"])
+def delete_project(project_id):
+    gate = require_login()
+    if gate: return gate
+    check_csrf()
+    project_for(project_id)
+    with db() as conn:
+        conn.execute("DELETE FROM projects WHERE id=? AND guild_id=? AND owner_id=?",
+            (project_id, session["guild_id"], session["user_id"]))
+    return redirect(url_for("projects"))
 
 @app.route("/project/<int:project_id>/publish", methods=["POST"])
 def publish_project(project_id):
