@@ -69,10 +69,9 @@ def wolf_mark(draw, cx, cy, size, color):
 
 
 def make_branded_qr(payload, foreground, background, prompt):
-    # Natural-language design wishes select safe, scan-friendly visual presets.
+    # Theme prompts automatically choose scan-friendly color palettes.
     p = (prompt or "").lower()
     fg, bg = foreground, background
-    # Motif prompts select an automatic, scan-friendly color identity.
     if any(w in p for w in ("dino", "dinosaur", "urzeit", "dschungel")):
         fg, bg = "#245B32", "#F2F8E8"
     elif any(w in p for w in ("raumschiff", "spaceship", "sci-fi", "space ship")):
@@ -110,56 +109,53 @@ def make_branded_qr(payload, foreground, background, prompt):
     module = max(8, min(16, 720 // (n + 8)))
     quiet = module * 4
     qr_size = n * module
-    top = 168
-    bottom = 132
+    footer_gap = 18
+    footer_text_height = 28
+    dashboard_size = 92
+    footer_bottom = 12
     width = qr_size + quiet * 2
-    height = top + qr_size + quiet * 2 + bottom
+    height = quiet * 2 + qr_size + footer_gap + footer_text_height + 8 + dashboard_size + footer_bottom
     canvas = Image.new("RGB", (width, height), light)
     draw = ImageDraw.Draw(canvas)
 
-    # Header panel and studio wordmark.
-    draw.rounded_rectangle((quiet, 24, width-quiet, 132), radius=28, fill=dark)
-    try:
-        font_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 30)
-    except Exception:
-        font_big = ImageFont.load_default()
-    try:
-        font_small = ImageFont.truetype("DejaVuSans.ttf", 15)
-    except Exception:
-        font_small = ImageFont.load_default()
-    cx = width // 2
-    wolf_mark(draw, cx, 68, 42, (255,255,255))
-    title = "IRONWOLF STUDIOS"
-    box = draw.textbbox((0,0), title, font=font_big)
-    draw.text((cx-(box[2]-box[0])/2, 111), title, font=font_big, fill=(255,255,255))
-
-    x0, y0 = quiet, top + quiet
-    # Rounded modules; finder patterns are retained as crisp, high-contrast squares.
-    finder = lambda x,y: (x < 7 and y < 7) or (x >= n-7 and y < 7) or (x < 7 and y >= n-7)
+    # Main QR: clean, unobstructed, with a proper quiet zone.
+    x0, y0 = quiet, quiet
+    finder = lambda x, y: (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
     for y, row in enumerate(matrix):
         for x, bit in enumerate(row):
             if not bit:
                 continue
-            x1, y1 = x0 + x*module, y0 + y*module
-            if finder(x,y):
-                draw.rectangle((x1, y1, x1+module-1, y1+module-1), fill=dark)
+            x1, y1 = x0 + x * module, y0 + y * module
+            if finder(x, y):
+                draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=dark)
             else:
                 radius = module // 3 if any(w in p for w in ("rund", "round", "soft", "smooth")) else module // 8
-                draw.rounded_rectangle((x1, y1, x1+module-1, y1+module-1), radius=radius, fill=dark)
+                draw.rounded_rectangle((x1, y1, x1 + module - 1, y1 + module - 1), radius=radius, fill=dark)
 
-    # White logo plate over the QR center; H-level correction reserves redundancy.
-    plate = module * 7
-    midx, midy = width//2, y0 + qr_size//2
-    draw.rounded_rectangle((midx-plate//2, midy-plate//2, midx+plate//2, midy+plate//2), radius=module, fill=light, outline=dark, width=max(2,module//5))
-    wolf_mark(draw, midx, midy, plate*.68, dark)
+    # Only footer branding: centered wording and a small QR to the IronWolf dashboard.
+    try:
+        font_small = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
+    except Exception:
+        font_small = ImageFont.load_default()
+    footer = "Made with IronWolf"
+    footer_y = y0 + qr_size + quiet + footer_gap
+    box = draw.textbbox((0, 0), footer, font=font_small)
+    draw.text(((width - (box[2] - box[0])) / 2, footer_y), footer, font=font_small, fill=dark)
 
-    # Branded footer sits outside the scannable matrix.
-    footer_y = y0 + qr_size + quiet + 28
-    footer = "MADE WITH IRONWOLF STUDIOS"
-    box = draw.textbbox((0,0), footer, font=font_small)
-    draw.text((cx-(box[2]-box[0])/2, footer_y), footer, font=font_small, fill=dark)
+    dashboard = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=4,
+        border=2,
+    )
+    dashboard.add_data("https://ironwolf-bot.up.railway.app/")
+    dashboard.make(fit=True)
+    mini = dashboard.make_image(fill_color=dark, back_color=light).convert("RGB")
+    mini = mini.resize((dashboard_size, dashboard_size), Image.Resampling.NEAREST)
+    mini_x = (width - dashboard_size) // 2
+    mini_y = footer_y + footer_text_height + 8
+    canvas.paste(mini, (mini_x, mini_y))
     return canvas
-
 
 @app.get("/")
 def index():
