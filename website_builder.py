@@ -328,13 +328,9 @@ def editor_page(project, message=""):
         const im=document.createElement('input');im.placeholder='Bild-URL';im.value=s.image_url||'';im.hidden=type.value!=='image';im.oninput=()=>s.image_url=im.value;
         const bt=document.createElement('input');bt.placeholder='Button-Text';bt.value=s.button_text||'';bt.hidden=type.value!=='button';bt.oninput=()=>s.button_text=bt.value;
         const bu=document.createElement('input');bu.placeholder='Button-Link (https://…)';bu.value=s.button_url||'';bu.hidden=type.value!=='button';bu.oninput=()=>s.button_url=bu.value;
-        const transparencyLabel=document.createElement('label');transparencyLabel.textContent='Transparenz: '+(s.transparency===undefined?100:(Number(s.transparency)||0))+'%';transparencyLabel.style.cssText='font-size:.78rem;margin:8px 0 3px';
-        const transparency=document.createElement('input');transparency.type='range';transparency.min='0';transparency.max='100';transparency.step='5';transparency.value=String(Math.max(0,Math.min(100,s.transparency===undefined?100:(Number(s.transparency)||0))));transparency.style.cssText='width:100%;padding:0;accent-color:#49e5ff';
-        transparency.oninput=()=>{{s.transparency=Number(transparency.value);transparencyLabel.textContent='Transparenz: '+s.transparency+'%';card.style.background=s.transparency>=100?'transparent':'rgba(11,18,31,'+(1-s.transparency/100)+')';card.style.backdropFilter='blur('+(1-s.transparency/100)*12+'px)'}};
-        transparency.onchange=()=>{{field.value=JSON.stringify(sections);document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}};
         const controls=document.createElement('div');controls.className='row';
         [['↑ Nach oben',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓ Nach unten',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['× Löschen',()=>{{if(confirm('Diesen Inhaltsblock löschen?')){{sections.splice(i,1);draw()}}}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
-        card.append(type,h,t,im,bt,bu,transparencyLabel,transparency,controls);list.append(card);
+        card.append(type,h,t,im,bt,bu,controls);list.append(card);
       }})}}
       let pages=[];try{{pages=JSON.parse(document.getElementById('pages-json').value||'[]')}}catch(e){{pages=[]}}
       if(!pages.length)pages=[{{name:'Startseite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections:sections}}];let activePage=0;
