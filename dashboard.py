@@ -30,7 +30,7 @@ from discord import app_commands
 import requests
 from flask import Flask, abort, redirect, request, session, url_for, make_response, send_file
 from storage import data_path
-from premium import PREMIUM_FEATURES, PLAN_FEATURES, account_plan, guild_has_feature, guild_plan, guild_trial_active, grant_manual_premium, revoke_manual_premium, sync_manual_grants, PREMIUM_ADMIN_ID
+from premium import PREMIUM_FEATURES, PLAN_FEATURES, account_plan, guild_has_feature, guild_plan, guild_trial_active, guild_premium_period, grant_manual_premium, revoke_manual_premium, sync_manual_grants, PREMIUM_ADMIN_ID
 from wolfmirror import simulate_scenario, SCENARIOS
 from wolfchronicle import INCIDENT_TYPES, SEVERITIES, STATUSES, create_incident, list_incidents, update_incident
 from wolfanalytics import get_stats as wolfanalytics_get_stats, get_timeline as wolfanalytics_get_timeline
@@ -6226,12 +6226,14 @@ def guild_premium(guild_id):
             return redirect(url_for("guild_premium", guild_id=gid))
         abort(403, "Premium kann nur zentral im Website-Admin-Menü einem Discord-Server zugewiesen werden.")
 
+    campaign_period = guild_premium_period(cfg)
     free_premium_expiry = (
-        cfg.get("ironwolf_december_2026_premium_expires_at")
+        campaign_period[1].isoformat() if campaign_period and campaign_period[1]
+        else cfg.get("ironwolf_december_2026_premium_expires_at")
         if cfg.get("ironwolf_december_2026_premium")
         else cfg.get("ironwolf_large_server_premium_expires_at")
     )
-    free_premium_active = plan == "premium" and not trial_active and cfg.get("premium_server_override") not in {"premium", "premium_plus"}
+    free_premium_active = bool(campaign_period and not trial_active and cfg.get("premium_server_override") not in {"premium", "premium_plus"})
     if not free_premium_active:
         free_premium_expiry = None
 
@@ -6261,12 +6263,9 @@ def guild_premium(guild_id):
     if trial_active:
         plan_display = "Premium-Testphase"
         expiry_display = str(cfg.get("premium_trial_expires_at", ""))[:10]
-    elif free_premium_active and cfg.get("ironwolf_december_2026_premium"):
-        plan_display = "🎄 Weihnachts-Premium · aktiv"
-        expiry_display = str(free_premium_expiry or "")[:10]
     elif free_premium_active:
-        plan_display = "Free Premium · aktiv"
-        expiry_display = str(free_premium_expiry or "")[:10]
+        plan_display = "🎄 Weihnachts-Premium · aktiv"
+        expiry_display = str(free_premium_expiry or "2026-12-31")[:10]
     else:
         plan_display = labels.get(plan, "Free")
         expiry_display = ""
@@ -6284,7 +6283,13 @@ def guild_premium(guild_id):
             body += ' Das kostenlose Premium läuft bis einschließlich <strong>' + html.escape(expiry_display) + '</strong>.'
         body += '</p>'
     elif plan == "premium":
-        body += '<p>Dieser Server hat Premium. Alle Premium-Module sind verfügbar.</p>'
+        legacy_period = guild_premium_period(cfg)
+        if legacy_period and legacy_period[0]:
+            period_start = legacy_period[0].astimezone(timezone.utc).strftime("%d.%m.%Y")
+            period_end = legacy_period[1].astimezone(timezone.utc).strftime("%d.%m.%Y") if legacy_period[1] else "unbegrenzt"
+            body += '<p><strong>Dieser Server hat Premium von ' + html.escape(period_start) + ' bis ' + html.escape(period_end) + '.</strong> Alle Premium-Module sind verfügbar.</p>'
+        else:
+            body += '<p><strong>Dieser Server hat Premium von vor dem 01.12.2026 bis unbegrenzt.</strong> Alle Premium-Module sind verfügbar.</p>'
     elif not trial_used:
         body += '<p>Alle Premium-Module sind gesperrt, bis der Server zentral freigeschaltet wird oder du die kostenlose Testphase startest.</p>'
         body += '<form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="start_trial"><button type="submit">🎁 15 Tage Premium kostenlos starten</button></form>'
