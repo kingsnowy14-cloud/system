@@ -297,7 +297,8 @@ def generate_qr():
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
         prompt = data.get("design_prompt", "").strip() or "Modern IronWolf futuristic design"
-        transparency = max(0, min(90, int(data.get("transparency", 0))))\n        image = make_branded_qr(payload, foreground, background, prompt, transparency)
+        transparency = max(0, min(90, int(data.get("transparency", 0))))
+        image = make_branded_qr(payload, foreground, background, prompt, transparency)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
