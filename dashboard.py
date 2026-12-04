@@ -8947,10 +8947,24 @@ def guild_page(guild_id):
     modules_html = '<section class="card" id="modules"><h2>🧩 Enable/disable modules</h2><p class="muted">Applies only to this server. A disabled module blocks its commands; other servers remain unchanged.</p><form method="post">' + _csrf_field() + '<input type="hidden" name="action" value="modules">'
     for item in module_records:
         checked = " checked" if item["enabled"] else ""
-        modules_html += f'<div class="row"><strong>{html.escape(item["name"])}</strong><div class="check"><input type="checkbox" id="module-{html.escape(item["name"])}" name="module:{html.escape(item["name"])}"{checked}><label for="module-{html.escape(item["name"])}">Enabled</label></div></div>'
+        safe_name = html.escape(item["name"])
+        modules_html += (
+            '<label class="iw-module-toggle" for="module-' + safe_name + '">'
+            '<span><strong>' + safe_name + '</strong><small>Modul für diesen Server freigeben</small></span>'
+            '<input type="checkbox" id="module-' + safe_name + '" name="module:' + safe_name + '"' + checked + '>'
+            '<span class="iw-switch" aria-hidden="true"></span></label>'
+        )
     if not module_records:
         modules_html += '<p class="muted">No modules are currently registered.</p>'
-    modules_html += '<button type="submit">Save modules</button></form></section>'
+    modules_html += (
+        '<style>.iw-module-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 15px;margin:8px 0;border:1px solid var(--border);border-radius:12px;background:var(--card);cursor:pointer}'
+        '.iw-module-toggle>span:first-child{display:grid;gap:3px}.iw-module-toggle small{color:var(--muted);font-size:12px}'
+        '.iw-module-toggle input{position:absolute;opacity:0;pointer-events:none}.iw-module-toggle .iw-switch{width:42px;height:24px;flex:0 0 42px;border-radius:20px;background:#737373;position:relative;transition:background .15s}'
+        '.iw-module-toggle .iw-switch:after{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:white;transition:transform .15s}'
+        '.iw-module-toggle input:checked+.iw-switch{background:#15966b}.iw-module-toggle input:checked+.iw-switch:after{transform:translateX(18px)}'
+        '.iw-module-toggle input:focus-visible+.iw-switch{outline:3px solid var(--accent,#5865f2);outline-offset:3px}</style>'
+        '<button type="submit">💾 Module speichern</button></form></section>'
+    )
     module_form = '<section class="card" id="module-template"><h2>🛠️ Create module template</h2><p class="muted">Creates a downloadable, safe discord.py cog template. The file is not loaded automatically.</p><form method="post" action="/create-module">' + _csrf_field() + f'<input type="hidden" name="guild_id" value="{gid}"><label for="module_name">Module name</label><input id="module_name" name="module_name" type="text" required maxlength="40" pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="mein_modul"><label for="description">Description</label><input id="description" name="description" type="text" maxlength="120" placeholder="What does this module do?"><label for="command_name">Example command</label><input id="command_name" name="command_name" type="text" maxlength="32" pattern="[a-z][a-z0-9-]*" value="mein-modul" required><button type="submit">Create template</button></form></section>'
     section_links = [
         ("general", "⚙️ Welcome & General", "General server settings"),
