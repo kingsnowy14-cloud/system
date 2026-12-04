@@ -357,7 +357,7 @@ def editor_page(project, message=""):
       window.addEventListener('message',ev=>{{
         if(ev.origin!==window.location.origin||!ev.data)return;
         if(ev.data.type==='ironwolf-context-insert'){{const d=ev.data;sections.push({{type:d.kind==='button'?'button':(d.kind==='image'?'image':'text'),heading:d.kind==='button'?'Neuer Button':(d.kind==='image'?'Neues Bild':'Neuer Textbereich'),text:'Hier deinen Inhalt eingeben.',button_text:'Mehr erfahren',button_url:'',image_url:'',transparency:0}});field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Element eingefügt. Bearbeite es rechts und speichere.';return}}
-        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data,index=Number(d.index);if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(90,(Number(sections[index].transparency)||0)+Number(d.delta||0)));field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
+        if(ev.data.type==='ironwolf-block-action'){{const d=ev.data;let index=Number(d.index);if(d.action==='reorder'){{const from=Number(d.from),to=Number(d.to);if(from<0||to<0||from>=sections.length||to>=sections.length)return;const moved=sections.splice(from,1)[0];sections.splice(to,0,moved)}}else{{if(!Number.isInteger(index)||index<0||index>=sections.length)return;if(d.action==='delete')sections.splice(index,1);if(d.action==='move'){{const target=index+Number(d.direction||0);if(target>=0&&target<sections.length)[sections[index],sections[target]]=[sections[target],sections[index]]}}if(d.action==='transparency')sections[index].transparency=Math.max(0,Math.min(90,(Number(sections[index].transparency)||0)+Number(d.delta||0)));if(d.action==='set_transparency')sections[index].transparency=Math.max(0,Math.min(90,Number(d.value)||0))}}field.value=JSON.stringify(sections);draw();document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage;document.getElementById('ai-status').textContent='Block geändert. Bitte speichern.';return}}
         if(ev.data.type!=='ironwolf-inline-edit')return;
         const data=ev.data;
         if(typeof data.title==='string')form.elements.namedItem('title').value=data.title.slice(0,100);
@@ -443,22 +443,34 @@ def render_site(project, preview=False):
     (()=>{const title=document.querySelector('.site-hero h1'),subtitle=document.querySelector('.site-hero>p'),body=document.querySelector('.site-content');
       const menu=document.createElement('div');menu.style.cssText='position:fixed;display:none;z-index:99999;min-width:190px;padding:7px;background:#101a2b;border:1px solid #49e5ff66;border-radius:12px;box-shadow:0 15px 50px #0009;font:13px Inter,system-ui;color:#eaf5ff';
       [['＋ Textbereich einfügen','text'],['▣ Button erstellen','button'],['▧ Bildbereich einfügen','image'],['▤ Inhaltsabschnitt','feature']].forEach(([label,kind])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='display:block;width:100%;margin:2px 0;padding:10px;text-align:left;background:transparent;color:#eaf5ff;border:0;box-shadow:none';b.onclick=()=>{parent.postMessage({type:'ironwolf-context-insert',kind},location.origin);menu.style.display='none'};menu.append(b)});document.body.append(menu);
-      let selectedBlock=null;
-      const toolbar=document.createElement('div');toolbar.style.cssText='position:fixed;left:12px;top:12px;z-index:99998;display:flex;gap:6px;flex-wrap:wrap;padding:9px;background:#101a2bf2;border:1px solid #49e5ff66;border-radius:12px;box-shadow:0 15px 50px #0009;font:12px Inter,system-ui;color:#eaf5ff';
-      const action=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='margin:0;padding:7px 10px;background:#1c2b43;color:#eaf5ff;border:1px solid #49e5ff55;box-shadow:none';b.onclick=fn;toolbar.append(b)};
+      let selectedBlock=null,draggedIndex=null;
       const send=(payload)=>parent.postMessage({type:'ironwolf-block-action',...payload},location.origin);
-      action('＋ Text',()=>parent.postMessage({type:'ironwolf-context-insert',kind:'text'},location.origin));
-      action('＋ Bild',()=>parent.postMessage({type:'ironwolf-context-insert',kind:'image'},location.origin));
-      action('＋ Abschnitt',()=>parent.postMessage({type:'ironwolf-context-insert',kind:'feature'},location.origin));
-      action('↑',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:-1}));
-      action('↓',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
-      action('− Transparenz',()=>selectedBlock&&send({action:'transparency',index:Number(selectedBlock.dataset.sectionIndex),delta:10}));
-      action('+ Transparenz',()=>selectedBlock&&send({action:'transparency',index:Number(selectedBlock.dataset.sectionIndex),delta:-10}));
-      action('× Löschen',()=>selectedBlock&&confirm('Diesen Inhaltsblock wirklich löschen?')&&send({action:'delete',index:Number(selectedBlock.dataset.sectionIndex)}));
-      document.body.append(toolbar);
-      document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'}));
-      document.addEventListener('contextmenu',e=>{e.preventDefault();menu.style.left=Math.min(e.clientX,innerWidth-205)+'px';menu.style.top=Math.min(e.clientY,innerHeight-190)+'px';menu.style.display='block'});
-      document.addEventListener('click',()=>menu.style.display='none');
+      const addItem=(kind)=>parent.postMessage({type:'ironwolf-context-insert',kind},location.origin);
+      const menuButton=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='display:block;width:100%;margin:2px 0;padding:10px 12px;text-align:left;background:transparent;color:#eaf5ff;border:0;border-radius:8px;box-shadow:none';b.onmouseenter=()=>b.style.background='#243651';b.onmouseleave=()=>b.style.background='transparent';b.onclick=()=>{fn();menu.style.display='none'};menu.append(b)};
+      menu.replaceChildren();
+      const menuTitle=document.createElement('div');menuTitle.textContent='IRONWOLF · ELEMENTE';menuTitle.style.cssText='padding:8px 11px;color:#8cecff;font-weight:800;font-size:10px;letter-spacing:.14em';menu.append(menuTitle);
+      menuButton('＋ Textblock hinzufügen',()=>addItem('text'));
+      menuButton('▧ Bild hinzufügen',()=>addItem('image'));
+      menuButton('▤ Neuen Abschnitt hinzufügen',()=>addItem('feature'));
+      menuButton('▣ Button hinzufügen',()=>addItem('button'));
+      const separator=document.createElement('div');separator.style.cssText='height:1px;background:#ffffff20;margin:6px 4px';menu.append(separator);
+      const selectedLabel=document.createElement('div');selectedLabel.textContent='AUSGEWÄHLTER BLOCK';selectedLabel.style.cssText='padding:8px 11px;color:#9eb0ca;font-size:10px;font-weight:800;letter-spacing:.12em';menu.append(selectedLabel);
+      menuButton('↑ Block nach oben',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:-1}));
+      menuButton('↓ Block nach unten',()=>selectedBlock&&send({action:'move',index:Number(selectedBlock.dataset.sectionIndex),direction:1}));
+      const opacityWrap=document.createElement('label');opacityWrap.textContent='Hintergrund-Transparenz';opacityWrap.style.cssText='display:block;padding:8px 11px;color:#dceaff;font-size:12px';
+      const opacity=document.createElement('input');opacity.type='range';opacity.min='0';opacity.max='90';opacity.step='5';opacity.value='0';opacity.style.cssText='width:100%;margin:7px 0 0;padding:0';opacity.oninput=()=>selectedBlock&&send({action:'set_transparency',index:Number(selectedBlock.dataset.sectionIndex),value:Number(opacity.value)});opacityWrap.append(opacity);menu.append(opacityWrap);
+      menuButton('× Block löschen',()=>selectedBlock&&confirm('Diesen Inhaltsblock wirklich löschen?')&&send({action:'delete',index:Number(selectedBlock.dataset.sectionIndex)}));
+      document.querySelectorAll('.site>.card[data-section-index]').forEach(card=>{
+        card.style.cursor='grab';card.draggable=true;
+        card.addEventListener('click',e=>{if(e.target.closest('a'))return;selectedBlock=card;document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff'});
+        card.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();selectedBlock=card;opacity.value=String(Number(card.dataset.transparency)||0);document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');card.style.outline='2px solid #49e5ff';menu.style.left=Math.min(e.clientX,innerWidth-260)+'px';menu.style.top=Math.min(e.clientY,innerHeight-340)+'px';menu.style.display='block'});
+        card.addEventListener('dragstart',e=>{draggedIndex=Number(card.dataset.sectionIndex);e.dataTransfer.effectAllowed='move'});
+        card.addEventListener('dragover',e=>{if(draggedIndex!==null){e.preventDefault();e.dataTransfer.dropEffect='move'}});
+        card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
+        card.addEventListener('dragend',()=>{draggedIndex=null});
+      });
+      document.addEventListener('contextmenu',e=>{if(e.target.closest('.site>.card[data-section-index]'))return;e.preventDefault();selectedBlock=null;menu.style.left=Math.min(e.clientX,innerWidth-260)+'px';menu.style.top=Math.min(e.clientY,innerHeight-340)+'px';menu.style.display='block';selectedLabel.style.opacity='.45';opacityWrap.style.opacity='.45'});
+      document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
         const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||''}));
         parent.postMessage({type:'ironwolf-inline-edit',title:title?.innerText||'',subtitle:subtitle?.innerText||'',body:body?.innerText||'',sections},location.origin);
