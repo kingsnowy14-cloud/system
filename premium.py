@@ -247,6 +247,10 @@ def guild_has_feature(guild_config, feature):
         return feature in PLAN_FEATURES["premium"]
     if guild_trial_active(guild_config):
         return True
+    # December 2026 campaign Premium is granted to every server. Legacy
+    # server grants remain active after the campaign ends.
+    if guild_premium_period(guild_config):
+        return True
     # Premium entitlements are server-scoped. A user's account grant must
     # never unlock features on a guild merely because that user owns it.
     return False
