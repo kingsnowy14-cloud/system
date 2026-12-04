@@ -81,6 +81,37 @@ def website_builder_installed_guilds():
     return {"guild_ids": [str(guild.id) for guild in _bot.guilds]}, 200
 
 
+@app.route("/internal/website-builder/guild/<guild_id>/analysis", methods=["GET"])
+def website_builder_guild_analysis(guild_id):
+    """Return a minimal server profile for AI website suggestions."""
+    expected = os.getenv("WEBSITE_BUILDER_API_TOKEN", "")
+    supplied = request.headers.get("Authorization", "")
+    if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
+        abort(401)
+    if _bot is None or not getattr(_bot, "is_ready", lambda: False)():
+        return {"error": "bot_not_ready"}, 503
+    try:
+        guild = _bot.get_guild(int(guild_id))
+    except (TypeError, ValueError):
+        abort(404)
+    if guild is None:
+        abort(404)
+    channels = []
+    for channel in getattr(guild, "channels", []):
+        if getattr(channel, "type", None) in (0, 5, 15, 16):
+            channels.append({"name": str(channel.name)[:90], "type": str(getattr(channel, "type", "text"))})
+    roles = [{"name": str(role.name)[:90], "color": f"#{int(role.color):06x}"}
+             for role in getattr(guild, "roles", []) if not getattr(role, "is_default", lambda: False)()]
+    return {
+        "name": str(guild.name)[:100],
+        "description": str(getattr(guild, "description", "") or "")[:500],
+        "member_count": int(getattr(guild, "member_count", 0) or 0),
+        "channels": channels[:80],
+        "roles": roles[:40],
+        "features": [str(x)[:60] for x in getattr(guild, "features", [])[:30]],
+    }, 200
+
+
 @app.route("/healthz", methods=["GET"])
 def healthz():
     """Lightweight Railway/GitHub Actions health check; does not expose secrets."""
