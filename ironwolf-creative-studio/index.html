@@ -205,12 +205,60 @@ document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>applyTempl
   }
   const base=new Image();base.onload=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0,canvas.width,canvas.height);ctx.save();ctx.globalAlpha=p.opacity/100;ctx.drawImage(work,p.x,p.y,p.w,p.h);ctx.restore();$('saveStatus').textContent=p.outline?'Konturvorlage erstellt · jetzt ausmalen':'Bildtransparenz angepasst'};base.src=p.base;
  }
- canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ canvas.addEventListener('contextmenu',e=>{if(!placedImage)return;const p=coords(e);if(p.x<placedImage.x||p.y<placedImage.y||p.x>placedImage.x+placedImage.w||p.y>placedImage.y+placedImage.h)return;e.preventDefault();$('imageOpacity').value=placedImage.opacity;$('imageOpacityValue').textContent=placedImage.opacity;$('imageOutline').checked=placedImage.outline;$('outlineStrength').value=placedImage.strength;menu.classList.add('open')});
  $('openImageTools').onclick=show;
  $('imageOpacity').oninput=e=>{$('imageOpacityValue').textContent=e.target.value};
  $('applyImageEdit').onclick=()=>{if(!placedImage)return;snapshot();placedImage.opacity=+$('imageOpacity').value;placedImage.outline=$('imageOutline').checked;placedImage.strength=+$('outlineStrength').value;renderImageLayer();hide();if(placedImage.outline)showNotice('Ausmalvorlage erstellt! Wähle links das Füllwerkzeug, um Flächen auszumalen.')};
  $('closeImageContext').onclick=hide;
 })();
+
+/* Drag inserted images and the latest inserted text with the selection tool. */
+(()=>{
+ let dragging=null,lastText=null;
+ const hitImage=p=>placedImage&&p.x>=placedImage.x&&p.y>=placedImage.y&&p.x<=placedImage.x+placedImage.w&&p.y<=placedImage.y+placedImage.h;
+ const paintText=t=>{
+  const g=ctx;g.save();g.font=t.font;g.textBaseline='middle';g.textAlign=t.align;g.lineJoin='round';
+  t.lines.forEach((line,i)=>{const x=t.x,y=t.y+i*t.lineHeight;g.save();g.shadowBlur=0;g.shadowColor='transparent';
+   if(t.effect==='outline'){g.lineWidth=Math.max(3,t.size*.09);g.strokeStyle=t.accent;g.strokeText(line,x,y)}
+   else if(t.effect==='shadow'){g.shadowColor='rgba(0,0,0,.75)';g.shadowBlur=Math.max(5,t.size*.16);g.shadowOffsetX=t.size*.06;g.shadowOffsetY=t.size*.08}
+   else if(t.effect==='neon'){g.shadowColor=t.color;g.shadowBlur=Math.max(12,t.size*.35);g.strokeStyle=t.accent;g.lineWidth=Math.max(1,t.size*.025);g.strokeText(line,x,y)}
+   if(t.effect==='gradient'){const width=Math.max(t.size*2,g.measureText(line).width),gr=g.createLinearGradient(x-width/2,y-t.size/2,x+width/2,y+t.size/2);gr.addColorStop(0,t.color);gr.addColorStop(1,t.accent);g.fillStyle=gr}else g.fillStyle=t.color;
+   g.fillText(line,x,y);g.restore()
+  });g.restore()
+ };
+ const originalInsert=insertText;
+ window.iwMoveLatestText=null;
+ insertText=function(){
+  const value=$('textDraft').value.trim();if(!value||!pendingTextPoint)return;
+  const before=canvas.toDataURL(),size=+$('fontSize').value,lines=value.split(/\n/),lineHeight=size*1.18;
+  const weight=$('fontWeight')?.value||'800',slant=$('fontStyle')?.value||'normal',family=$('fontFamily').value,effect=$('textEffect')?.value||'none';
+  const t={base:before,x:pendingTextPoint.x,y:pendingTextPoint.y,lines,size,lineHeight,font:slant+' '+weight+' '+size+'px "'+family+'"',align:$('textAlign').value,effect,accent:$('textAccent').value,color:color()};
+  originalInsert();lastText=t;window.iwMoveLatestText=t;
+ };
+ canvas.addEventListener('pointerdown',e=>{
+  if(e.button!==0||tool!=='select')return;const p=coords(e);
+  if(hitImage(p)){dragging={kind:'image',dx:p.x-placedImage.x,dy:p.y-placedImage.y};canvas.setPointerCapture(e.pointerId);e.preventDefault();return}
+  if(lastText){const approxW=Math.max(...lastText.lines.map(s=>s.length))*lastText.size*.8,approxH=lastText.lines.length*lastText.lineHeight;
+   if(p.x>=lastText.x-approxW&&p.x<=lastText.x+approxW&&p.y>=lastText.y-approxH/2&&p.y<=lastText.y+approxH/2){
+    dragging={kind:'text',dx:p.x-lastText.x,dy:p.y-lastText.y};canvas.setPointerCapture(e.pointerId);e.preventDefault();
+   }
+  }
+ });
+ canvas.addEventListener('pointermove',e=>{
+  if(!dragging)return;const p=coords(e);
+  if(dragging.kind==='image'){
+   placedImage.x=Math.max(0,Math.min(canvas.width-placedImage.w,p.x-dragging.dx));
+   placedImage.y=Math.max(0,Math.min(canvas.height-placedImage.h,p.y-dragging.dy));
+   const base=new Image();base.onload=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0,canvas.width,canvas.height);ctx.save();ctx.globalAlpha=placedImage.opacity/100;ctx.drawImage(placedImage.image,placedImage.x,placedImage.y,placedImage.w,placedImage.h);ctx.restore()};base.src=placedImage.base;
+  }else if(dragging.kind==='text'){
+   const t=lastText;t.x=p.x-dragging.dx;t.y=p.y-dragging.dy;
+   const base=new Image();base.onload=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0,canvas.width,canvas.height);paintText(t)};base.src=t.base;
+  }
+ });
+ const stop=()=>{if(dragging){snapshot();showNotice(dragging.kind==='image'?'Bild verschoben':'Text verschoben');dragging=null}};
+ canvas.addEventListener('pointerup',stop);canvas.addEventListener('pointercancel',stop);
+})();
+
 /* --- IronWolf Studio: professional text editor + licensed reference templates --- */
 let pendingTextPoint=null, openverseCredits=new Map();
 function textAt(p){
