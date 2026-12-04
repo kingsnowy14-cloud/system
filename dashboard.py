@@ -1902,6 +1902,7 @@ def _module_navigation():
         ("tickets", "🎟️ Support Tickets", "/tickets"),
         ("quick-support", "🆘 Quick Support", "/quick-support"),
         ("messages", "✉️ Message Editor", "/messages"),
+        ("invite-tracker", "📨 Invite Tracker", "?section=invite_tracker#settings-panel"),
 
         ("__ai_category__", "🧑‍🤝‍🧑 TEAM & MANAGEMENT", ""),
         ("team-management", "👥 Team Management", "/team-management"),
@@ -1918,7 +1919,7 @@ def _module_navigation():
 
         ("__ai_category__", "🆓 FREE MODULES", ""),
         ("verification", "🔐 Member Verification · FREE", "/verification"),
-        ("invite-tracker", "📨 Invite Tracker · FREE", "?section=invite_tracker#settings-panel"),
+
 
         ("__ai_category__", "⚙️ SERVER & ROLEPLAY", ""),
         ("channels", "📡 Channels & Logs", "?section=channels#settings-panel"),
