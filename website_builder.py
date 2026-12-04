@@ -81,7 +81,7 @@ button:hover,.button:hover{filter:brightness(1.12);transform:translateY(-1px);bo
 .site-hero p{max-width:680px;margin:14px auto 24px;font-size:1.08rem}
 .site-hero .eyebrow{color:var(--site-accent)}
 .site-content{max-width:780px;margin:30px auto;white-space:pre-wrap}
-.site>.card{margin:22px 0;padding:clamp(24px,5vw,42px);border-top:2px solid var(--site-accent)}
+.site>.card{margin:clamp(38px,7vh,76px) 0;padding:clamp(28px,6vw,58px);border-top:2px solid var(--site-accent);min-height:min(52vh,520px);display:flex;flex-direction:column;justify-content:center}
 .site>.card h2{font-size:1.6rem}.site>.card p{font-size:1.02rem;line-height:1.85}
 .footer{border-top:1px solid var(--line);margin-top:60px;padding-top:20px;color:var(--muted);text-align:center;font-size:.82rem}
 @media(max-width:650px){.wrap{padding:18px 14px 45px}nav{align-items:flex-start;margin-bottom:30px;padding:12px}.hero{padding:32px 0}.card{padding:20px;border-radius:16px}.site{margin:18px auto}.site-hero{border-radius:20px}}
@@ -250,8 +250,8 @@ def editor_page(project, message=""):
     content = f"""
     <style>
     body{{overflow:hidden}}.wrap{{width:100%;max-width:none;margin:0;padding:12px 18px 18px}}
-    nav{{margin:0 0 12px;padding:9px 14px}}
-    .studio{{display:grid;grid-template-columns:minmax(265px,22vw) minmax(0,1fr) minmax(280px,23vw);gap:12px;height:calc(100vh - 112px);min-height:620px}}
+    body>.wrap>nav{{display:none!important}}
+    .studio{{display:grid;grid-template-columns:minmax(265px,22vw) minmax(0,1fr) minmax(280px,23vw);gap:12px;height:calc(100vh - 88px);min-height:620px}}
     .studio-panel{{background:rgba(12,19,33,.97);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0;min-height:0;overflow:auto;box-shadow:var(--glow)}}
     .studio-panel h2{{font-size:1rem;margin:0 0 10px}}.studio-panel textarea{{min-height:110px}}
     .preview-wrap{{background:#e5eaf2;border-radius:16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line)}}
@@ -324,9 +324,13 @@ def editor_page(project, message=""):
         const im=document.createElement('input');im.placeholder='Bild-URL';im.value=s.image_url||'';im.hidden=type.value!=='image';im.oninput=()=>s.image_url=im.value;
         const bt=document.createElement('input');bt.placeholder='Button-Text';bt.value=s.button_text||'';bt.hidden=type.value!=='button';bt.oninput=()=>s.button_text=bt.value;
         const bu=document.createElement('input');bu.placeholder='Button-Link (https://…)';bu.value=s.button_url||'';bu.hidden=type.value!=='button';bu.oninput=()=>s.button_url=bu.value;
+        const transparencyLabel=document.createElement('label');transparencyLabel.textContent='Transparenz: '+(Number(s.transparency)||0)+'%';transparencyLabel.style.cssText='font-size:.78rem;margin:8px 0 3px';
+        const transparency=document.createElement('input');transparency.type='range';transparency.min='0';transparency.max='90';transparency.step='5';transparency.value=String(Math.max(0,Math.min(90,Number(s.transparency)||0)));transparency.style.cssText='width:100%;padding:0;accent-color:#49e5ff';
+        transparency.oninput=()=>{{s.transparency=Number(transparency.value);transparencyLabel.textContent='Transparenz: '+s.transparency+'%';card.style.opacity=String(1-s.transparency/100)}};
+        transparency.onchange=()=>{{field.value=JSON.stringify(sections);document.getElementById('site-preview').src='/preview/{html.escape(project['slug'])}?page='+activePage}};
         const controls=document.createElement('div');controls.className='row';
         [['↑',()=>{{if(i>0){{[sections[i-1],sections[i]]=[sections[i],sections[i-1]];draw()}}}}],['↓',()=>{{if(i<sections.length-1){{[sections[i+1],sections[i]]=[sections[i],sections[i+1]];draw()}}}}],['×',()=>{{sections.splice(i,1);draw()}}]].forEach(([txt,fn])=>{{let b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=txt;b.onclick=fn;controls.append(b)}});
-        card.append(type,h,t,im,bt,bu,controls);list.append(card);
+        card.append(type,h,t,im,bt,bu,transparencyLabel,transparency,controls);list.append(card);
       }})}}
       let pages=[];try{{pages=JSON.parse(document.getElementById('pages-json').value||'[]')}}catch(e){{pages=[]}}
       if(!pages.length)pages=[{{name:'Startseite',title:form.elements.title.value,subtitle:form.elements.subtitle.value,body:form.elements.body.value,sections:sections}}];let activePage=0;
@@ -417,7 +421,8 @@ def render_site(project, preview=False):
         image_url = str(item.get("image_url") or "")
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         button_html = f'<a class="button" href="{html.escape(str(item.get("button_url") or ""), quote=True)}" rel="noopener noreferrer">{html.escape(str(item.get("button_text") or "Mehr erfahren"))}</a>' if kind == "button" and str(item.get("button_url") or "").startswith(("https://","http://")) else ""
-        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent}"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
+        opacity = max(0, min(90, int(item.get("transparency", 0) or 0)))
+        blocks.append(f'<section class="card" data-section-index="{len(blocks)}" data-section-type="{html.escape(str(kind), quote=True)}" style="border-top:3px solid {accent};opacity:{1-opacity/100:.2f};min-height:min(52vh,520px);display:flex;flex-direction:column;justify-content:center"><h2 data-edit="heading">{heading}</h2><p data-edit="text" style="white-space:pre-wrap">{text}</p>{media}{button_html}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
     brand_url = html.escape(project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app", quote=True)
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
