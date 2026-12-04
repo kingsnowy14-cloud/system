@@ -12310,6 +12310,10 @@ def _site_analytics_query(site, hours, legacy_dashboard=False):
     cutoff = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
     with sqlite3.connect(str(data_path("website_page_views.sqlite3")), timeout=3) as conn:
         conn.execute("PRAGMA busy_timeout=3000")
+        conn.execute("""CREATE TABLE IF NOT EXISTS page_views (
+            day TEXT NOT NULL, path TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(day,path)
+        )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS site_page_views (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             site TEXT NOT NULL,
