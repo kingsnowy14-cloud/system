@@ -154,11 +154,11 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     quiet = module * 5
     qr_size = n * module
     outer = 42
-    footer_gap, footer_text_height, dashboard_size = 30, 112, 260
+    footer_gap, footer_text_height, dashboard_size = 0, 0, 260
     width = qr_size + quiet * 2 + outer * 2
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
-    height = footer_y + footer_text_height + 8 + dashboard_size + 18
+    height = footer_y + dashboard_size + 18
     canvas = Image.new("RGBA", (width, height), (255, 255, 255, 255))
     draw = ImageDraw.Draw(canvas, "RGBA")
     card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
@@ -178,7 +178,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     # Keep the main QR completely plain: black modules on a white field.
     footer = "Made with IronWolf Studios"
     footer_max_width = width - 2 * outer - 24
-    font_size = 68
+    font_size = 0
     try:
         font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
         while font_size > 16 and draw.textbbox((0, 0), footer, font=font_footer)[2] > footer_max_width:
@@ -195,7 +195,7 @@ def make_branded_qr(payload, foreground, background, transparency=0):
     dashboard.make(fit=True)
     mini = dashboard.make_image(fill_color=(0, 0, 0), back_color=(255, 255, 255)).convert("RGB")
     mini = mini.resize((dashboard_size, dashboard_size), Image.Resampling.NEAREST)
-    canvas.paste(mini, ((width - dashboard_size) // 2, footer_y + footer_text_height + 8))
+    canvas.paste(mini, ((width - dashboard_size) // 2, footer_y))
     # Make white portions transparent while keeping black QR modules and lettering opaque.
     opacity = max(0, min(100, int(transparency)))
     white_alpha = int(255 * (100 - opacity) / 100)
