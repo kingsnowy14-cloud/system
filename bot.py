@@ -12476,6 +12476,7 @@ async def _site_analytics_report_loop():
 async def start_site_analytics_reporter():
     global _site_analytics_report_task
     if _site_analytics_report_task is None or _site_analytics_report_task.done():
+        bot.add_view(_site_analytics_view)
         _site_analytics_report_task = asyncio.create_task(
             _site_analytics_report_loop(), name="ironwolf-site-analytics-report"
         )
