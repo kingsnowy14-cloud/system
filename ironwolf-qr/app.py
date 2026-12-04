@@ -1,10 +1,13 @@
 import base64
 import io
+import json
 import os
 import re
+import urllib.error
+import urllib.request
 
 import qrcode
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
@@ -68,7 +71,56 @@ def wolf_mark(draw, cx, cy, size, color):
     draw.polygon([(cx-.13*s,cy+.12*s),(cx+.13*s,cy+.12*s),(cx,cy+.30*s)], fill=(255,255,255))
 
 
-def make_branded_qr(payload, foreground, background, prompt):
+def generate_ai_art(prompt):
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("Gemini ist noch nicht mit IronWolf QR verbunden.")
+    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
+    description = (prompt or "Futuristisches IronWolf Design").strip()[:240]
+    instruction = (
+        "Create a premium, richly detailed vertical poster background for a custom QR code. "
+        "Theme and art direction: " + description + ". "
+        "Make the artwork cinematic, polished, layered and visually striking, with detailed "
+        "environmental scenery around the outer edges. IMPORTANT: do not draw any QR code, "
+        "barcode, lettering, logo, words, numbers or watermark. Leave the exact center visually "
+        "calm because a real scannable QR code will be composited there afterwards. "
+        "The final composition should work as a tall portrait poster."
+    )
+    body = json.dumps({
+        "model": model,
+        "input": instruction,
+        "response_format": {"type": "image", "mime_type": "image/png", "aspect_ratio": "3:4", "image_size": "1K"}
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
+        data=body,
+        headers={"x-goog-api-key": api_key, "Content-Type": "application/json", "Api-Revision": "2026-05-20"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=100) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "ignore")[:500]
+        app.logger.error("Gemini image generation returned HTTP %s: %s", exc.code, detail)
+        raise RuntimeError("Die KI-Bilderstellung ist gerade fehlgeschlagen. Bitte versuche es erneut.") from exc
+    except Exception as exc:
+        app.logger.exception("Gemini image generation request failed")
+        raise RuntimeError("Gemini konnte das Motiv gerade nicht erstellen. Bitte versuche es erneut.") from exc
+    image_data = (result.get("output_image") or {}).get("data")
+    if not image_data:
+        for item in result.get("output", []):
+            if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
+                image_data = item["data"]
+                break
+    if not image_data:
+        raise RuntimeError("Gemini hat diesmal kein Bild zurückgegeben. Bitte versuche es erneut.")
+    try:
+        return Image.open(io.BytesIO(base64.b64decode(image_data))).convert("RGB")
+    except Exception as exc:
+        raise RuntimeError("Das KI-Bild konnte nicht verarbeitet werden.") from exc
+
+def make_branded_qr(payload, foreground, background, prompt, ai_art=None):
     # Each prompt selects a visual theme, not just a color: themed frame art,
     # module geometry, accents and a matching palette surround the untouched QR.
     p = (prompt or "").lower()
@@ -121,8 +173,16 @@ def make_branded_qr(payload, foreground, background, prompt):
     qr_top = outer + quiet
     footer_y = qr_top + qr_size + quiet + footer_gap
     height = footer_y + footer_text_height + 10 + dashboard_size + 18
-    canvas = Image.new("RGB", (width, height), light)
+    if ai_art is not None:
+        canvas = ImageOps.fit(ai_art.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
+    else:
+        canvas = Image.new("RGB", (width, height), light)
     draw = ImageDraw.Draw(canvas)
+    if ai_art is not None:
+        card = (outer + quiet - 16, qr_top - 16, outer + quiet + qr_size + 16, qr_top + qr_size + quiet + 16)
+        draw.rounded_rectangle(card, radius=22, fill=(255, 255, 255), outline=accent, width=4)
+        footer_panel = (10, footer_y - 8, width - 10, height - 12)
+        draw.rounded_rectangle(footer_panel, radius=18, fill=(255, 255, 255))
 
     # Decorative border and corner artwork live outside the QR quiet zone.
     draw.rounded_rectangle((8, 8, width - 9, height - 9), radius=28, outline=accent, width=4)
@@ -218,7 +278,9 @@ def generate_qr():
             return jsonify(error="Der Inhalt ist zu lang (maximal 2.500 Zeichen)."), 400
         foreground = clean_color(data.get("foreground"), "#172A43")
         background = clean_color(data.get("background"), "#FFFFFF")
-        image = make_branded_qr(payload, foreground, background, data.get("design_prompt", ""))
+        prompt = data.get("design_prompt", "").strip() or "Modernes IronWolf Motiv mit futuristischem Look"
+        ai_art = generate_ai_art(prompt)
+        image = make_branded_qr(payload, foreground, background, prompt, ai_art=ai_art)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
         encoded = base64.b64encode(output.getvalue()).decode("ascii")
