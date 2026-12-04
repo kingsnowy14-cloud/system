@@ -468,7 +468,7 @@ def render_site(project, preview=False):
         card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
         card.addEventListener('dragend',()=>{draggedIndex=null});
       });
-      document.addEventListener('contextmenu',e=>{e.preventDefault()});
+      // Browser-Kontextmenü nicht blockieren: rechte Maustaste bleibt normal nutzbar.
       document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
         const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||'',button_text:card.querySelector('a.button')?.innerText||'',button_url:card.querySelector('a.button')?.getAttribute('href')||'',transparency:Number(card.dataset.transparency)||0}));
