@@ -69,39 +69,45 @@ def wolf_mark(draw, cx, cy, size, color):
 
 
 def make_branded_qr(payload, foreground, background, prompt):
-    # Theme prompts automatically choose scan-friendly color palettes.
+    # Each prompt selects a visual theme, not just a color: themed frame art,
+    # module geometry, accents and a matching palette surround the untouched QR.
     p = (prompt or "").lower()
-    fg, bg = foreground, background
+    theme = "default"
+    palettes = {
+        "dino": ("#245B32", "#F2F8E8", "#78A94B"),
+        "ship": ("#244D78", "#EDF5FC", "#79B9E8"),
+        "space": ("#493477", "#F4F0FF", "#A58AE8"),
+        "cyber": ("#075C70", "#EAFBFF", "#19B9C9"),
+        "fantasy": ("#743A22", "#FFF4E9", "#D69A4C"),
+    }
     if any(w in p for w in ("dino", "dinosaur", "urzeit", "dschungel")):
-        fg, bg = "#245B32", "#F2F8E8"
+        theme = "dino"
     elif any(w in p for w in ("raumschiff", "spaceship", "sci-fi", "space ship")):
-        fg, bg = "#244D78", "#EDF5FC"
+        theme = "ship"
     elif any(w in p for w in ("weltraum", "galaxie", "galaxy", "kosm", "universum")):
-        fg, bg = "#493477", "#F4F0FF"
+        theme = "space"
     elif any(w in p for w in ("cyberpunk", "neon")):
-        fg, bg = "#075C70", "#EAFBFF"
+        theme = "cyber"
     elif any(w in p for w in ("fantasy", "drache", "dragon")):
-        fg, bg = "#743A22", "#FFF4E9"
-    if any(w in p for w in ("neon", "cyan", "türkis", "turquoise")):
-        fg, bg = "#087F91", "#F1FCFD"
-    if any(w in p for w in ("blau", "blue", "eis", "ice")):
-        fg, bg = "#145A9C", "#F1F7FF"
-    if any(w in p for w in ("rot", "red", "feuer", "fire")):
-        fg, bg = "#A51C30", "#FFF4F4"
-    if any(w in p for w in ("grün", "green", "lime")):
-        fg, bg = "#176B3A", "#F1FFF5"
-    if any(w in p for w in ("lila", "violett", "purple", "pink")):
-        fg, bg = "#6335A0", "#FAF4FF"
-    if any(w in p for w in ("gold", "golden", "gelb", "yellow")):
-        fg, bg = "#73500D", "#FFFAE9"
+        theme = "fantasy"
 
-    dark, light = hex_rgb(fg), hex_rgb(bg)
-    qr = qrcode.QRCode(
-        version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_H,
-        box_size=1,
-        border=0,
-    )
+    if theme in palettes:
+        foreground, background, accent_hex = palettes[theme]
+    else:
+        accent_hex = "#6B9BC8"
+        if any(w in p for w in ("blau", "blue", "eis", "ice")):
+            foreground, background, accent_hex = "#145A9C", "#F1F7FF", "#79B9E8"
+        elif any(w in p for w in ("rot", "red", "feuer", "fire")):
+            foreground, background, accent_hex = "#A51C30", "#FFF4F4", "#E58A92"
+        elif any(w in p for w in ("grün", "green", "lime")):
+            foreground, background, accent_hex = "#176B3A", "#F1FFF5", "#79B98A"
+        elif any(w in p for w in ("lila", "violett", "purple", "pink")):
+            foreground, background, accent_hex = "#6335A0", "#FAF4FF", "#B59AE5"
+        elif any(w in p for w in ("gold", "golden", "gelb", "yellow")):
+            foreground, background, accent_hex = "#73500D", "#FFFAE9", "#D6B65C"
+
+    dark, light, accent = hex_rgb(foreground), hex_rgb(background), hex_rgb(accent_hex)
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_H, box_size=1, border=0)
     qr.add_data(payload)
     qr.make(fit=True)
     matrix = qr.get_matrix()
@@ -109,17 +115,61 @@ def make_branded_qr(payload, foreground, background, prompt):
     module = max(8, min(16, 720 // (n + 8)))
     quiet = module * 4
     qr_size = n * module
-    footer_gap = 18
-    footer_text_height = 28
-    dashboard_size = 92
-    footer_bottom = 12
-    width = qr_size + quiet * 2
-    height = quiet * 2 + qr_size + footer_gap + footer_text_height + 8 + dashboard_size + footer_bottom
+    outer = 30
+    footer_gap, footer_text_height, dashboard_size = 24, 40, 104
+    width = qr_size + quiet * 2 + outer * 2
+    qr_top = outer + quiet
+    footer_y = qr_top + qr_size + quiet + footer_gap
+    height = footer_y + footer_text_height + 10 + dashboard_size + 18
     canvas = Image.new("RGB", (width, height), light)
     draw = ImageDraw.Draw(canvas)
 
-    # Main QR: clean, unobstructed, with a proper quiet zone.
-    x0, y0 = quiet, quiet
+    # Decorative border and corner artwork live outside the QR quiet zone.
+    draw.rounded_rectangle((8, 8, width - 9, height - 9), radius=28, outline=accent, width=4)
+    draw.rounded_rectangle((outer - 9, qr_top - 9, outer + quiet * 2 + qr_size + 9,
+                            qr_top + qr_size + quiet + 9), radius=18, outline=accent, width=3)
+    cx = width // 2
+    if theme == "dino":
+        # Leaf fronds and fossil-like dots in the outer margins.
+        for side in (False, True):
+            x = 20 if not side else width - 20
+            for j in range(3):
+                yy = 38 + j * 24
+                direction = 1 if not side else -1
+                draw.line((x, yy + 28, x + direction * 13, yy), fill=accent, width=3)
+                draw.ellipse((x + direction * 5, yy + 3, x + direction * 17, yy + 15), outline=accent, width=2)
+        for x in (cx - 24, cx + 24):
+            draw.ellipse((x - 5, 16, x + 5, 26), fill=accent)
+    elif theme == "ship":
+        for side in (False, True):
+            x = 18 if not side else width - 18
+            direction = 1 if not side else -1
+            draw.polygon([(x, 35), (x + direction * 12, 57), (x, 79), (x - direction * 5, 57)], outline=accent)
+            draw.line((x, 88, x + direction * 12, 102), fill=accent, width=3)
+        draw.line((cx - 30, 18, cx + 30, 18), fill=accent, width=3)
+    elif theme == "space":
+        for x, y, radius in ((18, 30, 4), (width-18, 48, 5), (18, 100, 3), (width-20, 112, 3), (cx, 18, 4)):
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=accent)
+        draw.arc((12, 22, width-12, 110), 195, 345, fill=accent, width=2)
+    elif theme == "cyber":
+        for side in (False, True):
+            x = 12 if not side else width - 12
+            direction = 1 if not side else -1
+            draw.line((x, 28, x + direction*12, 28, x + direction*12, 52, x, 52), fill=accent, width=3)
+            draw.line((x, 70, x + direction*17, 70, x + direction*17, 94), fill=accent, width=3)
+            draw.ellipse((x-3, 25, x+3, 31), fill=accent)
+    elif theme == "fantasy":
+        for side in (False, True):
+            x = 18 if not side else width - 18
+            draw.polygon([(x, 26), (x+7, 42), (x, 58), (x-7, 42)], outline=accent)
+            draw.ellipse((x-4, 76, x+4, 84), fill=accent)
+        draw.arc((cx-38, 6, cx+38, 70), 200, 340, fill=accent, width=3)
+    else:
+        draw.line((cx - 34, 20, cx + 34, 20), fill=accent, width=3)
+        draw.ellipse((cx - 4, 13, cx + 4, 21), fill=accent)
+
+    # Keep the entire QR matrix and its four-module quiet zone clear.
+    x0, y0 = outer + quiet, qr_top
     finder = lambda x, y: (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
     for y, row in enumerate(matrix):
         for x, bit in enumerate(row):
@@ -129,32 +179,24 @@ def make_branded_qr(payload, foreground, background, prompt):
             if finder(x, y):
                 draw.rectangle((x1, y1, x1 + module - 1, y1 + module - 1), fill=dark)
             else:
-                radius = module // 3 if any(w in p for w in ("rund", "round", "soft", "smooth")) else module // 8
+                radius = module // 3 if theme in ("dino", "fantasy", "space") or any(w in p for w in ("rund", "round", "soft", "smooth")) else module // 8
                 draw.rounded_rectangle((x1, y1, x1 + module - 1, y1 + module - 1), radius=radius, fill=dark)
 
-    # Only footer branding: centered wording and a small QR to the IronWolf dashboard.
+    # Clear, prominent footer and compact dashboard QR.
     try:
-        font_small = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
+        font_footer = ImageFont.truetype("DejaVuSans-Bold.ttf", 25)
     except Exception:
-        font_small = ImageFont.load_default()
+        font_footer = ImageFont.load_default()
     footer = "Made with IronWolf"
-    footer_y = y0 + qr_size + quiet + footer_gap
-    box = draw.textbbox((0, 0), footer, font=font_small)
-    draw.text(((width - (box[2] - box[0])) / 2, footer_y), footer, font=font_small, fill=dark)
+    box = draw.textbbox((0, 0), footer, font=font_footer)
+    draw.text(((width - (box[2] - box[0])) / 2, footer_y), footer, font=font_footer, fill=dark)
 
-    dashboard = qrcode.QRCode(
-        version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=4,
-        border=2,
-    )
+    dashboard = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=3)
     dashboard.add_data("https://ironwolf-bot.up.railway.app/")
     dashboard.make(fit=True)
     mini = dashboard.make_image(fill_color=dark, back_color=light).convert("RGB")
     mini = mini.resize((dashboard_size, dashboard_size), Image.Resampling.NEAREST)
-    mini_x = (width - dashboard_size) // 2
-    mini_y = footer_y + footer_text_height + 8
-    canvas.paste(mini, (mini_x, mini_y))
+    canvas.paste(mini, ((width - dashboard_size) // 2, footer_y + footer_text_height + 10))
     return canvas
 
 @app.get("/")
