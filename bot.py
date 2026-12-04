@@ -12510,14 +12510,33 @@ class SiteAnalyticsView(discord.ui.View):
                 )
 
     async def _change_period(self, interaction, period):
-        # Acknowledge immediately, then edit the actual public message.
+        # Send an immediate ephemeral acknowledgement so Discord never times out.
         try:
-            await interaction.response.defer(thinking=False)
+            await interaction.response.send_message(
+                "⏳ Die Website-Statistik wird aktualisiert …",
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
         except discord.InteractionResponded:
             pass
-        await self._render_period(interaction, period)
+        except Exception as exc:
+            print(
+                f"[SITE ANALYTICS] Could not acknowledge button interaction: "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            return
 
-    async def _render_period(self, interaction, period):
+        message = interaction.message
+        if message is None:
+            print("[SITE ANALYTICS] Button interaction has no source message.", flush=True)
+            return
+        asyncio.create_task(
+            self._render_period(message, period),
+            name=f"site-analytics-{period}",
+        )
+
+    async def _render_period(self, message, period):
         async with self._update_lock:
             try:
                 content, chart = await asyncio.to_thread(
@@ -12526,9 +12545,7 @@ class SiteAnalyticsView(discord.ui.View):
                 self.period = period
                 self._sync_styles()
                 file = discord.File(chart, filename="ironwolf_website_traffic.png")
-                if interaction.message is None:
-                    raise RuntimeError("Die Statistik-Nachricht wurde nicht gefunden.")
-                await interaction.message.edit(
+                await message.edit(
                     content=content,
                     attachments=[file],
                     view=self,
