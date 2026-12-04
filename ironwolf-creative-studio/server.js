@@ -3,6 +3,12 @@ const root=__dirname,PORT=process.env.PORT||3000;
 const CLIENT=process.env.DISCORD_CLIENT_ID,SECRET=process.env.DISCORD_CLIENT_SECRET,BOT=process.env.DISCORD_TOKEN;
 const BASE='https://ironwolf-draw-tool.up.railway.app',REDIRECT=BASE+'/auth/callback',SESSION_SECRET=process.env.IW_SESSION_SECRET||process.env.DASHBOARD_SECRET_KEY;
 const sessions=new Map(),states=new Map(),openverseImages=new Map();
+const HUB_DIR=process.env.HUB_DIR||'/data/creative-hub',HUB_META=path.join(HUB_DIR,'images.json');
+fs.mkdirSync(HUB_DIR,{recursive:true});
+function readHub(){try{return JSON.parse(fs.readFileSync(HUB_META,'utf8'))}catch{return []}}
+function writeHub(items){fs.writeFileSync(HUB_META,JSON.stringify(items,null,2))}
+function safeName(v){return String(v||'Mein Bild').replace(/[<>:"/\\|?*\x00-\x1f]/g,'').trim().slice(0,70)||'Mein Bild'}
+async function notifyDownload(ownerId,ownerName,imageName,downloader){if(!BOT||!ownerId||ownerId===downloader)return false;try{const dm=await discord('/users/@me/channels',{method:'POST',headers:{Authorization:'Bot '+BOT,'Content-Type':'application/json'},body:JSON.stringify({recipient_id:ownerId})});if(!dm.ok)return false;const msg=await discord('/channels/'+dm.data.id+'/messages',{method:'POST',headers:{Authorization:'Bot '+BOT,'Content-Type':'application/json'},body:JSON.stringify({content:'🐺 Dein Bild **'+imageName.replace(/[*_`~|]/g,'')+'** wurde gerade von **'+String(ownerName||'einem Nutzer').replace(/[*_`~|]/g,'')+'** aus dem IronWolf Bilder-Hub heruntergeladen.\n\nDein Werk erreicht neue Leute! 🎨'})});return msg.ok}catch(e){console.error('DM notification failed',e);return false}}
 const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp'};
 function sign(value){return crypto.createHmac('sha256',SESSION_SECRET||'missing-secret').update(value).digest('base64url')}
 function setCookie(res,name,value,maxAge=600){res.setHeader('Set-Cookie',(res.getHeader('Set-Cookie')||[]).concat(name+'='+value+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge))}
@@ -13,7 +19,7 @@ function json(res,status,obj){res.writeHead(status,{'Content-Type':'application/
 async function discord(url,opts={}){const r=await fetch('https://discord.com/api/v10'+url,opts);let data={};try{data=await r.json()}catch{}return {ok:r.ok,status:r.status,data}}
 async function botHasGuild(id){if(!BOT)return false;const r=await discord('/guilds/'+encodeURIComponent(id),{headers:{Authorization:'Bot '+BOT}});return r.ok}
 async function authStatus(req){const s=getSession(req);if(!s)return {state:'needs_login'};if(!BOT||!CLIENT||!SESSION_SECRET)return {state:'setup_error'};if(!s.adminGuilds.length)return {state:'no_admin_servers',user:s.user};if(!s.selectedGuild)return {state:'select_server',user:s.user};const g=s.adminGuilds.find(x=>x.id===s.selectedGuild);if(!g||!(await botHasGuild(s.selectedGuild))){s.selectedGuild=null;return {state:'select_server',user:s.user}}return {state:'authorized',user:s.user,guild:g}}
-function readBody(req){return new Promise((resolve,reject)=>{let b='';req.on('data',c=>{b+=c;if(b.length>10000)reject(new Error('Body too large'))});req.on('end',()=>{try{resolve(JSON.parse(b||'{}'))}catch{reject(new Error('Invalid JSON'))}});req.on('error',reject)})}
+function readBody(req,max=10000){return new Promise((resolve,reject)=>{let b='';req.on('data',c=>{b+=c;if(b.length>max)reject(new Error('Body too large'));});req.on('end',()=>{try{resolve(JSON.parse(b||'{}'))}catch{reject(new Error('Invalid JSON'))}});req.on('error',reject)})}
 function inviteUrl(guildId){const q=new URLSearchParams({client_id:CLIENT,scope:'bot applications.commands',permissions:'8',guild_id:guildId,disable_guild_select:'true'});return 'https://discord.com/oauth2/authorize?'+q.toString()}
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');
@@ -37,7 +43,39 @@ const server=http.createServer(async(req,res)=>{try{
   const type=imageResponse.headers.get('content-type')||'image/jpeg';if(!type.startsWith('image/')){res.writeHead(415);return res.end('Not an image')}
   const bytes=Buffer.from(await imageResponse.arrayBuffer());res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(bytes);
  }
-\n if(u.pathname==='/api/session')return json(res,200,await authStatus(req));
+\n if(u.pathname==='/api/hub/images'&&req.method==='GET'){
+  const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Bitte zuerst mit Discord verbinden und einen Server auswählen.'});
+  const items=readHub().sort((a,b)=>b.createdAt-a.createdAt).map(({id,name,creatorName,downloads,createdAt,mime})=>({id,name,creatorName,downloads,createdAt,mime}));
+  return json(res,200,{images:items});
+ }
+ if(u.pathname==='/api/hub/upload'&&req.method==='POST'){
+  const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Nicht autorisiert.'});
+  const body=await readBody(req,12*1024*1024),name=safeName(body.name),mime=String(body.mime||'');
+  if(!['image/png','image/jpeg','image/webp'].includes(mime))return json(res,415,{error:'Erlaubt sind PNG, JPG und WEBP.'});
+  const raw=String(body.data||'').replace(/^data:image\/(png|jpeg|webp);base64,/,'');
+  if(!raw||raw.length>10*1024*1024)return json(res,413,{error:'Bild fehlt oder ist größer als 7,5 MB.'});
+  const bytes=Buffer.from(raw,'base64');if(bytes.length>8*1024*1024)return json(res,413,{error:'Maximale Bildgröße: 8 MB.'});
+  const sig=bytes.subarray(0,12).toString('hex');
+  const valid=mime==='image/png'?sig.startsWith('89504e470d0a1a0a'):mime==='image/jpeg'?sig.startsWith('ffd8ff'):sig.startsWith('52494646')&&bytes.subarray(8,12).toString()==='WEBP';
+  if(!valid)return json(res,415,{error:'Die Datei passt nicht zum angegebenen Bildformat.'});
+  const id=crypto.randomBytes(12).toString('hex'),ext=mime==='image/png'?'png':mime==='image/jpeg'?'jpg':'webp';
+  fs.writeFileSync(path.join(HUB_DIR,id+'.'+ext),bytes,{flag:'wx'});
+  const items=readHub();items.push({id,name,mime,ext,ownerId:status.user.id,creatorName:status.user.global_name||status.user.username||'IronWolf Artist',downloads:0,createdAt:Date.now()});writeHub(items);
+  return json(res,201,{ok:true,id});
+ }
+ if(u.pathname.startsWith('/api/hub/download/')){
+  const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Nicht autorisiert.'});
+  const id=u.pathname.split('/').pop(),items=readHub(),item=items.find(x=>x.id===id);if(!item)return json(res,404,{error:'Bild nicht gefunden.'});
+  const file=path.join(HUB_DIR,item.id+'.'+item.ext);if(!fs.existsSync(file))return json(res,404,{error:'Bilddatei fehlt.'});
+  item.downloads=(item.downloads||0)+1;writeHub(items);
+  const notified=await notifyDownload(item.ownerId,item.creatorName,item.name,status.user.id);
+  res.writeHead(200,{'Content-Type':item.mime,'Content-Length':fs.statSync(file).size,'Cache-Control':'no-store','X-Image-Name':encodeURIComponent(item.name),'X-Image-Creator':encodeURIComponent(item.creatorName),'X-Notification-Sent':notified?'1':'0'});return fs.createReadStream(file).pipe(res);
+ }
+ if(u.pathname==='/api/hub/my-images'){
+  const status=await authStatus(req);if(status.state!=='authorized')return json(res,403,{error:'Nicht autorisiert.'});
+  return json(res,200,{images:readHub().filter(x=>x.ownerId===status.user.id).map(({id,name,downloads,createdAt})=>({id,name,downloads,createdAt}))});
+ }
+ if(u.pathname==='/api/session')return json(res,200,await authStatus(req));
  if(u.pathname==='/auth/login'){
   if(!CLIENT||!SECRET||!BOT||!SESSION_SECRET)return json(res,503,{error:'Discord OAuth is not configured'});
   const state=crypto.randomBytes(24).toString('hex');states.set(state,Date.now()+10*60*1000);
