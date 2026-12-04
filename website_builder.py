@@ -323,7 +323,7 @@ def render_site(project, preview=False):
         media = f'<img src="{html.escape(image_url, quote=True)}" alt="" loading="lazy" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;margin-top:16px">' if kind == "image" and image_url.startswith(("https://", "/uploads/")) else ""
         blocks.append(f'<section class="card" style="border-top:3px solid {accent}"><h2>{heading}</h2><p style="white-space:pre-wrap">{text}</p>{media}</section>')
     fallback_body = f'<section class="site-content">{html.escape(project["body"])}</section>' if not blocks else ""
-    brand_url = project["brand_url"] if re.match(r"^https://[^\\s]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app"
+    brand_url = project["brand_url"] if re.match(r"^https://[^ ]+$", project["brand_url"] or "") else "https://ironwolf-bot.up.railway.app"
     footer = f'<footer style="margin:48px auto 0;padding:13px 8px;text-align:center;border-top:1px solid rgba(180,200,230,.12);font:11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(210,222,242,.48)">Made with <a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(143,220,245,.72);font-weight:650">IronWolf Studios</a><span style="padding:0 7px;opacity:.35">·</span><a href="{brand_url}" target="_blank" rel="noopener noreferrer" style="color:rgba(210,222,242,.5)">Dashboard</a></footer>'
     content = f"""<style>:root{{--gold:{accent};--site-accent:{accent}}}body{{background-color:{bg_color};{bg_style}}}.site-hero{{background:linear-gradient(135deg,{bg_color},rgba(12,20,37,.88));border-color:{accent}44}}.site>.card{{background:rgba(11,18,31,.82);backdrop-filter:blur(12px)}}</style><main class="site"><section class="site-hero"><div class="eyebrow">{'VORSCHAU' if preview else 'WEBSITE'}</div><h1>{html.escape(project['title'])}</h1><p>{html.escape(project['subtitle'])}</p>{button}</section>{''.join(blocks)}{fallback_body}{footer}</main>"""
     return shell(content, project["title"])
@@ -474,7 +474,7 @@ def save_project(project_id):
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", background_color): abort(400)
     if button_url and not button_url.startswith(("https://", "http://")): abort(400)
     if background_url and not background_url.startswith("/uploads/"): abort(400)
-    if not re.match(r"^https://[^\\s]+$", brand_url): abort(400)
+    if not re.match(r"^https://[^ ]+$", brand_url): abort(400)
     try:
         sections = json.loads(request.form.get("sections_json", "[]"))
         if not isinstance(sections, list): raise ValueError()
