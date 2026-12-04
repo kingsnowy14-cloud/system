@@ -8991,6 +8991,7 @@ def guild_page(guild_id):
             ("🎂", "Birthdays", "Birthday announcements and saved dates", "/birthdays"),
             ("👥", "Team Management", "Manage team members and staff workflows", "/team-management"),
             ("📅", "Absence Management", "Track team absences and availability", "/absence-management"),
+            ("⏱️", "Shift Management", "Track staff shifts and working hours", "/shifts"),
             ("📋", "Team List", "Publish your server team", "/teamlist"),
             ("💬", "Anonymous Feedback", "Collect suggestions and feedback", "/feedback"),
             ("📝", "Applications", "Manage member and staff applications", "/applications"),
@@ -9023,7 +9024,6 @@ def guild_page(guild_id):
             ("📣", "Automation", "Automate recurring server workflows", "/automation"),
             ("💰", "Economy", "Economy and shop features", "/economy"),
             ("🚀", "Server Boosts", "Configure server boost rewards", "/server-boost"),
-            ("⏱️", "Shift Management", "Track staff shifts", "/shifts"),
         ]),
         ("🤖 AI & Creativity", [
             ("🧠", "AI Assistant", "Configure the server knowledge assistant and its dedicated response channel", "/ai"),
@@ -9036,6 +9036,7 @@ def guild_page(guild_id):
         ("📊 Analytics & System", [
             ("📊", "Server Statistics", "Live counters in voice channels", "/server-statistics"),
             ("📈", "Live Statistics", "Activity and command usage", "/stats"),
+            ("🐺", "WolfAnalytics", "Advanced server analytics and reports", "/wolfanalytics"),
             ("⌘", "Commands", "Enable or disable Discord commands", "/commands"),
             ("⌘", "Command Log", "Configure command activity logging", "/command-log"),
             ("📜", "Audit Log", "Review dashboard changes", "/audit-log"),
@@ -9046,7 +9047,6 @@ def guild_page(guild_id):
         ]),
         ("👑 Premium Modules", [
             ("✨", "Premium Overview", "View premium features and availability", "/premium"),
-            ("📊", "WolfAnalytics", "Advanced server analytics", "/wolfanalytics"),
         ]),
     ]
     def module_cards(items, popular_style=False):
@@ -9057,9 +9057,7 @@ def guild_page(guild_id):
                 "/tickets": "ticket", "/branding": "branding",
                 "/custom-bot": "custom_bot",
                 "/automation": "automation", "/applications": "applications",
-                "/wolfanalytics": "wolfanalytics", "/shifts": "shift_tracker",
-                "/auto-role": "auto_role", "/auto-nickname": "auto_nickname",
-                "/server-boost": "server_boost", "/security-center": "security",
+                "/security-center": "security",
             }
             premium_feature = premium_feature_by_suffix.get(suffix)
             locked = bool(premium_feature and not guild_has_feature(cfg, premium_feature))
