@@ -468,7 +468,24 @@ def render_site(project, preview=False):
         card.addEventListener('drop',e=>{e.preventDefault();const target=Number(card.dataset.sectionIndex);if(draggedIndex!==null&&draggedIndex!==target)send({action:'reorder',from:draggedIndex,to:target});draggedIndex=null});
         card.addEventListener('dragend',()=>{draggedIndex=null});
       });
-      // Browser-Kontextmenü nicht blockieren: rechte Maustaste bleibt normal nutzbar.
+      // Eigenes Kontextmenü nur innerhalb der Website-Vorschau öffnen.
+      document.addEventListener('contextmenu',e=>{
+        const site=e.target.closest('.site');if(!site)return;
+        e.preventDefault();
+        selectedBlock=e.target.closest('.site>.card[data-section-index]');
+        document.querySelectorAll('.site>.card').forEach(x=>x.style.outline='');
+        if(selectedBlock){
+          selectedBlock.style.outline='2px solid #49e5ff';
+          opacity.value=String(Number(selectedBlock.dataset.transparency)||0);
+          selectedLabel.textContent='BLOCK '+(Number(selectedBlock.dataset.sectionIndex)+1)+' AUSGEWÄHLT';
+        }else{
+          opacity.value='0';selectedLabel.textContent='KEIN BLOCK AUSGEWÄHLT · ELEMENT EINFÜGEN';
+        }
+        menu.style.display='block';
+        const x=Math.min(e.clientX,window.innerWidth-menu.offsetWidth-8);
+        const y=Math.min(e.clientY,window.innerHeight-menu.offsetHeight-8);
+        menu.style.left=Math.max(8,x)+'px';menu.style.top=Math.max(8,y)+'px';
+      });
       document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.style.display='none'});
       [title,subtitle,body,...document.querySelectorAll('.site>.card h2,.site>.card p')].filter(Boolean).forEach(el=>{el.contentEditable='true';el.addEventListener('input',()=>{
         const sections=[...document.querySelectorAll('.site>.card[data-section-index]')].map(card=>({type:card.dataset.sectionType||'text',heading:card.querySelector('[data-edit=heading]')?.innerText||'',text:card.querySelector('[data-edit=text]')?.innerText||'',image_url:card.querySelector('img')?.getAttribute('src')||'',button_text:card.querySelector('a.button')?.innerText||'',button_url:card.querySelector('a.button')?.getAttribute('href')||'',transparency:Number(card.dataset.transparency)||0}));
