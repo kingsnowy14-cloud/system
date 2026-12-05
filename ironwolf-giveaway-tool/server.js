@@ -51,6 +51,49 @@ function publicWheel(w){return {id:w.id,slug:w.slug,title:w.title,prize:w.prize,
 function findWheel(id){return store.wheels.find(w=>w.id===id||w.slug===id);}
 function validInternal(req){const supplied=String(req.headers['x-ironwolf-internal-key']||'');if(!SESSION_SECRET||supplied.length!==SESSION_SECRET.length)return false;return crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(SESSION_SECRET));}
 async function performSpin(w,actorId){if(w.status==='spun')throw new Error('Das Rad wurde bereits gedreht.');if(!Array.isArray(w.entries)||!w.entries.length)throw new Error('Füge zuerst mindestens einen Eintrag hinzu.');if(!w.publishedAt)throw new Error('Veröffentliche das Gewinnspiel zuerst in Discord.');const pool=[...w.entries],count=Math.max(1,Math.min(Number(w.winnersCount)||1,pool.length)),winners=[];for(let i=0;i<count;i++){const j=i+crypto.randomInt(pool.length-i);[pool[i],pool[j]]=[pool[j],pool[i]];winners.push({entryId:pool[i].id,text:pool[i].text,discordId:pool[i].discordId||null,index:w.entries.findIndex(e=>e.id===pool[i].id)});}const winner=winners[0],entryCount=w.entries.length,winningIds=new Set(winners.map(x=>x.entryId));w.status='spun';w.result={entryId:winner.entryId,text:winner.text,index:winner.index,winners,actorId:String(actorId||''),drawnAt:new Date().toISOString(),method:'crypto.randomInt'};w.entries=w.entries.filter(e=>!winningIds.has(e.id));store.draws.push({wheelId:w.id,guildId:w.guildId,entryCount,result:w.result,removedWinnerIds:[...winningIds]});save();if(w.channelId){try{const winnerText=winners.map((x,i)=>'**'+(i+1)+'. Gewinner**\n🏆 '+(x.discordId?'<@'+x.discordId+'>':'')+' '+x.text).join('\n\n');const winnerIds=winners.map(x=>x.discordId).filter(Boolean);await discord('/channels/'+w.channelId+'/messages',{bot:true,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:winnerIds.length?'🎉 Herzlichen Glückwunsch '+winnerIds.map(id=>'<@'+id+'>').join(' ')+'! Ihr habt gewonnen!':null,allowed_mentions:{users:winnerIds},embeds:[{color:0xD6A84F,author:{name:'IRONWOLF STUDIOS · GEWINNSPIEL'},title:'🏆 Die Gewinner stehen fest!',description:'Die Teilnahme ist beendet und die Gewinner wurden fair ausgelost.\n\n'+winnerText,fields:[{name:'🎁 Gewinn',value:w.prize,inline:true},{name:'👥 Gewinner',value:String(winners.length),inline:true},{name:'🎡 Glücksrad',value:'[Ergebnis ansehen]('+PUBLIC_URL+'/w/'+w.slug+')',inline:false}],footer:{text:'IronWolf · Fair ausgelost und protokolliert'},timestamp:new Date().toISOString()}]})});}catch(e){console.error('[WHEEL] Winner announcement failed:',e.message);}}return w.result;}
+
+const giveawayJobs = new Set();
+async function processGiveaways(){
+  const now=Date.now();
+  for(const w of store.wheels){
+    if(!w.publishedAt||w.status!=='active'||!w.endsAt||giveawayJobs.has(w.id))continue;
+    const end=Date.parse(w.endsAt);
+    if(!Number.isFinite(end))continue;
+    if(!w.reminderSentAt && end>now && end-now<=5*60*1000){
+      giveawayJobs.add(w.id);
+      try{
+        if(w.channelId){
+          const ts=Math.floor(end/1000);
+          await discord('/channels/'+w.channelId+'/messages',{bot:true,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            embeds:[{color:0xE5A33B,author:{name:'IRONWOLF STUDIOS · LETZTE CHANCE'},title:'⏰ Noch 5 Minuten!',description:'Das Gewinnspiel **'+w.title+'** endet in **5 Minuten**! Du kannst noch teilnehmen – klicke auf den Button in der ursprünglichen Gewinnspiel-Nachricht.',fields:[{name:'🎁 Gewinn',value:w.prize,inline:true},{name:'🏆 Gewinner',value:String(w.winnersCount||1),inline:true},{name:'⏳ Ende',value:'<t:'+ts+':R>',inline:false}],footer:{text:'IronWolf Glücksrad · Viel Glück!'} }],
+            allowed_mentions:{parse:[]}
+          })});
+        }
+        w.reminderSentAt=new Date().toISOString();save();
+        console.log('[GIVEAWAY] Five-minute reminder sent for '+w.id);
+      }catch(e){console.error('[GIVEAWAY] Reminder failed for '+w.id+':',e.message);}
+      finally{giveawayJobs.delete(w.id);}
+    }
+    if(end<=now){
+      giveawayJobs.add(w.id);
+      try{
+        if(!Array.isArray(w.entries)||!w.entries.length){
+          w.status='ended';w.endedAt=new Date().toISOString();save();
+          if(w.channelId)await discord('/channels/'+w.channelId+'/messages',{bot:true,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds:[{color:0x777777,title:'🎟️ Gewinnspiel beendet',description:'**'+w.title+'** ist beendet. Leider gab es keine Teilnahmen, daher konnte kein Gewinner ausgelost werden.',fields:[{name:'🎁 Gewinn',value:w.prize,inline:true}],footer:{text:'IronWolf Glücksrad'} }]})});
+        }else{
+          await performSpin(w,'automatic');
+        }
+        if(w.announcementMessageId&&w.channelId){
+          try{await discord('/channels/'+w.channelId+'/messages/'+w.announcementMessageId,{bot:true,method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({components:[],allowed_mentions:{parse:[]}})});}catch(e){console.error('[GIVEAWAY] Could not close participation button:',e.message);}
+        }
+        console.log('[GIVEAWAY] Automatically closed and processed '+w.id);
+      }catch(e){console.error('[GIVEAWAY] Automatic draw failed for '+w.id+':',e.message);}
+      finally{giveawayJobs.delete(w.id);}
+    }
+  }
+}
+setInterval(()=>{processGiveaways().catch(e=>console.error('[GIVEAWAY] Scheduler error:',e.message));},15000);
+
 async function route(req,res){
  const url=new URL(req.url,'http://localhost'),p=url.pathname;
  if(req.method==='GET'&&p==='/healthz')return send(res,200,{ok:true});
