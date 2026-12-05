@@ -12695,10 +12695,11 @@ def _ironwolf_format_duration(seconds):
     return " ".join(parts)
 
 
-def _ironwolf_record_status_sample(is_online):
+def _ironwolf_record_status_sample(is_online, history_key=None):
     """Persist five-minute samples; history starts with this monitor's first check."""
     now = int(time.time())
-    history = data.get(_IRONWOLF_STATUS_HISTORY_KEY, [])
+    history_key = history_key or _IRONWOLF_STATUS_HISTORY_KEY
+    history = data.get(history_key, [])
     if not isinstance(history, list):
         history = []
     # Avoid duplicate samples if a task is restarted within the same minute.
@@ -12709,7 +12710,7 @@ def _ironwolf_record_status_sample(is_online):
         item for item in history
         if isinstance(item, dict) and int(item.get("ts", 0)) >= cutoff
     ]
-    data[_IRONWOLF_STATUS_HISTORY_KEY] = history
+    data[history_key] = history
     save_json(DATA_FILE, data)
     return history, now
 
@@ -12800,9 +12801,9 @@ def _ironwolf_build_uptime_summary(history, now, is_online):
     return details, _ironwolf_build_history_bar(history, now)
 
 
-def _build_ironwolf_service_status():
-    """Collect live checks and render a persistent 30-day uptime report."""
-    checks = [_ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES]
+def _build_ironwolf_service_statuses():
+    """Build one clean, independently tracked status embed per application."""
+    website_checks = [_ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES]
     database_ok, database_detail = _ironwolf_check_database()
     try:
         disk = shutil.disk_usage(str(REPO_DIR))
@@ -12814,92 +12815,67 @@ def _build_ironwolf_service_status():
 
     bot_ok = bot.is_ready() and not bot.is_closed()
     latency_ms = round(bot.latency * 1000) if bot_ok and bot.latency is not None else None
-    all_ok = bot_ok and database_ok and disk_ok and all(item[1] for item in checks)
-    history, now = _ironwolf_record_status_sample(all_ok)
-    uptime_details, history_bar = _ironwolf_build_uptime_summary(history, now, all_ok)
-
-    overall_label = "SYSTEME ONLINE" if all_ok else "PRÜFUNG ERFORDERLICH"
-    overall_emoji = "🟢" if all_ok else "🟠"
-
-    embed = discord.Embed(
-        title=f"{overall_emoji}  IRONWOLF SYSTEMSTATUS",
-        description=(
-            f"**{overall_label}**\n"
-            + ("Alle überwachten Dienste laufen normal." if all_ok else "Ein oder mehrere Dienste benötigen Aufmerksamkeit.")
-        ),
-        color=discord.Color.from_rgb(46, 204, 113) if all_ok else discord.Color.from_rgb(230, 160, 45),
-        timestamp=datetime.now(timezone.utc),
-    )
-
-    def uptime_bar(percent):
-        if percent is None:
-            return "⬛" * 10
-        filled = max(0, min(10, round(percent / 10)))
-        return "🟩" * filled + "⬛" * (10 - filled)
-
-    availability_lines = []
-    for label, seconds in (("24 Stunden", 86400), ("7 Tage", 7 * 86400), ("30 Tage", 30 * 86400)):
-        percentage, count, failed = _ironwolf_status_metrics(history, now, seconds)
-        value = "Noch keine Daten" if percentage is None else f"**{percentage:.2f}%**"
-        availability_lines.append(f"**{label}:**  {value}   {uptime_bar(percentage)}")
-    embed.add_field(
-        name="📊  VERFÜGBARKEIT",
-        value="\n".join(availability_lines),
-        inline=False,
-    )
-
-    uptime_parts = uptime_details.splitlines()
-    online_since = uptime_parts[0].split(": ", 1)[-1] if uptime_parts else "Keine Daten"
-    outage_lines = [
-        f"🟢 **Online seit:** {online_since}",
-        f"🟥 **Ausfälle:** {len([item for item in history if not item.get('ok')])} fehlgeschlagene Prüfungen",
+    applications = [
+        ("discord_bot", "🤖 IronWolf Discord-Bot", bot_ok, 
+         f"Discord-Verbindung · {latency_ms} ms" if bot_ok else "Bot ist nicht verbunden",
+         [("Datenbank", database_ok, database_detail), ("Speicher", disk_ok, disk_detail)]),
     ]
-    outage_lines.extend(uptime_parts[1:])
-    embed.add_field(
-        name="⏱️  BETRIEBSZEIT",
-        value="\n".join(outage_lines),
-        inline=False,
-    )
+    for name, ok, detail in website_checks:
+        key = {"Dashboard": "dashboard", "QR-Code Generator": "qr", "Events / Giveaways": "giveaway"}.get(name, re.sub(r"[^a-z0-9]+", "_", name.lower()))
+        applications.append((key, name, ok, detail, []))
 
-    def status_icon(ok, warning=False):
-        return "🟨" if warning else ("🟩" if ok else "🟥")
+    embeds = []
+    for key, name, is_online, detail, dependencies in applications:
+        history_key = f"{_IRONWOLF_STATUS_HISTORY_KEY}_{key}"
+        history, now = _ironwolf_record_status_sample(is_online, history_key)
+        overall_ok = is_online and all(item[1] for item in dependencies)
+        percent24, _, _ = _ironwolf_status_metrics(history, now, 86400)
+        percent7, _, _ = _ironwolf_status_metrics(history, now, 7 * 86400)
+        percent30, _, _ = _ironwolf_status_metrics(history, now, 30 * 86400)
+        _, history_bar = _ironwolf_build_uptime_summary(history, now, is_online)
 
-    service_statuses = [
-        ("Discord-Bot", bot_ok, bot_ok and latency_ms is not None and latency_ms >= 500,
-         f"Verbunden · {latency_ms} ms" if bot_ok else "Nicht verbunden"),
-    ]
-    for name, ok, detail in checks:
-        slow = bool(ok and re.search(r"·\\s*(?:[1-9]\\d{3,})\\s*ms", detail))
-        service_statuses.append((name, ok, slow, detail))
-    service_statuses.extend([
-        ("Datenbank", database_ok, False, database_detail),
-        ("Speicher", disk_ok, disk_ok and free_gb < 2, disk_detail),
-    ])
-    service_lines = [
-        f"{status_icon(ok, warning)} **{name}** — {('WARNUNG' if warning else ('ONLINE' if ok else 'OFFLINE'))} · {detail}"
-        for name, ok, warning, detail in service_statuses
-    ]
-    embed.add_field(
-        name="🖥️  DIENSTE",
-        value="\n".join(service_lines),
-        inline=False,
-    )
+        def meter(value):
+            if value is None:
+                return "⬛" * 10
+            return "🟩" * max(0, min(10, round(value / 10))) + "⬛" * (10 - max(0, min(10, round(value / 10))))
 
-    embed.add_field(
-        name="📅  VERLAUF · LETZTE 30 TAGE",
-        value=(
-            f"{history_bar}\n"
-            "Älteste Messung  ←                         →  Jetzt\n"
-            "🟩 Stabil   🟨 Beeinträchtigung   🟥 Ausfall   ⬛ Keine Daten"
-        ),
-        inline=False,
-    )
-    embed.set_footer(
-        text="Aktualisierung alle 5 Minuten  •  Messhistorie ab Aktivierung",
-        icon_url=bot.user.display_avatar.url if bot.user and bot.user.display_avatar else None,
-    )
-    return embed
-
+        status_text = "ONLINE" if overall_ok else ("WARNUNG" if is_online else "OFFLINE")
+        status_color = discord.Color.from_rgb(46, 204, 113) if overall_ok else discord.Color.from_rgb(230, 160, 45) if is_online else discord.Color.from_rgb(220, 65, 65)
+        embed = discord.Embed(
+            title=f"{'🟢' if overall_ok else ('🟨' if is_online else '🔴')}  {name}",
+            description=f"**{status_text}**  ·  {'Alles läuft normal.' if overall_ok else 'Bitte Status und Abhängigkeiten prüfen.'}\n\n{detail}",
+            color=status_color,
+            timestamp=datetime.now(timezone.utc),
+        )
+        if dependencies:
+            embed.add_field(
+                name="SYSTEM-ABHÄNGIGKEITEN",
+                value="\n".join(
+                    f"{'🟩' if ok else '🟥'} **{dep_name}** · {dep_detail}"
+                    for dep_name, ok, dep_detail in dependencies
+                ),
+                inline=False,
+            )
+        embed.add_field(
+            name="VERFÜGBARKEIT",
+            value="\n".join([
+                f"**24 Stunden**  ·  {'—' if percent24 is None else f'{percent24:.2f}%'}\n{meter(percent24)}",
+                f"**7 Tage**  ·  {'—' if percent7 is None else f'{percent7:.2f}%'}\n{meter(percent7)}",
+                f"**30 Tage**  ·  {'—' if percent30 is None else f'{percent30:.2f}%'}\n{meter(percent30)}",
+            ]),
+            inline=False,
+        )
+        embed.add_field(
+            name="VERLAUF · LETZTE 30 TAGE",
+            value=f"{history_bar}\nÄlteste Messung  ←                                      →  Jetzt\n🟩 Stabil   🟨 Beeinträchtigung   🟥 Ausfall   ⬛ Keine Daten",
+            inline=False,
+        )
+        embed.set_footer(
+            text="Automatische Prüfung alle 5 Minuten · Eigene Messhistorie dieser Anwendung",
+            icon_url=bot.user.display_avatar.url if bot.user and bot.user.display_avatar else None,
+        )
+        embeds.append((key, embed))
+    return embeds
 
 async def _ironwolf_service_status_loop():
     await bot.wait_until_ready()
@@ -12910,42 +12886,61 @@ async def _ironwolf_service_status_loop():
                 channel = await bot.fetch_channel(_IRONWOLF_STATUS_CHANNEL_ID)
             if not isinstance(channel, discord.TextChannel):
                 raise TypeError("Status target is not a text channel")
-            embed = await asyncio.to_thread(_build_ironwolf_service_status)
-            message_id = data.get(_IRONWOLF_STATUS_MESSAGE_KEY)
-            message = None
-            if message_id:
-                try:
-                    message = await channel.fetch_message(int(message_id))
-                except (discord.NotFound, ValueError, TypeError):
-                    message = None
-            if message is None:
-                message = await channel.send(
-                    embed=embed,
-                    allowed_mentions=discord.AllowedMentions.none(),
+
+            status_embeds = await asyncio.to_thread(_build_ironwolf_service_statuses)
+            message_ids = data.get("ironwolf_service_status_messages", {})
+            if not isinstance(message_ids, dict):
+                message_ids = {}
+
+            for key, embed in status_embeds:
+                message = None
+                message_id = message_ids.get(key)
+                if message_id:
+                    try:
+                        message = await channel.fetch_message(int(message_id))
+                    except (discord.NotFound, ValueError, TypeError):
+                        message = None
+
+                # Reuse the previous combined status post as the Discord-Bot status.
+                if message is None and key == "discord_bot":
+                    legacy_id = data.get(_IRONWOLF_STATUS_MESSAGE_KEY)
+                    if legacy_id:
+                        try:
+                            message = await channel.fetch_message(int(legacy_id))
+                        except (discord.NotFound, ValueError, TypeError):
+                            message = None
+
+                if message is None:
+                    message = await channel.send(
+                        embed=embed,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    action = "Published"
+                else:
+                    await message.edit(
+                        content=None,
+                        embed=embed,
+                        attachments=[],
+                        view=None,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    action = "Updated"
+
+                message_ids[key] = message.id
+                print(
+                    f"[SYSTEM STATUS] {action} {key} status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
+                    flush=True,
                 )
-                data[_IRONWOLF_STATUS_MESSAGE_KEY] = message.id
-                save_json(DATA_FILE, data)
-                action = "Published"
-            else:
-                await message.edit(
-                    content=None,
-                    embed=embed,
-                    attachments=[],
-                    view=None,
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-                action = "Updated"
-            print(
-                f"[SYSTEM STATUS] {action} uptime report in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
-                flush=True,
-            )
+
+            data["ironwolf_service_status_messages"] = message_ids
+            data.pop(_IRONWOLF_STATUS_MESSAGE_KEY, None)
+            save_json(DATA_FILE, data)
         except Exception as exc:
             print(
                 f"[SYSTEM STATUS] Status refresh failed: {type(exc).__name__}: {exc}",
                 flush=True,
             )
         await asyncio.sleep(_IRONWOLF_STATUS_INTERVAL)
-
 
 @bot.listen("on_ready")
 async def start_ironwolf_service_status():
