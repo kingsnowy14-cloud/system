@@ -2327,9 +2327,36 @@ class TicketControlView(discord.ui.View):
         if not meta:
             await interaction.response.send_message("Ticketdaten nicht gefunden." if language == "de" else "Ticket data not found.", ephemeral=True)
             return
-        if meta.get("close_requested") and not meta.get("close_declined") and not meta.get("close_approved"):
-            await interaction.response.send_message("Die Schließung wurde bereits beantragt." if language == "de" else "A closure has already been requested.", ephemeral=True)
+        # Each user may submit a closure request once per minute. After the
+        # cooldown, a new request replaces any still-pending request.
+        now = time.time()
+        cooldowns = meta.setdefault("close_request_cooldowns", {})
+        last_request = float(cooldowns.get(str(interaction.user.id), 0) or 0)
+        remaining = 60 - (now - last_request)
+        if remaining > 0:
+            seconds = max(1, int(remaining + 0.999))
+            message = (
+                f"Bitte warte noch **{seconds} Sekunden**, bevor du erneut eine Schließung beantragst."
+                if language == "de" else
+                f"Please wait **{seconds} more seconds** before requesting closure again."
+            )
+            await interaction.response.send_message(message, ephemeral=True)
             return
+
+        # Retire the previous pending approval message so its buttons cannot
+        # accidentally approve or decline the newly-created request.
+        previous_message_id = meta.get("close_request_message_id")
+        if previous_message_id and meta.get("close_requested") and not meta.get("close_declined") and not meta.get("close_approved"):
+            try:
+                previous_message = await interaction.channel.fetch_message(int(previous_message_id))
+                retired_view = TicketClosureApprovalView(language)
+                for item in retired_view.children:
+                    item.disabled = True
+                await previous_message.edit(view=retired_view)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError, TypeError):
+                pass
+
+        cooldowns[str(interaction.user.id)] = now
         meta["close_requested"] = True
         meta["close_requested_by"] = interaction.user.id
         meta["close_approved_by"] = []
