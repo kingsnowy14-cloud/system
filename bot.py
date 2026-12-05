@@ -1993,13 +1993,14 @@ class TicketClosureApprovalView(discord.ui.View):
         if same_party:
             owner_done = staff_done
         approved = requester_done and owner_done
-        declined = bool(meta.get("close_declined"))
-        if declined:
-            status = "❌ Antrag abgelehnt" if language == "de" else "❌ Request declined"
-            color = discord.Color.red()
-        elif approved:
+        not_accepted = [str(value) for value in meta.get("close_not_accepted_by", [])]
+        if approved:
             status = "✅ Beide Seiten haben zugestimmt" if language == "de" else "✅ Both parties agreed"
             color = discord.Color.green()
+        elif not_accepted:
+            mentions = ", ".join(f"<@{int(value)}>" for value in not_accepted)
+            status = (f"❌ Nicht akzeptiert von: {mentions}" if language == "de" else f"❌ Not accepted by: {mentions}")
+            color = discord.Color.orange()
         else:
             status = "⏳ Zustimmung ausstehend" if language == "de" else "⏳ Awaiting approval"
             color = discord.Color.orange()
@@ -2061,13 +2062,16 @@ class TicketClosureApprovalView(discord.ui.View):
             return
 
         if not approve:
-            meta["close_declined"] = True
-            meta["close_declined_by"] = interaction.user.id
-            meta["close_requested"] = False
+            not_accepted_by = {str(value) for value in meta.get("close_not_accepted_by", [])}
+            not_accepted_by.add(str(interaction.user.id))
+            meta["close_not_accepted_by"] = list(not_accepted_by)
         else:
             approved_by = {str(value) for value in meta.get("close_approved_by", [])}
             approved_by.add(str(interaction.user.id))
             meta["close_approved_by"] = list(approved_by)
+            not_accepted_by = {str(value) for value in meta.get("close_not_accepted_by", [])}
+            not_accepted_by.discard(str(interaction.user.id))
+            meta["close_not_accepted_by"] = list(not_accepted_by)
             if str(requester_id) in approved_by and (str(owner_id) in approved_by if owner_id != requester_id else any(str(value) not in {str(requester_id), str(owner_id)} for value in approved_by)):
                 meta["close_approved"] = True
         save_json(DATA_FILE, data)
@@ -2077,15 +2081,15 @@ class TicketClosureApprovalView(discord.ui.View):
             try:
                 message = await interaction.channel.fetch_message(int(message_id))
                 view = TicketClosureApprovalView(language)
-                if meta.get("close_declined") or meta.get("close_approved"):
+                if meta.get("close_approved"):
                     for item in view.children:
                         item.disabled = True
                 await message.edit(embed=view.build_embed(meta, interaction.guild, language), view=view)
             except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
                 pass
 
-        if meta.get("close_declined"):
-            response = "Der Schließungsantrag wurde abgelehnt und zurückgezogen." if language == "de" else "The closure request was declined and withdrawn."
+        if not approve:
+            response = "Deine Ablehnung wurde vermerkt. Der Antrag bleibt offen und kann weiterhin angenommen werden." if language == "de" else "Your non-acceptance was recorded. The request remains open and can still be approved."
         elif meta.get("close_approved"):
             response = "Beide Seiten haben zugestimmt. Das Support-Team kann das Ticket jetzt schließen." if language == "de" else "Both parties agreed. Support staff can now close the ticket."
         else:
@@ -2096,7 +2100,7 @@ class TicketClosureApprovalView(discord.ui.View):
     async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.respond(interaction, True)
 
-    @discord.ui.button(label="Ablehnen", style=discord.ButtonStyle.danger, emoji="❌", custom_id="ticket:closure_decline")
+    @discord.ui.button(label="Nicht akzeptieren", style=discord.ButtonStyle.danger, emoji="❌", custom_id="ticket:closure_decline")
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.respond(interaction, False)
 
