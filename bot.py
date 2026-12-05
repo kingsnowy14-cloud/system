@@ -2077,6 +2077,10 @@ class TicketControlView(discord.ui.View):
             embed=ticket_status_embed(meta, interaction.channel_id),
             view=TicketControlView(),
         )
+        await interaction.channel.send(
+            f"🐺 **Ticket übernommen**\n{interaction.user.mention} hat dieses Ticket übernommen.",
+            allowed_mentions=discord.AllowedMentions(users=[interaction.user], roles=False, everyone=False),
+        )
 
     async def release(self, interaction: discord.Interaction):
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
@@ -2132,6 +2136,12 @@ class TicketControlView(discord.ui.View):
             content=None,
             embed=ticket_status_embed(meta, interaction.channel_id),
             view=TicketControlView(),
+        )
+        previous_member = interaction.guild.get_member(int(previous_claimer)) if interaction.guild else None
+        previous_label = previous_member.mention if previous_member else f"<@{previous_claimer}>"
+        await interaction.channel.send(
+            f"↩️ **Ticket freigegeben**\n{interaction.user.mention} hat das Ticket freigegeben. Zuvor übernommen von: {previous_label}.",
+            allowed_mentions=discord.AllowedMentions(users=[interaction.user] + ([previous_member] if previous_member else []), roles=False, everyone=False),
         )
 
     async def priority(self, interaction: discord.Interaction):
@@ -6613,6 +6623,33 @@ async def on_message(message: discord.Message):
             wolfanalytics_record(message.guild.id, "message")
         guild = message.guild
         cfg = guild_config(guild.id)
+        # Automatically assign an unclaimed ticket to the first support member
+        # who sends a message. The assignment is persisted and announced once.
+        _ticket_meta = data.setdefault("tickets", {}).get(str(message.channel.id))
+        if _ticket_meta and not _ticket_meta.get("claimed_by") and is_support(message.author, _ticket_meta, guild):
+            _ticket_meta["claimed_by"] = message.author.id
+            _ticket_meta["claimed_at"] = datetime.now(timezone.utc).isoformat()
+            save_json(DATA_FILE, data)
+            try:
+                await message.channel.edit(
+                    topic=f"Ticket owner ID: {_ticket_meta.get('owner_id')} | Claimed by ID: {message.author.id}"
+                )
+            except discord.HTTPException:
+                pass
+            _control_id = _ticket_meta.get("control_message_id")
+            if _control_id:
+                try:
+                    _control_message = await message.channel.fetch_message(int(_control_id))
+                    await _control_message.edit(
+                        embed=ticket_status_embed(_ticket_meta, message.channel.id),
+                        view=TicketControlView(),
+                    )
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException, TypeError, ValueError):
+                    pass
+            await message.channel.send(
+                f"🐺 **Ticket automatisch übernommen**\n{message.author.mention} hat als erstes Teammitglied in diesem Ticket geschrieben und es dadurch übernommen.",
+                allowed_mentions=discord.AllowedMentions(users=[message.author], roles=False, everyone=False),
+            )
         if await inspect_link_protection(message, cfg):
             return
 
