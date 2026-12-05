@@ -176,7 +176,7 @@ async def dashboard_slash_command_check(interaction):
         else:
             await interaction.response.send_message(message, ephemeral=True)
         return False
-    premium_feature = {"SecurityTools": "security", "EventTools": "automation"}.get(module_name)
+    premium_feature = {"SecurityTools": "security"}.get(module_name)
     # Seasonal slash commands are available without a premium feature flag.
     if premium_feature and not guild_has_feature(guild_config(interaction.guild_id), premium_feature):
         message = "This Pro module requires an active Premium+ account linked to this server."
@@ -573,11 +573,9 @@ bot.assign_limited_verification_role = assign_limited_verification_role
 # Stats are stored per server and per user in data.json.
 data.setdefault("stats", {})
 data.setdefault("moderation_warnings", {})
-data.setdefault("giveaways", {})
 data.setdefault("daily_claims", {})
 data.setdefault("mod_cases", {})
 data.setdefault("suggestions", {})
-data.setdefault("events", {})
 data.setdefault("social_alert_seen", {})
 data.setdefault("polls", {})
 # Expose the shared persistent stats store to the dashboard for read-only metrics.
@@ -3886,58 +3884,6 @@ async def backup_command(interaction: discord.Interaction):
         await interaction.followup.send("The backup could not be sent. Check the file size and bot connection.", ephemeral=True)
 
 
-# ----------------------------- GIVEAWAY -----------------------------
-
-async def _giveaway_participants(message: discord.Message):
-    """Return unique non-bot participants who reacted with 🎉."""
-    entrants = {}
-    for reaction in message.reactions:
-        if str(reaction.emoji) == "🎉":
-            async for user in reaction.users():
-                if not user.bot:
-                    entrants[user.id] = user
-    return list(entrants.values())
-
-
-def _giveaway_embed(record, entrants=None):
-    description = record.get("description", "")
-    lines = []
-    if description:
-        lines.append(description[:1500])
-        lines.append("")
-    lines.extend([
-        f"**Preis:** {record.get('prize', 'Giveaway')}",
-        f"**Gewinner:** {record.get('winners', 1)}",
-        f"**Endet:** <t:{int(record.get('ends_at', time.time()))}:R>",
-    ])
-    if record.get("show_participants", False):
-        entrants = entrants or []
-        names = [f"• {discord.utils.escape_markdown(getattr(u, 'display_name', str(u)))}" for u in entrants[:20]]
-        if len(entrants) > 20:
-            names.append(f"… und {len(entrants) - 20} weitere")
-        participant_text = "\n".join(names) if names else "Noch keine Teilnehmer."
-        lines.extend(["", f"**Teilnehmer ({len(entrants)}):**", participant_text])
-    lines.extend(["", "Reagiere mit 🎉, um teilzunehmen!"])
-    return create_embed(title="🎉 GIVEAWAY", description="\n".join(lines)[:4000], color=discord.Color.gold())
-
-
-async def _refresh_giveaway_participants(payload):
-    if str(payload.emoji) != "🎉" or payload.guild_id is None or payload.user_id == bot.user.id:
-        return
-    record = data.setdefault("giveaways", {}).get(str(payload.message_id))
-    if not record or record.get("ended") or not record.get("show_participants", False):
-        return
-    channel = bot.get_channel(payload.channel_id)
-    if not isinstance(channel, discord.TextChannel):
-        return
-    try:
-        message = await channel.fetch_message(payload.message_id)
-        entrants = await _giveaway_participants(message)
-        await message.edit(embed=_giveaway_embed(record, entrants))
-    except (discord.Forbidden, discord.NotFound, discord.HTTPException):
-        pass
-
-
 async def _refresh_poll(payload: discord.RawReactionActionEvent):
     if payload.guild_id is None or (bot.user and payload.user_id == bot.user.id):
         return
@@ -4104,93 +4050,68 @@ async def _handle_reaction_role(payload: discord.RawReactionActionEvent, add: bo
 @bot.event
 async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
     await _handle_reaction_role(payload, add=True)
-    await _refresh_giveaway_participants(payload)
     await _refresh_poll(payload)
 
 
 @bot.event
 async def on_raw_reaction_remove(payload: discord.RawReactionActionEvent):
     await _handle_reaction_role(payload, add=False)
-    await _refresh_giveaway_participants(payload)
     await _refresh_poll(payload)
 
 
-async def _finish_giveaway(guild_id: int, channel_id: int, message_id: int, winners_count: int, prize: str):
-    try:
-        await asyncio.sleep(1)
-        record = data.get("giveaways", {}).get(str(message_id))
-        if not record:
-            return
-        wait_seconds = max(0, float(record.get("ends_at", time.time())) - time.time())
-        await asyncio.sleep(wait_seconds)
-        guild = bot.get_guild(guild_id)
-        channel = guild.get_channel(channel_id) if guild else None
-        if not isinstance(channel, discord.TextChannel):
-            return
-        try:
-            message = await channel.fetch_message(message_id)
-        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-            return
-        entrants = await _giveaway_participants(message)
-        winners = random.sample(entrants, min(winners_count, len(entrants))) if entrants else []
-        record["ended"] = True
-        record["winners"] = [u.id for u in winners]
-        save_json(DATA_FILE, data)
-        try:
-            await message.edit(embed=_giveaway_embed(record, entrants))
-        except discord.HTTPException:
-            pass
-        if winners:
-            await channel.send(f"🎉 Giveaway beendet! Preis: **{prize}** — Gewinner: {', '.join(u.mention for u in winners)}")
-        else:
-            await channel.send(f"Giveaway for **{prize}** has ended. There were no valid participants.")
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        print(f"Giveaway task error: {type(exc).__name__}: {exc}")
-
-
-@bot.tree.command(name="giveaway-start", description="Start a giveaway with a duration in days")
-@app_commands.checks.has_permissions(manage_guild=True)
-@app_commands.describe(
-    preis="Zu gewinnender Preis",
-    tage="Laufzeit in Tagen (1–365)",
-    beschreibung="Optionale Beschreibung des Giveaways",
-    gewinner="Anzahl der Gewinner (1–10)",
-    teilnehmer_anzeigen="Teilnehmerliste in der Giveaway-Nachricht anzeigen",
-)
-async def giveaway_start(
-    interaction: discord.Interaction,
-    preis: str,
-    tage: app_commands.Range[int, 1, 365],
-    beschreibung: str = "",
-    gewinner: app_commands.Range[int, 1, 10] = 1,
-    teilnehmer_anzeigen: bool = False,
-):
-    if interaction.guild_id is None or interaction.channel is None:
-        await interaction.response.send_message("This command can only be used in a server.", ephemeral=True)
-        return
-    await interaction.response.send_message("Giveaway wird erstellt …", ephemeral=True)
-    ends_at = time.time() + tage * 86400
-    record = {
-        "guild_id": interaction.guild_id,
-        "channel_id": interaction.channel_id,
-        "ends_at": ends_at,
-        "winners": gewinner,
-        "prize": preis[:200],
-        "description": beschreibung[:1500],
-        "show_participants": teilnehmer_anzeigen,
-        "ended": False,
-    }
-    message = await interaction.channel.send(embed=_giveaway_embed(record, []))
-    await message.add_reaction("🎉")
-    data.setdefault("giveaways", {})[str(message.id)] = record
-    save_json(DATA_FILE, data)
-    asyncio.create_task(_finish_giveaway(interaction.guild_id, interaction.channel_id, message.id, gewinner, preis[:200]))
-    await interaction.followup.send(f"Giveaway gestartet: {message.jump_url}", ephemeral=True)
-
-
 # ----------------------------- SOCIAL LINKS -----------------------------
+
+@bot.tree.command(name="wheel-spin", description="Dreht das aktive IronWolf-Glücksrad")
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(administrator=True)
+@app_commands.describe(rad_id="Optionale ID oder URL-Kennung des Glücksrads")
+async def wheel_spin(interaction: discord.Interaction, rad_id: str = ""):
+    if interaction.guild_id is None:
+        await interaction.response.send_message("Dieser Befehl funktioniert nur auf einem Discord-Server.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    base_url = os.getenv("GIVEAWAY_TOOL_URL", "https://ironwolf-giveaway.up.railway.app").rstrip("/")
+    secret = os.getenv("DASHBOARD_SECRET_KEY", "")
+    if not secret:
+        await interaction.followup.send("Die interne Verbindung zum IronWolf Glücksrad ist nicht konfiguriert.", ephemeral=True)
+        return
+    payload = json.dumps({
+        "guildId": str(interaction.guild_id),
+        "wheelId": rad_id.strip(),
+        "userId": str(interaction.user.id),
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        base_url + "/api/discord/spin",
+        data=payload,
+        headers={"Content-Type": "application/json", "X-IronWolf-Internal-Key": secret},
+        method="POST",
+    )
+    def send_spin_request():
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                return json.loads(exc.read().decode("utf-8"))
+            except (ValueError, OSError):
+                return {"error": "Die Ziehung konnte nicht abgeschlossen werden."}
+    try:
+        result = await asyncio.to_thread(send_spin_request)
+    except Exception as exc:
+        print(f"[WHEEL] Discord spin request failed: {type(exc).__name__}: {exc}", flush=True)
+        await interaction.followup.send("Das Glücksrad ist momentan nicht erreichbar. Bitte versuche es später erneut.", ephemeral=True)
+        return
+    if not result.get("result"):
+        await interaction.followup.send("❌ " + str(result.get("error", "Die Ziehung ist fehlgeschlagen."))[:1500], ephemeral=True)
+        return
+    winner = discord.utils.escape_markdown(str(result["result"].get("text", "Unbekannt")))
+    title = discord.utils.escape_markdown(str(result.get("wheel", {}).get("title", "IronWolf Glücksrad")))
+    await interaction.followup.send(
+        f"🎡 **{title}** wurde gedreht!\n🏆 Gewinner: **{winner}**",
+        ephemeral=False,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+
 
 @bot.tree.command(name="social-set", description="Save a social media link for this server")
 @app_commands.checks.has_permissions(manage_guild=True)
@@ -4968,51 +4889,6 @@ async def suggestion_channel_set(interaction: discord.Interaction, kanal: discor
     guild_config(interaction.guild_id)["suggestion_channel"] = kanal.id
     save_json(CONFIG_FILE, config)
     await interaction.response.send_message(f"Suggestions will be posted in {kanal.mention}.", ephemeral=True)
-
-
-@bot.tree.command(name="event-create", description="Publish a community event")
-@app_commands.checks.has_permissions(manage_events=True)
-@app_commands.describe(titel="Kurzer Event-Titel", datum="Datum und Uhrzeit mit Zeitzone", beschreibung="Details zur Veranstaltung")
-async def event_create(interaction: discord.Interaction, titel: str, datum: str, beschreibung: str):
-    if interaction.guild is None or not isinstance(interaction.channel, discord.TextChannel):
-        await interaction.response.send_message("This command only works in a server text channel.", ephemeral=True)
-        return
-    titel = str(titel).strip()
-    datum = str(datum).strip()
-    beschreibung = str(beschreibung).strip()
-    if not titel or len(titel) > 250 or not datum or len(datum) > 200 or not beschreibung or len(beschreibung) > 3000:
-        await interaction.response.send_message("Please provide a title (max 250 characters), date (max 200), and description (max 3000).", ephemeral=True)
-        return
-    await interaction.response.defer(ephemeral=True, thinking=True)
-    embed = create_embed(
-        title="📅 " + discord.utils.escape_markdown(titel),
-        description=f"**When:** {discord.utils.escape_markdown(datum)}\n\n{discord.utils.escape_markdown(beschreibung)}\n\nReact with 📅 if you would like to attend.",
-        color=discord.Color.blurple(),
-    )
-    msg = None
-    try:
-        msg = await interaction.channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-        await msg.add_reaction("📅")
-    except (discord.Forbidden, discord.HTTPException) as exc:
-        if msg is not None:
-            try:
-                await msg.delete()
-            except (discord.Forbidden, discord.HTTPException):
-                pass
-        print(f"[EVENTS] Could not publish event in guild {interaction.guild_id}: {type(exc).__name__}: {exc}", flush=True)
-        await interaction.followup.send("The event could not be published. Check channel permissions and try again.", ephemeral=True)
-        return
-    data.setdefault("events", {}).setdefault(str(interaction.guild_id), []).append({
-        "message_id": msg.id,
-        "channel_id": interaction.channel_id,
-        "title": titel,
-        "date": datum,
-        "created_by": interaction.user.id,
-        "participant_ids": [],
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    })
-    save_json(DATA_FILE, data)
-    await interaction.followup.send(f"Event published: {msg.jump_url}", ephemeral=True)
 
 
 @bot.tree.command(name="ticket-stats", description="Show support ticket statistics")
@@ -7082,7 +6958,7 @@ async def build_bot_welcome_embeds(guild: discord.Guild):
         description=(
             f"Welcome to **{discord.utils.escape_markdown(guild.name)}**! I'm IronWolf, your server management and community assistant.\n\n"
             "**What I can do:** member registration, welcome messages, tickets, moderation, anti-raid and anti-nuke protection, "
-            "verification, reaction roles, polls, suggestions, events, statistics, temporary voice channels, giveaways, "
+            "verification, reaction roles, polls, suggestions, statistics, temporary voice channels, "
             "economy features, backups and more. Available features depend on your server setup and permissions.\n\n"
             "Use **/** in Discord to explore slash commands. The command directory is included below."
         ),
@@ -9028,7 +8904,6 @@ async def enforce_premium_nicknames_on_all_servers():
 
 # ---------------------- IRONWOLF FEATURES (INLINE) ----------------------
 AKTEN = data_path("akten.json")
-EVENTS = data_path("ironwolf_events.json")
 SECURITY = data_path("security_state.json")
 SERVER_LOGS = data_path("server_logs.json")
 
@@ -9136,43 +9011,6 @@ class SecurityTools(commands.Cog):
         channel = interaction.guild.get_channel(cfg.get("log_channel_id")) if cfg.get("log_channel_id") else None
         await interaction.response.send_message(f"Anti-Raid: {'AN' if cfg.get('anti_raid_enabled', True) else 'AUS'}\nSchwelle: {cfg.get('raid_threshold', 8)} Beitritte/20 Sekunden\nLogkanal: {channel.mention if channel else 'Nicht konfiguriert'}", ephemeral=True)
 
-class EventTools(commands.Cog):
-    def __init__(self, bot): self.bot = bot
-
-    @app_commands.command(name="create-event", description="Creates and publishes a server event")
-    @app_commands.guild_only()
-    @admin()
-    async def event_create(self, interaction: discord.Interaction, titel: str, zeit: str, kanal: discord.TextChannel, beschreibung: str = ""):
-        try: start = datetime.strptime(zeit.strip(), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
-        except ValueError:
-            await interaction.response.send_message("Zeitformat: JJJJ-MM-TT HH:MM (UTC).", ephemeral=True); return
-        if start <= datetime.now(timezone.utc):
-            await interaction.response.send_message("Das Event muss in der Zukunft liegen.", ephemeral=True); return
-        db = read(EVENTS, {})
-        record = {"title": titel[:200], "description": beschreibung[:1500], "starts_at": start.isoformat(), "channel_id": kanal.id, "created_by": interaction.user.id}
-        db.setdefault(str(interaction.guild_id), []).append(record); write(EVENTS, db)
-        embed = discord.Embed(title=f"📅 {record['title']}", description=record["description"] or "Keine weiteren Details.", color=discord.Color.green())
-        embed.add_field(name="Beginn", value=f"<t:{int(start.timestamp())}:F> · <t:{int(start.timestamp())}:R>")
-        try: await kanal.send(embed=embed)
-        except discord.Forbidden:
-            await interaction.response.send_message("Event gespeichert, aber im Zielkanal fehlen Senderechte.", ephemeral=True); return
-        await interaction.response.send_message(f"Event saved and posted in {kanal.mention}.", ephemeral=True)
-
-    @app_commands.command(name="events", description="Listet kommende IronWolf-Events")
-    @app_commands.guild_only()
-    async def events_list(self, interaction: discord.Interaction):
-        items = []
-        for r in read(EVENTS, {}).get(str(interaction.guild_id), []):
-            try:
-                start = datetime.fromisoformat(r["starts_at"])
-                if start > datetime.now(timezone.utc): items.append((start, r))
-            except (KeyError, TypeError, ValueError): pass
-        items.sort(key=lambda x: x[0])
-        if not items:
-            await interaction.response.send_message("No upcoming events saved.", ephemeral=True); return
-        lines = [f"• **{discord.utils.escape_markdown(r['title'])}** — <t:{int(t.timestamp())}:F>" for t, r in items[:10]]
-        await interaction.response.send_message(embed=discord.Embed(title="📅 Kommende Events", description="\n".join(lines), color=discord.Color.green()), ephemeral=True)
-
 class ControlTools(commands.Cog):
     def __init__(self, bot): self.bot = bot
 
@@ -9190,7 +9028,7 @@ class ControlTools(commands.Cog):
     @app_commands.guild_only()
     @admin()
     async def control_data(self, interaction: discord.Interaction):
-        paths = [AKTEN, EVENTS, SECURITY, data_path("config.json"), data_path("data.json"), data_path("economy.json")]
+        paths = [AKTEN, SECURITY, data_path("config.json"), data_path("data.json"), data_path("economy.json")]
         await interaction.response.send_message("**Datenstatus**\n" + "\n".join(f"{p.name}: {'vorhanden' if p.exists() else 'noch nicht erstellt'}" for p in paths), ephemeral=True)
 
 class ServerLogs(commands.Cog):
@@ -9933,7 +9771,6 @@ async def _run_developerbuild(ctx, allow_any_server=True):
         ]),
         ("🎉 COMMUNITY & ENGAGEMENT", [
             ("text", "🏆・levels-and-leaderboard", "Community levels, XP and leaderboards."),
-            ("text", "🎁・giveaways", "Community giveaways and prize announcements."),
             ("text", "📅・events-and-schedule", "Events, activities and community schedule."),
             ("text", "💡・suggestions", "Share and vote on community suggestions."),
             ("text", "📊・server-statistics", "Community statistics and milestones."),
@@ -10976,7 +10813,6 @@ async def on_ready():
             await bot.add_cog(PlayerFiles(bot))
             await bot.add_cog(TeamTools(bot))
             await bot.add_cog(SecurityTools(bot))
-            await bot.add_cog(EventTools(bot))
             await bot.add_cog(ControlTools(bot))
             await bot.add_cog(ServerLogs(bot))
             bot._ironwolf_features_loaded = True
@@ -11061,17 +10897,6 @@ async def on_ready():
         except Exception as exc:
             print(f"Could not load economy extension: {type(exc).__name__}: {exc}", flush=True)
 
-
-    # Resume giveaway timers saved in data.json after a reconnect/restart.
-    if not getattr(bot, "_giveaways_resumed", False):
-        bot._giveaways_resumed = True
-        for message_id, record in data.setdefault("giveaways", {}).items():
-            if record.get("ended"):
-                continue
-            try:
-                asyncio.create_task(_finish_giveaway(int(record["guild_id"]), int(record["channel_id"]), int(message_id), int(record.get("winners", 1)), str(record.get("prize", "Giveaway"))))
-            except (KeyError, TypeError, ValueError):
-                pass
 
     # Restore role/link buttons created from the dashboard message builder.
     for guild_id, cfg in config.items():
