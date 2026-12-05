@@ -934,7 +934,7 @@ def guild_config(guild_id):
     return cfg
 
 
-SUPPORTED_BOT_LANGUAGES = {"en", "de", "cs", "fr", "es"}
+SUPPORTED_BOT_LANGUAGES = {"en", "de"}
 BOT_TRANSLATIONS = {
     "de": {
         "This command has been disabled for this server in the web dashboard.": "Dieser Befehl wurde für diesen Server im Dashboard deaktiviert.",
@@ -1973,12 +1973,13 @@ class TicketMemberSelectView(discord.ui.View):
 
 
 class TicketControlView(discord.ui.View):
-    def __init__(self, claimed: bool = False):
+    def __init__(self, claimed: bool = False, guild_id=None):
         super().__init__(timeout=None)
+        language = server_language(guild_id) if guild_id is not None else "en"
 
         # Put the close action first so it is immediately visible at the top of the ticket.
         close_button = discord.ui.Button(
-            label="Close Ticket",
+            label="Ticket schließen" if language == "de" else "Close Ticket",
             style=discord.ButtonStyle.danger,
             emoji="🔒",
             custom_id="ticket:close",
@@ -1988,7 +1989,7 @@ class TicketControlView(discord.ui.View):
         self.add_item(close_button)
 
         claim_button = discord.ui.Button(
-            label="Claim",
+            label="Übernehmen" if language == "de" else "Claim",
             style=discord.ButtonStyle.success,
             emoji="🐺",
             custom_id="ticket:claim",
@@ -1998,7 +1999,7 @@ class TicketControlView(discord.ui.View):
         self.add_item(claim_button)
 
         release_button = discord.ui.Button(
-            label="Release",
+            label="Freigeben" if language == "de" else "Release",
             style=discord.ButtonStyle.secondary,
             emoji="↩️",
             custom_id="ticket:release",
@@ -2006,6 +2007,16 @@ class TicketControlView(discord.ui.View):
         )
         release_button.callback = self.release
         self.add_item(release_button)
+
+        request_close_button = discord.ui.Button(
+            label="Schließung beantragen" if language == "de" else "Request Closure",
+            style=discord.ButtonStyle.danger,
+            emoji="📩",
+            custom_id="ticket:request_close",
+            row=0,
+        )
+        request_close_button.callback = self.request_close
+        self.add_item(request_close_button)
 
         add_button = discord.ui.Button(
             label="Add User",
@@ -2180,6 +2191,29 @@ class TicketControlView(discord.ui.View):
             "🚩 Ticket marked as **Priority**." if is_priority else "Ticket priority removed.",
             ephemeral=True,
         )
+
+    async def request_close(self, interaction: discord.Interaction):
+        meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
+        language = server_language(interaction.guild_id)
+        if not meta:
+            await interaction.response.send_message("Ticketdaten nicht gefunden." if language == "de" else "Ticket data not found.", ephemeral=True)
+            return
+        if interaction.user.id != meta.get("owner_id") and not is_support(interaction.user, meta, interaction.guild):
+            await interaction.response.send_message("Nur der Ticket-Ersteller oder das Support-Team kann eine Schließung beantragen." if language == "de" else "Only the ticket creator or support team can request closure.", ephemeral=True)
+            return
+        if meta.get("close_requested"):
+            await interaction.response.send_message("Die Schließung wurde bereits beantragt." if language == "de" else "A closure has already been requested.", ephemeral=True)
+            return
+        meta["close_requested"] = True
+        meta["close_requested_by"] = interaction.user.id
+        save_json(DATA_FILE, data)
+        support_role_id = meta.get("support_role_id") or guild_config(interaction.guild_id).get("support_role")
+        support_role = interaction.guild.get_role(support_role_id) if support_role_id else None
+        message = (f"📩 **Schließung beantragt**\n{interaction.user.mention} möchte dieses Ticket schließen. Das Support-Team kann es über 🔒 Ticket schließen."
+                   if language == "de" else
+                   f"📩 **Closure requested**\n{interaction.user.mention} has requested to close this ticket. Support staff can use 🔒 Close Ticket.")
+        await interaction.channel.send(message, allowed_mentions=discord.AllowedMentions(users=[interaction.user], roles=[support_role] if support_role else [], everyone=False))
+        await interaction.response.send_message("Dein Schließungsantrag wurde an das Support-Team gesendet." if language == "de" else "Your closure request has been sent to the support team.", ephemeral=True)
 
     async def close(self, interaction: discord.Interaction):
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
