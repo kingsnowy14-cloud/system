@@ -12908,7 +12908,7 @@ async def _ironwolf_service_status_loop():
 
             # One-time clean rebuild: remove the old status posts, then publish
             # exactly three fresh embeds (Bot + Dashboard, QR, Events/Giveaways).
-            if not data.get("ironwolf_status_messages_rebuilt_v2"):
+            if not data.get("ironwolf_status_messages_rebuilt_v3"):
                 stale_ids = set()
                 stale_ids.update(
                     int(value) for value in message_ids.values()
@@ -12932,7 +12932,7 @@ async def _ironwolf_service_status_loop():
                     except (discord.NotFound, discord.Forbidden, ValueError, TypeError):
                         pass
                 message_ids = {}
-                data["ironwolf_status_messages_rebuilt_v2"] = True
+                data["ironwolf_status_messages_rebuilt_v3"] = True
                 save_json(DATA_FILE, data)
                 print(
                     f"[SYSTEM STATUS] Removed old status posts in channel {_IRONWOLF_STATUS_CHANNEL_ID}; rebuilding cleanly.",
@@ -12940,13 +12940,33 @@ async def _ironwolf_service_status_loop():
                 )
 
             for key, embed in status_embeds:
-                message = await channel.send(
-                    embed=embed,
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
+                message = None
+                message_id = message_ids.get(key)
+                if message_id:
+                    try:
+                        message = await channel.fetch_message(int(message_id))
+                    except (discord.NotFound, ValueError, TypeError):
+                        message = None
+
+                if message is None:
+                    message = await channel.send(
+                        embed=embed,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    action = "Published fresh"
+                else:
+                    await message.edit(
+                        content=None,
+                        embed=embed,
+                        attachments=[],
+                        view=None,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    action = "Updated"
+
                 message_ids[key] = message.id
                 print(
-                    f"[SYSTEM STATUS] Published fresh {key} status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
+                    f"[SYSTEM STATUS] {action} {key} status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
                     flush=True,
                 )
 
