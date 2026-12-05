@@ -4071,16 +4071,16 @@ async def on_interaction(interaction: discord.Interaction):
         return
     action, wheel_id = parts[1], parts[2]
     if interaction.guild_id is None:
-        await interaction.response.send_message("Dieses Gewinnspiel funktioniert nur auf dem zugehörigen Discord-Server.", ephemeral=True)
+        await interaction.response.send_message("This giveaway only works on its associated Discord server.", ephemeral=True)
         return
     if action == "end" and not interaction.user.guild_permissions.administrator:
-        await interaction.response.send_message("⛔ Nur ein Administrator dieses Servers darf das Gewinnspiel vorzeitig beenden und auslosen.", ephemeral=True)
+        await interaction.response.send_message("⛔ Only a server administrator can end this giveaway early and draw the winners.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
     base_url = os.getenv("GIVEAWAY_TOOL_URL", "https://ironwolf-giveaway.up.railway.app").rstrip("/")
     secret = os.getenv("DASHBOARD_SECRET_KEY", "")
     if not secret:
-        await interaction.followup.send("Die Verbindung zum IronWolf Glücksrad ist momentan nicht verfügbar.", ephemeral=True)
+        await interaction.followup.send("The connection to the IronWolf Giveaway Wheel is currently unavailable.", ephemeral=True)
         return
     user = interaction.user
     payload_data = {
@@ -4110,7 +4110,7 @@ async def on_interaction(interaction: discord.Interaction):
             try:
                 return json.loads(exc.read().decode("utf-8"))
             except (ValueError, OSError):
-                return {"error": "Die Anfrage konnte nicht verarbeitet werden."}
+                return {"error": "The request could not be processed."}
         except Exception as exc:
             return {"error": f"Verbindung fehlgeschlagen: {type(exc).__name__}"}
 
@@ -4119,20 +4119,20 @@ async def on_interaction(interaction: discord.Interaction):
         if action == "join":
             wheel = result.get("wheel") or {}
             await interaction.followup.send(
-                f"🎟️ **Du bist dabei!** Deine Teilnahme für **{discord.utils.escape_markdown(str(wheel.get('title', 'das Gewinnspiel')))}** wurde registriert. Viel Glück! 🍀",
+                f"🎟️ **You're in!** Your entry for **{discord.utils.escape_markdown(str(wheel.get('title', 'the giveaway')))}** has been registered. Good luck! 🍀",
                 ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
         else:
             wheel = result.get("wheel") or {}
             await interaction.followup.send(
-                f"🏁 **{discord.utils.escape_markdown(str(wheel.get('title', 'Das Gewinnspiel')))}** wurde beendet. Die Gewinnerbekanntgabe wurde im Gewinnspiel-Kanal veröffentlicht.",
+                f"🏁 **{discord.utils.escape_markdown(str(wheel.get('title', 'The giveaway')))}** has ended. The winner announcement has been posted in the giveaway channel.",
                 ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
     else:
         await interaction.followup.send(
-            "ℹ️ " + str(result.get("error", "Die Aktion konnte nicht abgeschlossen werden."))[:1500],
+            "ℹ️ " + str(result.get("error", "The action could not be completed."))[:1500],
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -4140,19 +4140,19 @@ async def on_interaction(interaction: discord.Interaction):
 
 # ----------------------------- SOCIAL LINKS -----------------------------
 
-@bot.tree.command(name="wheel-spin", description="Dreht das aktive IronWolf-Glücksrad")
+@bot.tree.command(name="wheel-spin", description="Spin the active IronWolf giveaway wheel")
 @app_commands.guild_only()
 @app_commands.checks.has_permissions(administrator=True)
-@app_commands.describe(rad_id="Optionale ID oder URL-Kennung des Glücksrads")
+@app_commands.describe(rad_id="Optional giveaway wheel ID or URL slug")
 async def wheel_spin(interaction: discord.Interaction, rad_id: str = ""):
     if interaction.guild_id is None:
-        await interaction.response.send_message("Dieser Befehl funktioniert nur auf einem Discord-Server.", ephemeral=True)
+        await interaction.response.send_message("This command can only be used in a Discord server.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
     base_url = os.getenv("GIVEAWAY_TOOL_URL", "https://ironwolf-giveaway.up.railway.app").rstrip("/")
     secret = os.getenv("DASHBOARD_SECRET_KEY", "")
     if not secret:
-        await interaction.followup.send("Die interne Verbindung zum IronWolf Glücksrad ist nicht konfiguriert.", ephemeral=True)
+        await interaction.followup.send("The internal connection to the IronWolf Giveaway Wheel is not configured.", ephemeral=True)
         return
     payload = json.dumps({
         "guildId": str(interaction.guild_id),
@@ -4173,12 +4173,12 @@ async def wheel_spin(interaction: discord.Interaction, rad_id: str = ""):
             try:
                 return json.loads(exc.read().decode("utf-8"))
             except (ValueError, OSError):
-                return {"error": "Die Ziehung konnte nicht abgeschlossen werden."}
+                return {"error": "The draw could not be completed."}
     try:
         result = await asyncio.to_thread(send_spin_request)
     except Exception as exc:
         print(f"[WHEEL] Discord spin request failed: {type(exc).__name__}: {exc}", flush=True)
-        await interaction.followup.send("Das Glücksrad ist momentan nicht erreichbar. Bitte versuche es später erneut.", ephemeral=True)
+        await interaction.followup.send("The giveaway wheel is currently unavailable. Please try again later.", ephemeral=True)
         return
     if not result.get("result"):
         await interaction.followup.send("❌ " + str(result.get("error", "Die Ziehung ist fehlgeschlagen."))[:1500], ephemeral=True)
@@ -4186,7 +4186,7 @@ async def wheel_spin(interaction: discord.Interaction, rad_id: str = ""):
     winner = discord.utils.escape_markdown(str(result["result"].get("text", "Unbekannt")))
     title = discord.utils.escape_markdown(str(result.get("wheel", {}).get("title", "IronWolf Glücksrad")))
     await interaction.followup.send(
-        f"🎡 **{title}** wurde gedreht!\n🏆 Gewinner: **{winner}**",
+        f"🎡 **{title}** has been spun!\n🏆 Winner: **{winner}**",
         ephemeral=False,
         allowed_mentions=discord.AllowedMentions.none(),
     )
