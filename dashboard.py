@@ -909,7 +909,6 @@ body.iw-home-page .hero{border-color:rgba(70,220,255,.38)!important;box-shadow:0
         + ('' if team_only_page else ('<a class="nav-server" href="/">🎮 Switch Server</a>' if logged_in else ''))
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '?section=general">⚙️ Settings</a>' if logged_in and match and not team_only_page else '')
         + ('<a class="nav-server" href="/guild/' + match.group(1) + '/security-center">🛡️ Security Center</a>' if logged_in and match and not team_only_page else '')
-        + ('<a class="nav-server" href="https://ironwolf-giveaway.up.railway.app/">🎡 Glücksrad</a>' if logged_in and not team_only_page else '')
         + ('<a class="nav-admin-premium" href="/premium">👑 Premium Admin</a>' if logged_in and is_premium_admin and not team_only_page else '')
         + ('<form class="nav-language-switch" method="post" action="/dashboard-language" aria-label="Dashboard language">' + _csrf_field() + '<input type="hidden" name="next" value="' + html.escape(request.full_path.rstrip("?"), quote=True) + '"><span class="nav-language-label">LANGUAGE</span><button type="submit" name="language" value="en" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "en" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "en" else '') + '>ENGLISH</button><button type="submit" name="language" value="de" aria-pressed="' + ('true' if session.get("dashboard_language", "en") == "de" else 'false') + '"' + (' class="active"' if session.get("dashboard_language", "en") == "de" else '') + '>DEUTSCH</button></form>' if logged_in else '')
         + ('<div class="cursor-controls"><label class="cursor-picker-label" for="iw-cursor-choice">✦ Cursor <select id="iw-cursor-choice" data-no-search aria-label="Cursor style"><option value="default">Standard-Cursor</option><option value="wolf">Alpha Wolf</option><option value="direwolf">Direwolf</option><option value="cyberwolf">Cyber Wolf</option><option value="skeleton">Phantom</option><option value="tree">Neon Forest</option><option value="flame">Inferno</option></select></label><label class="cursor-size-label" for="iw-cursor-size">Size <input id="iw-cursor-size" type="range" min="24" max="88" step="2" value="48" aria-label="Cursor-Größe"><output id="iw-cursor-size-value" for="iw-cursor-size">48 px</output></label></div>' if logged_in and not team_only_page else '')
@@ -1597,6 +1596,7 @@ input::placeholder,textarea::placeholder{{color:#9eb4d0!important;}}
  
 {home_motion_css}
 /* Unified IronWolf design system: one palette, one surface language, one control style. */
+.top-nav .nav-language-switch{{gap:4px;padding:3px;border-radius:10px}}.top-nav .nav-language-label{{font-size:8px;padding:0 3px}}.top-nav .nav-language-switch button{{padding:6px 9px;min-width:72px;font-size:9px;letter-spacing:.15px;border-radius:7px}}.iw-dual-tool-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;max-width:760px;border:1px solid rgba(114,199,255,.28);border-radius:16px;overflow:hidden;background:rgba(9,18,32,.5)}}.iw-dual-tool-card{{border:0!important;border-radius:0!important;box-shadow:none!important;min-width:0}}.iw-dual-tool-card+.iw-dual-tool-card{{border-left:1px solid rgba(114,199,255,.22)!important}}@media(max-width:620px){{.iw-dual-tool-grid{{grid-template-columns:1fr}}.iw-dual-tool-card+.iw-dual-tool-card{{border-left:0!important;border-top:1px solid rgba(114,199,255,.22)!important}}}}
 :root{{
   --iw-surface:var(--panel,#101d31);
   --iw-surface-raised:var(--panel2,#172842);
@@ -5363,27 +5363,24 @@ body:has(.iw-site-corner) .iw-site-corner{display:none!important}
 def index():
     # Keep the language selected by the user when returning to the dashboard home.
     events_giveaways_module = (
-        '<section class="iw-category" aria-labelledby="events-giveaways-heading">'
+        '<section class="iw-category iw-combined-tools" aria-labelledby="community-tools-heading">'
         '<div class="iw-heading"><div><span class="iw-kicker">IRONWOLF MODULE</span>'
-        '<h2 id="events-giveaways-heading">🎉 Events / Giveaways</h2>'
-        '<p>Plan events, schedule giveaways, and manage winners.</p></div></div>'
-        '<div class="iw-card-grid"><a class="iw-module-card" href="https://ironwolf-giveaway.up.railway.app/" '
+        '<h2 id="community-tools-heading">🧩 Community Tools</h2>'
+        '<p>Open your event tools or create QR codes from one compact, combined panel.</p></div></div>'
+        '<div class="iw-card-grid iw-dual-tool-grid">'
+        '<a class="iw-module-card iw-dual-tool-card" href="https://ironwolf-giveaway.up.railway.app/" '
         'target="_blank" rel="noopener noreferrer" aria-label="Open Events and Giveaways">'
         '<span class="iw-icon" aria-hidden="true">🎟️</span><span><strong>Events / Giveaways</strong>'
-        '<small>Open the Giveaway Tool, event planner, and calendar.</small></span>'
-        '<span class="iw-arrow" aria-hidden="true">↗</span></a></div></section>'
-    )
-    qr_code_module = (
-        '<section class="iw-category" aria-labelledby="qr-code-heading">'
-        '<div class="iw-heading"><div><span class="iw-kicker">IRONWOLF MODULE</span>'
-        '<h2 id="qr-code-heading">📱 QR-Code Generator</h2>'
-        '<p>Create custom QR codes with transparent backgrounds.</p></div></div>'
-        '<div class="iw-card-grid"><a class="iw-module-card" href="https://ironwolf-qrcode.up.railway.app/" '
-        'target="_blank" rel="noopener noreferrer" aria-label="Open IronWolf QR-Code Generator">'
+        '<small>Event planner, scheduled giveaways, and calendar.</small></span>'
+        '<span class="iw-arrow" aria-hidden="true">↗</span></a>'
+        '<a class="iw-module-card iw-dual-tool-card" href="https://ironwolf-qrcode.up.railway.app/" '
+        'target="_blank" rel="noopener noreferrer" aria-label="Open QR-Code Generator">'
         '<span class="iw-icon" aria-hidden="true">▦</span><span><strong>QR-Code Generator</strong>'
-        '<small>Open the IronWolf QR website and create your own QR codes.</small></span>'
-        '<span class="iw-arrow" aria-hidden="true">↗</span></a></div></section>'
+        '<small>Create custom QR codes with transparent backgrounds.</small></span>'
+        '<span class="iw-arrow" aria-hidden="true">↗</span></a>'
+        '</div></section>'
     )
+    qr_code_module = ""
     login = _require_login()
     if login:
         body = """<section class="card hero"><span class="pill">CONTROL CENTER</span><h1 style="margin-top:16px">Dein Server. Deine Regeln.</h1>
