@@ -13113,7 +13113,7 @@ def ironwolf_search():
             response.raise_for_status()
             source = response.text
             blocks = re.findall(
-                r'<div[^>]*class="[^"]*result[^"]*"[^>]*>(.*?)</div>\\s*</div>',
+                r'<div[^>]*class="[^"]*result[^"]*"[^>]*>(.*?)</div>\s*</div>',
                 source, re.IGNORECASE | re.DOTALL
             )
             for block in blocks:
@@ -13131,7 +13131,7 @@ def ironwolf_search():
                 if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                     continue
                 title = re.sub(r"<[^>]+>", "", link_match.group(2))
-                title = html.unescape(re.sub(r"\\s+", " ", title)).strip()
+                title = html.unescape(re.sub(r"\s+", " ", title)).strip()
                 snippet_match = re.search(
                     r'class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|td|div)>',
                     block, re.IGNORECASE | re.DOTALL
@@ -13139,7 +13139,7 @@ def ironwolf_search():
                 snippet = ""
                 if snippet_match:
                     snippet = html.unescape(re.sub(r"<[^>]+>", "", snippet_match.group(1)))
-                    snippet = re.sub(r"\\s+", " ", snippet).strip()
+                    snippet = re.sub(r"\s+", " ", snippet).strip()
                 if title:
                     results.append((title[:300], href, snippet[:700]))
                 if len(results) >= 20:
