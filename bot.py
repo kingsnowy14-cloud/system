@@ -12370,12 +12370,12 @@ async def ironwolf_events_giveaways_announcement_on_ready():
 
 # ----------------------- IRONWOLF PROMOTION -----------------------
 _IRONWOLF_PROMO_CHANNEL_ID = 1566235044631027874
-_IRONWOLF_PROMO_INTERVAL_SECONDS = 2 * 60 * 60
+_IRONWOLF_PROMO_MESSAGE_KEY = "ironwolf_promo_message"
 _IRONWOLF_PROMO_MESSAGE = """# 🐺 WELCOME TO IRONWOLF – YOUR VISION, OUR CREATION! 🚀
 
 💻 **Looking for a professional Discord server, a custom bot, or a reliable recording system? We've got you covered!**
 
-At **IRONWOLF**, we turn your ideas into reality. Whether you're starting a new Discord community or upgrading your existing one, our team delivers solutions tailored to your needs.
+At **IRONWOLF**, we turn your ideas into reality. Whether you're starting a new Discord community or upgrading an existing one, our team delivers solutions tailored to your needs.
 
 ## 🛠️ WHAT WE OFFER
 
@@ -12403,6 +12403,12 @@ Want to check out our own recording platform?
 
 [➜ Visit KINGRECORDING](https://kingrecording.up.railway.app)
 
+## 🔳 IRONWOLF QR CODE
+
+Want a quick and easy QR code?
+
+[➜ Visit our IRONWOLF QR Code Generator](https://ironwolf-qrcode.up.railway.app/)
+
 ## 🌐 JOIN OUR COMMUNITY
 
 Have questions, need support, or want to request a custom project?
@@ -12414,48 +12420,67 @@ Have questions, need support, or want to request a custom project?
 🔥 **IRONWOLF × KINGRECORDING – WE BUILD, YOU DECIDE!** 🚀"""
 
 
-async def ironwolf_promo_loop():
-    """Post the configured IRONWOLF promotion every two hours in one channel."""
+async def publish_ironwolf_promo_once():
+    """Replace the old repeating promotion with one persistent channel message."""
     await bot.wait_until_ready()
-    while not bot.is_closed():
-        await asyncio.sleep(_IRONWOLF_PROMO_INTERVAL_SECONDS)
-        try:
-            channel = await bot.fetch_channel(_IRONWOLF_PROMO_CHANNEL_ID)
-            if not isinstance(channel, (discord.TextChannel, discord.Thread)):
-                print(
-                    f"[IRONWOLF PROMO] Channel {_IRONWOLF_PROMO_CHANNEL_ID} is not a text channel.",
-                    flush=True,
-                )
+    try:
+        channel = await bot.fetch_channel(_IRONWOLF_PROMO_CHANNEL_ID)
+        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+            print(f"[IRONWOLF PROMO] Channel {_IRONWOLF_PROMO_CHANNEL_ID} is not a text channel.", flush=True)
+            return
+
+        saved = data.get(_IRONWOLF_PROMO_MESSAGE_KEY, {})
+        saved_message_id = saved.get("message_id") if isinstance(saved, dict) else None
+        existing_message = None
+        if saved_message_id:
+            try:
+                existing_message = await channel.fetch_message(int(saved_message_id))
+            except (TypeError, ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+                existing_message = None
+
+        # Delete older automated copies, including the former two-hour posts.
+        async for old_message in channel.history(limit=None, oldest_first=False):
+            if old_message.author.id != bot.user.id:
                 continue
-            await channel.send(
-                _IRONWOLF_PROMO_MESSAGE,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            print(
-                f"[IRONWOLF PROMO] Posted scheduled promotion in channel {_IRONWOLF_PROMO_CHANNEL_ID}.",
-                flush=True,
-            )
-        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
-            print(
-                f"[IRONWOLF PROMO] Could not post in channel {_IRONWOLF_PROMO_CHANNEL_ID}: "
-                f"{type(exc).__name__}: {exc}",
-                flush=True,
-            )
-        except Exception as exc:
-            print(
-                f"[IRONWOLF PROMO] Unexpected error: {type(exc).__name__}: {exc}",
-                flush=True,
-            )
+            if not (old_message.content or "").lstrip().startswith("# 🐺 WELCOME TO IRONWOLF"):
+                continue
+            if existing_message and old_message.id == existing_message.id:
+                continue
+            try:
+                await old_message.delete()
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+                print(f"[IRONWOLF PROMO] Could not delete old promo {old_message.id}: {type(exc).__name__}: {exc}", flush=True)
+
+        if existing_message:
+            await existing_message.edit(content=_IRONWOLF_PROMO_MESSAGE, allowed_mentions=discord.AllowedMentions.none())
+            message = existing_message
+            action = "Updated"
+        else:
+            message = await channel.send(_IRONWOLF_PROMO_MESSAGE, allowed_mentions=discord.AllowedMentions.none())
+            action = "Published"
+
+        data[_IRONWOLF_PROMO_MESSAGE_KEY] = {
+            "channel_id": str(channel.id),
+            "message_id": str(message.id),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        save_json(DATA_FILE, data)
+        print(f"[IRONWOLF PROMO] {action} the single persistent promotion in channel {channel.id}; message {message.id}.", flush=True)
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[IRONWOLF PROMO] Could not publish in channel {_IRONWOLF_PROMO_CHANNEL_ID}: {type(exc).__name__}: {exc}", flush=True)
+    except Exception as exc:
+        print(f"[IRONWOLF PROMO] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
 
 
 @bot.listen("on_ready")
 async def ironwolf_promo_on_ready():
     global _ironwolf_promo_task
     if _ironwolf_promo_task is None or _ironwolf_promo_task.done():
-        _ironwolf_promo_task = asyncio.create_task(ironwolf_promo_loop())
+        _ironwolf_promo_task = asyncio.create_task(publish_ironwolf_promo_once())
 
 
 # ----------------------- IRONWOLF SERVER DIRECTORY -----------------------
+
 # Keep a live directory of every Discord server where IronWolf is currently installed.
 _IRONWOLF_DIRECTORY_GUILD_ID = 1558583861519056979
 _IRONWOLF_DIRECTORY_CHANNEL_ID = 1566192543375433869
