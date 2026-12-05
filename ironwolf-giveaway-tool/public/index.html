@@ -2,10 +2,10 @@
 <html lang="de">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090c12"><meta name="description" content="Erstelle private Glücksräder oder veranstalte professionelle Discord-Gewinnspiele mit IronWolf."><meta name="color-scheme" content="dark">
-<title>IronWolf · Glücksrad</title><link rel="stylesheet" href="/styles.css?v=20261205-6">
+<title>IronWolf · Glücksrad</title><link rel="stylesheet" href="/styles.css?v=20261205-7">
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/"><span class="wolf">🐺</span><span>IRONWOLF <small>GLÜCKSRAD</small></span></a><nav class="main-nav"><div class="mode-tabs" role="tablist" aria-label="Glücksrad-Modus"><button class="mode-tab active" id="privateTab" data-mode="private" role="tab" aria-selected="true">🎡 Privat</button><button class="mode-tab" id="discordTab" data-mode="discord" role="tab" aria-selected="false">💬 Discord</button></div><button id="loginBtn" class="btn ghost">Mit Discord anmelden</button><button id="logoutBtn" class="btn ghost hidden">Abmelden</button></nav></header>
+<header class="topbar"><a class="brand" href="/"><span class="wolf">🐺</span><span>IRONWOLF <small>GLÜCKSRAD</small></span></a><nav class="main-nav"><div class="mode-tabs" role="tablist" aria-label="Glücksrad-Modus"><button class="mode-tab active" id="privateTab" data-mode="private" role="tab" aria-selected="true">🎡 Privat</button><button class="mode-tab" id="discordTab" data-mode="discord" role="tab" aria-selected="false">💬 Discord</button></div><a class="btn ghost" href="/calendar">📅 Kalender</a><button id="loginBtn" class="btn ghost">Mit Discord anmelden</button><button id="logoutBtn" class="btn ghost hidden">Abmelden</button></nav></header>
 <main>
 <section class="hero" id="heroSection"><div class="eyebrow"><span class="dot"></span> DEIN GLÜCK · DEIN DREH</div><h1>Wer wird<br><span>gewinnen?</span></h1><p>Erstelle dein eigenes Glücksrad, füge Namen hinzu und starte die Ziehung. Ohne Anmeldung kannst du sofort ein einfaches Rad ausprobieren. Für offizielle Discord-Gewinnspiele brauchst du Discord und Administratorrechte auf deinem Server.</p><div class="hero-actions"><a class="btn gold" href="#rad">Rad starten <b>↓</b></a><button id="heroLogin" class="btn outline">Discord verbinden</button></div><div class="hero-stats"><div><strong id="statWheels">—</strong><small>Aktive Gewinnspiele</small></div><div><strong id="statEntries">—</strong><small>Teilnehmer & Einträge</small></div><div><strong>🎡</strong><small>Zufällige Ziehung</small></div></div></section>
 
@@ -37,4 +37,4 @@
 </main>
 <footer><span>🐺 IRONWOLF</span><span>Ein Dreh. Deine Chance.</span><span>© <span id="year"></span> IronWolf Studios</span></footer>
 <div id="toast" class="toast"></div><div id="modal" class="modal hidden"><div class="modal-card"><button id="modalClose" class="modal-close" aria-label="Schließen">×</button><div id="modalContent"></div></div></div>
-<!-- WHEEL_BOOTSTRAP --><script src="/app.js?v=20261205-6" defer></script></body></html>
+<!-- WHEEL_BOOTSTRAP --><script src="/app.js?v=20261205-7" defer></script></body></html>
