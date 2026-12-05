@@ -6144,6 +6144,78 @@ def callback():
     return redirect(next_path if next_path.startswith("/") and not next_path.startswith("//") else url_for("index"))
 
 
+def _sso_ticket(payload):
+    secret = _env("DASHBOARD_SECRET_KEY")
+    if not secret:
+        raise RuntimeError("DASHBOARD_SECRET_KEY is not configured")
+    raw = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    signature = hmac.new(secret.encode("utf-8"), raw.encode("ascii"), "sha256").digest()
+    encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return raw + "." + encoded_signature
+
+
+@app.route("/sso/authorize")
+def sso_authorize():
+    return_url = request.args.get("return", "").strip()
+    allowed_callbacks = {
+        ("ironwolf-giveaway.up.railway.app", "/auth/sso-callback"),
+        ("ironwolf-draw-tool.up.railway.app", "/auth/sso-callback"),
+        ("ironwolf-qrcode.up.railway.app", "/auth/sso-callback"),
+    }
+    parsed_return = urlparse(return_url)
+    if (
+        parsed_return.scheme != "https"
+        or parsed_return.username
+        or parsed_return.password
+        or parsed_return.query
+        or parsed_return.fragment
+        or (parsed_return.hostname, parsed_return.path) not in allowed_callbacks
+    ):
+        abort(400, "Unzulässige IronWolf-Anmeldeseite.")
+
+    if not session.get("access_token") or not session.get("user_id"):
+        next_path = "/sso/authorize?" + urlencode({"return": return_url})
+        return redirect(url_for("login", next=next_path))
+
+    try:
+        response = requests.get(
+            DISCORD_API + "/users/@me/guilds",
+            headers={"Authorization": "Bearer " + str(session["access_token"])},
+            timeout=10,
+        )
+        response.raise_for_status()
+        guild_rows = response.json()
+        guilds = [
+            {
+                "id": str(guild.get("id", "")),
+                "name": str(guild.get("name", "Discord server"))[:100],
+                "icon": guild.get("icon"),
+                "owner": bool(guild.get("owner")),
+                "permissions": str(guild.get("permissions", "0")),
+            }
+            for guild in guild_rows if isinstance(guild, dict) and guild.get("id")
+        ] if isinstance(guild_rows, list) else []
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        print(f"[SSO] Could not load Discord servers: {type(exc).__name__}: {exc}", flush=True)
+        return _render("IronWolf sign-in", '<section class="card"><h1>Discord konnte nicht abgefragt werden</h1><p>Bitte melde dich erneut im IronWolf Dashboard an.</p><a class="button" href="/login">Erneut anmelden</a></section>', 502)
+
+    payload = {
+        "sub": str(session.get("user_id", "")),
+        "username": str(session.get("discord_username", "Discord user"))[:100],
+        "guilds": guilds,
+        "aud": parsed_return.hostname,
+        "iat": int(time.time()),
+        "exp": int(time.time()) + 120,
+    }
+    try:
+        ticket = _sso_ticket(payload)
+    except RuntimeError:
+        abort(503, "IronWolf SSO ist nicht konfiguriert.")
+    return redirect(return_url + "?" + urlencode({"ticket": ticket}))
+
+
 @app.route("/logout", methods=["POST"])
 def logout():
     if not _csrf_ok():
