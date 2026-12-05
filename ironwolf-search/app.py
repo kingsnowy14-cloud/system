@@ -46,89 +46,134 @@ window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPro
 const saved=localStorage.getItem("iw-lang");setLang(saved||"de");if(!localStorage.getItem("iw-onboarded")){$("welcomeLang").value=saved||"de";show("welcome");}
 </script></body></html>"""
 
+def _clean_result_url(href):
+    from urllib.parse import urlparse, parse_qs, unquote
+    href = (href or "").strip()
+    if href.startswith("//"):
+        href = "https:" + href
+    parsed = urlparse(href)
+    host = (parsed.hostname or "").lower()
+    if "duckduckgo.com" in host and parsed.path.startswith("/l/"):
+        href = unquote(parse_qs(parsed.query).get("uddg", [href])[0])
+        parsed = urlparse(href)
+        host = (parsed.hostname or "").lower()
+    elif "bing.com" in host and parsed.path.startswith("/ck/a"):
+        params = parse_qs(parsed.query)
+        encoded = params.get("u", [""])[0]
+        if encoded.startswith("a1"):
+            import base64
+            try:
+                padded = encoded[2:] + "=" * (-len(encoded[2:]) % 4)
+                decoded = base64.urlsafe_b64decode(padded).decode("utf-8", "ignore")
+                if decoded.startswith(("http://", "https://")):
+                    href = decoded
+                    parsed = urlparse(href)
+                    host = (parsed.hostname or "").lower()
+            except Exception:
+                pass
+    if parsed.scheme not in ("http", "https") or not host:
+        return ""
+    if any(host == h or host.endswith("." + h) for h in (
+        "bing.com", "duckduckgo.com", "microsoft.com", "live.com",
+        "google.com", "googleusercontent.com"
+    )):
+        return ""
+    return href
+
+
+def _parse_search_html(html, provider):
+    soup = BeautifulSoup(html, "html.parser")
+    candidates = []
+    selectors = [
+        "li.b_algo h2 a", "h2 a", "h3 a",
+        "a.result__a", "a.result-link", "a[data-testid='result-title-a']",
+        "a[href]"
+    ]
+    seen_nodes = set()
+    for selector in selectors:
+        for link in soup.select(selector):
+            if id(link) in seen_nodes:
+                continue
+            seen_nodes.add(id(link))
+            title = link.get_text(" ", strip=True)
+            href = _clean_result_url(link.get("href"))
+            if not href or len(title) < 3 or len(title) > 240:
+                continue
+            parent = link
+            snippet = ""
+            for _ in range(4):
+                parent = parent.parent
+                if not parent:
+                    break
+                text = parent.get_text(" ", strip=True)
+                if len(text) > len(title) + 35:
+                    snippet = text.replace(title, "", 1).strip()
+                    break
+            candidates.append({"title": title, "url": href, "snippet": snippet[:700]})
+            if len(candidates) >= 20:
+                return candidates
+    return candidates
+
+
 def search_web(query, kind):
-    """Fetch search results from public HTML/RSS endpoints."""
+    """Fetch results from public search endpoints with tolerant RSS/HTML parsing."""
     bang = {"web": "", "images": "!i ", "videos": "!videos ", "news": "!news "}.get(kind, "")
     search_query = bang + query
     providers = [
-        ("Bing RSS", "https://www.bing.com/search?format=rss&q=" + quote_plus(query), "rss"),
-        ("DuckDuckGo", "https://html.duckduckgo.com/html/?q=" + quote_plus(search_query), "html"),
-        ("DuckDuckGo Lite", "https://lite.duckduckgo.com/lite/?q=" + quote_plus(search_query), "html"),
-        ("Bing HTML", "https://www.bing.com/search?q=" + quote_plus(query), "html"),
+        ("Bing RSS", "https://www.bing.com/search?format=rss&q=" + quote_plus(query)),
+        ("DuckDuckGo", "https://html.duckduckgo.com/html/?q=" + quote_plus(search_query)),
+        ("DuckDuckGo Lite", "https://lite.duckduckgo.com/lite/?q=" + quote_plus(search_query)),
+        ("Bing HTML", "https://www.bing.com/search?q=" + quote_plus(query)),
     ]
     errors = []
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "application/rss+xml, application/xml, text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
     }
     session = requests.Session()
-    for provider, url, mode in providers:
+    for provider, url in providers:
         try:
             response = session.get(url, headers=headers, timeout=15)
             response.raise_for_status()
             items = []
-            seen = set()
-            if mode == "rss":
+            # Bing sometimes serves an HTML page even when the RSS endpoint is requested.
+            try:
                 import xml.etree.ElementTree as ET
                 root = ET.fromstring(response.content)
-                for entry in root.findall(".//item"):
-                    title = (entry.findtext("title") or "").strip()
-                    href = (entry.findtext("link") or "").strip()
-                    snippet = BeautifulSoup(entry.findtext("description") or "", "html.parser").get_text(" ", strip=True)
-                    if title and href.startswith(("http://", "https://")) and href not in seen:
-                        seen.add(href)
-                        items.append({"title": title, "url": href, "snippet": snippet})
+                for entry in root.iter():
+                    if entry.tag.split("}")[-1].lower() != "item":
+                        continue
+                    fields = {child.tag.split("}")[-1].lower(): child.text or "" for child in list(entry)}
+                    title = BeautifulSoup(fields.get("title", ""), "html.parser").get_text(" ", strip=True)
+                    href = _clean_result_url(fields.get("link", ""))
+                    snippet = BeautifulSoup(fields.get("description", ""), "html.parser").get_text(" ", strip=True)
+                    if title and href:
+                        items.append({"title": title, "url": href, "snippet": snippet[:700]})
                     if len(items) >= 20:
                         break
-            else:
-                soup = BeautifulSoup(response.text, "html.parser")
-                found = []
-                if provider == "Bing HTML":
-                    for node in soup.select("li.b_algo"):
-                        link = node.select_one("h2 a")
-                        snippet = node.select_one(".b_caption p") or node.select_one("p")
-                        if link:
-                            found.append((link, snippet))
-                elif provider == "DuckDuckGo Lite":
-                    for link in soup.select("a.result-link"):
-                        parent = link.parent
-                        found.append((link, parent.find_next("td") if parent else None))
-                else:
-                    for node in soup.select(".result"):
-                        link = node.select_one(".result__a")
-                        snippet = node.select_one(".result__snippet")
-                        if link:
-                            found.append((link, snippet))
-                for link, snippet in found:
-                    href = link.get("href", "").strip()
-                    if href.startswith("//"):
-                        href = "https:" + href
-                    if "duckduckgo.com/l/?uddg=" in href:
-                        from urllib.parse import urlparse, parse_qs, unquote
-                        href = unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
-                    if not href.startswith(("http://", "https://")) or href in seen:
-                        continue
-                    title = link.get_text(" ", strip=True)
-                    if not title:
-                        continue
-                    seen.add(href)
-                    items.append({
-                        "title": title,
-                        "url": href,
-                        "snippet": snippet.get_text(" ", strip=True) if snippet else "",
-                    })
-                    if len(items) >= 20:
-                        break
+            except ET.ParseError:
+                pass
+            if not items:
+                items = _parse_search_html(response.text, provider)
             if items:
-                app.logger.info("Search provider %s returned %s results", provider, len(items))
-                return items
+                app.logger.info(
+                    "Search provider %s returned %s results (status=%s, type=%s)",
+                    provider, len(items), response.status_code, response.headers.get("content-type", "unknown")
+                )
+                return items[:20]
+            soup = BeautifulSoup(response.text, "html.parser")
+            page_title = soup.title.get_text(" ", strip=True)[:100] if soup.title else "no title"
+            app.logger.warning(
+                "Search provider %s returned no results (status=%s, type=%s, bytes=%s, title=%r, anchors=%s)",
+                provider, response.status_code, response.headers.get("content-type", "unknown"),
+                len(response.content), page_title, len(soup.select("a[href]"))
+            )
             errors.append(provider + ": keine parsebaren Treffer")
         except Exception as exc:
             app.logger.warning("Search provider %s failed: %s", provider, exc)
             errors.append(provider + ": " + str(exc)[:160])
     raise RuntimeError("Kein Suchanbieter lieferte Ergebnisse. " + " | ".join(errors))
-
 
 
 @app.get("/")
