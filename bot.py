@@ -1709,7 +1709,7 @@ async def _create_ticket_from_interaction(interaction: discord.Interaction, pane
     save_json(DATA_FILE, data)
 
     embed = ticket_status_embed(ticket_meta, channel.id)
-    control_message = await channel.send(embed=embed, view=TicketControlView())
+    control_message = await channel.send(embed=embed, view=TicketControlView(guild_id=channel.guild.id))
     # Persist the exact controls message so its view can be rebound after every deploy/restart.
     ticket_meta["control_message_id"] = control_message.id
     save_json(DATA_FILE, data)
@@ -2092,7 +2092,7 @@ class TicketControlView(discord.ui.View):
         await interaction.response.edit_message(
             content=None,
             embed=ticket_status_embed(meta, interaction.channel_id),
-            view=TicketControlView(),
+            view=TicketControlView(guild_id=interaction.guild.id if interaction.guild else None),
         )
         await interaction.channel.send(
             f"🐺 **Ticket übernommen**\n{interaction.user.mention} hat dieses Ticket übernommen.",
@@ -2152,7 +2152,7 @@ class TicketControlView(discord.ui.View):
         await interaction.response.edit_message(
             content=None,
             embed=ticket_status_embed(meta, interaction.channel_id),
-            view=TicketControlView(),
+            view=TicketControlView(guild_id=message.guild.id if message.guild else None),
         )
         previous_member = interaction.guild.get_member(int(previous_claimer)) if interaction.guild else None
         previous_label = previous_member.mention if previous_member else f"<@{previous_claimer}>"
