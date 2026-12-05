@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10141d">
-<title>IronWolf · Glücksrad</title><link rel="stylesheet" href="/styles.css">
+<title>IronWolf · Glücksrad</title><link rel="stylesheet" href="/styles.css?v=20261205-2">
 </head>
 <body>
 <header class="topbar"><a class="brand" href="/"><span class="wolf">🐺</span><span>IRONWOLF <small>GLÜCKSRAD</small></span></a><nav class="main-nav"><div class="mode-tabs" role="tablist" aria-label="Glücksrad-Modus"><button class="mode-tab active" id="privateTab" data-mode="private" role="tab" aria-selected="true">🎡 Privat</button><button class="mode-tab" id="discordTab" data-mode="discord" role="tab" aria-selected="false">💬 Discord</button></div><button id="loginBtn" class="btn ghost">Mit Discord anmelden</button><button id="logoutBtn" class="btn ghost hidden">Abmelden</button></nav></header>
@@ -30,23 +30,11 @@
 <section class="section list-section"><div class="section-head"><div><div class="eyebrow">COMMUNITY</div><h2>Öffentliche Glücksräder</h2><p class="muted">Wähle ein veröffentlichtes Rad, um Einträge und Status anzusehen.</p></div></div><div id="wheelGrid" class="wheel-grid"><div class="empty">Lade Glücksräder …</div></div></section>
 </div>
 
-<section class="section admin-section hidden" id="adminPanel">
-<div class="section-head"><div><div class="eyebrow">IRONWOLF ADMIN</div><h2>Discord-Gewinnspiel erstellen</h2><p class="muted">Diese Funktionen sind nur mit Administratorrechten auf dem ausgewählten Discord-Server verfügbar.</p></div><span class="live-pill"><i></i> ADMIN-MODUS</span></div>
-<div class="panel admin-form-panel">
-<form id="createForm" class="admin-form">
-<label>Discord-Server<select id="guildSelect" required><option value="">Admin-Server auswählen …</option></select><small id="guildHint" class="hint">Du musst auf dem Server Administrator sein. Der IronWolf-Bot muss installiert sein.</small></label>
-<label>Name des Gewinnspiels<input id="title" maxlength="90" placeholder="z. B. IronWolf Community-Gewinnspiel" required></label>
-<label>Was kann man gewinnen?<input id="prize" maxlength="160" placeholder="z. B. Discord Nitro, Gutschein …" required></label>
-<label>Beschreibung<textarea id="description" rows="3" maxlength="1000" placeholder="Regeln und weitere Informationen …"></textarea></label>
-<div class="form-row"><label>Enddatum und Uhrzeit<input id="endsAt" type="datetime-local" required></label><label>Anzahl der Gewinner<input id="winnersCount" type="number" min="1" max="20" value="1" required><small class="hint">Bis zu 20 Gewinner. Jede Person kann nur einmal gewinnen.</small></label></div>
-<button class="btn gold full" type="submit">＋ Gewinnspiel erstellen</button><p id="formMessage" class="form-message"></p>
-</form>
-</div>
-</section>
+
 
 
 
 </main>
 <footer><span>🐺 IRONWOLF</span><span>Ein Dreh. Deine Chance.</span><span>© <span id="year"></span> IronWolf Studios</span></footer>
 <div id="toast" class="toast"></div><div id="modal" class="modal hidden"><div class="modal-card"><button id="modalClose" class="modal-close" aria-label="Schließen">×</button><div id="modalContent"></div></div></div>
-<!-- WHEEL_BOOTSTRAP --><script src="/app.js" defer></script></body></html>
+<!-- WHEEL_BOOTSTRAP --><script src="/app.js?v=20261205-2" defer></script></body></html>
