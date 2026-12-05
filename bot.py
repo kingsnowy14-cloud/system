@@ -9723,15 +9723,36 @@ class ServerLogs(commands.Cog):
             "sticker deleted": "Sticker gelöscht",
         }
         display_title = title_map.get(title_lower, title_text)
+        moderation_actions = {
+            "member kicked": ("🚨", "KICK", discord.Color.red()),
+            "member banned": ("🔨", "BAN", discord.Color.dark_red()),
+            "member unbanned": ("🟢", "ENTBANNUNG", discord.Color.green()),
+            "member timeout changed": ("⏳", "TIMEOUT / TIMEOUT-ÄNDERUNG", discord.Color.orange()),
+            "member roles changed": ("🛡️", "ROLLENÄNDERUNG", discord.Color.gold()),
+            "member rejoined after kick": ("⚠️", "WARNUNG · KICK-RÜCKKEHR", discord.Color.orange()),
+            "nickname changed": ("📝", "NICKNAME-ÄNDERUNG", discord.Color.gold()),
+        }
+        is_moderation = title_lower in moderation_actions
         safe_description = discord.utils.escape_mentions(str(description))
-        embed = discord.Embed(
-            title=f"{emoji}  {display_title}",
-            description=safe_description[:3900] or "Keine weiteren Details verfügbar.",
-            color=color,
-            timestamp=datetime.now(timezone.utc),
-        )
-        embed.add_field(name="📂 Ereignis", value=category_label, inline=True)
-        embed.add_field(name="🏠 Server", value=f"{guild.name}\n`{guild.id}`", inline=True)
+        if is_moderation:
+            action_icon, action_label, action_color = moderation_actions[title_lower]
+            embed = discord.Embed(
+                title=f"🚨 MODERATIONSAKTION · {display_title}",
+                description=f"**{action_icon} {action_label}**  ·  **MOD-LOG**\n\n{safe_description[:3600] or 'Keine weiteren Details verfügbar.'}",
+                color=action_color,
+                timestamp=datetime.now(timezone.utc),
+            )
+            embed.add_field(name="⚠️ MODERATION", value=f"**{action_icon} {action_label}**", inline=True)
+            embed.add_field(name="🏠 Server", value=f"{guild.name}\n`{guild.id}`", inline=True)
+        else:
+            embed = discord.Embed(
+                title=f"{emoji}  {display_title}",
+                description=safe_description[:3900] or "Keine weiteren Details verfügbar.",
+                color=color,
+                timestamp=datetime.now(timezone.utc),
+            )
+            embed.add_field(name="📂 Ereignis", value=category_label, inline=True)
+            embed.add_field(name="🏠 Server", value=f"{guild.name}\n`{guild.id}`", inline=True)
 
         if actor is not None:
             actor_name = getattr(actor, "display_name", str(actor))
@@ -9741,7 +9762,7 @@ class ServerLogs(commands.Cog):
                 actor_text += f"\nID: `{actor_id}`"
         else:
             actor_text = "Nicht ermittelbar (Audit-Log-Rechte oder Discord-Informationen fehlen)"
-        embed.add_field(name="👤 Ausgeführt von", value=actor_text[:1024], inline=True)
+        embed.add_field(name="👮 MODERATOR / AUSGEFÜHRT VON" if is_moderation else "👤 Ausgeführt von", value=actor_text[:1024], inline=True)
 
         if target is not None:
             target_name = getattr(target, "display_name", getattr(target, "name", str(target)))
@@ -9751,9 +9772,9 @@ class ServerLogs(commands.Cog):
                 target_text += f"\nID: `{target_id}`"
                 if isinstance(target, (discord.Member, discord.User)):
                     target_text += f"\n{target.mention}"
-            embed.add_field(name="🎯 Betroffenes Ziel", value=target_text[:1024], inline=True)
+            embed.add_field(name="🎯 BETROFFENES MITGLIED" if is_moderation else "🎯 Betroffenes Ziel", value=target_text[:1024], inline=True)
 
-        embed.set_footer(text=f"IronWolf • Server-Protokoll • {guild.name}")
+        embed.set_footer(text=f"IronWolf • {'MODERATIONSPROTOKOLL' if is_moderation else 'Server-Protokoll'} • {guild.name}")
         try:
             await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         except (discord.Forbidden, discord.HTTPException) as exc:
