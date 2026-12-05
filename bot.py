@@ -12532,6 +12532,7 @@ def _build_site_analytics_embed():
     sites = [
         ("dashboard", "🌐 Dashboard", "ironwolf-bot.up.railway.app"),
         ("qr", "🔳 QR-Code Generator", "ironwolf-qrcode.up.railway.app"),
+        ("giveaway", "🎉 Events / Giveaways", "ironwolf-giveaway.up.railway.app"),
     ]
     embed = discord.Embed(
         title="🐺 IronWolf · Website-Analyse",
