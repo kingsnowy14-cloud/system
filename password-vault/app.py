@@ -40,7 +40,7 @@ class Vault(BaseModel):
 @app.post("/api/register")
 def register(d:Cred):
  e=d.email.strip().lower()
- if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+",e):raise HTTPException(400,"Ungültige E-Mail-Adresse.")
+ if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",e):raise HTTPException(400,"Ungültige E-Mail-Adresse.")
  if len(d.password)<12:raise HTTPException(400,"Konto-Passwort: mindestens 12 Zeichen.")
  s=secrets.token_bytes(16)
  try:
