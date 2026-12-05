@@ -2733,17 +2733,6 @@ async def wolfanalytics_command(interaction: discord.Interaction, period: app_co
     await interaction.followup.send(f"WolfAnalytics report posted in {channel.mention}.", ephemeral=True)
 
 
-@bot.tree.command(name="language", description="Set your private registration form language")
-@app_commands.describe(sprache="Choose a language")
-@app_commands.choices(sprache=[
-    app_commands.Choice(name="English", value="en"),
-    app_commands.Choice(name="Deutsch", value="de"),
-])
-async def sprache(interaction: discord.Interaction, sprache: app_commands.Choice[str]):
-    set_user_language(interaction.user.id, sprache.value)
-    await interaction.response.send_message(TEXTS[sprache.value]["language_saved"], ephemeral=True)
-
-
 @bot.tree.command(name="announcement-channel-set", description="Set the public channel for sign-in/sign-out announcements")
 @app_commands.checks.has_permissions(manage_guild=True)
 @app_commands.describe(kanal="Channel where public sign-in and sign-out messages are posted")
@@ -2931,28 +2920,6 @@ async def ticket_panels_list(interaction: discord.Interaction):
         required = "YES" if panel.get("reason_required", True) else "NO"
         lines.append(f"**{title}** — ID: `{panel_id}` · AI: {ai} · Form: {form} · Required: {required}")
     await interaction.response.send_message("\n".join(lines)[:1900], ephemeral=True)
-
-@bot.tree.command(name="ticket-ai-status", description="Check whether AI replies can run in a ticket panel")
-@app_commands.checks.has_permissions(manage_guild=True)
-@app_commands.describe(panel_id="Panel ID shown when the ticket panel was created")
-async def ticket_ai_status(interaction: discord.Interaction, panel_id: str):
-    cfg = guild_config(interaction.guild_id)
-    panel = cfg.get("ticket_panels", {}).get(panel_id)
-    if not panel:
-        await interaction.response.send_message("Panel ID not found.", ephemeral=True)
-        return
-    checks = [
-        ("Panel AI setting", bool(panel.get("ai_support_enabled", True))),
-        ("Global AI setting", bool(cfg.get("ai_enabled_global", True))),
-        ("Ticket Premium entitlement", bool(guild_has_feature(cfg, "ticket"))),
-        ("Gemini API key configured", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))),
-    ]
-    lines = [f"{'✅' if ok else '❌'} **{name}:** {'OK' if ok else 'Not enabled / missing'}" for name, ok in checks]
-    await interaction.response.send_message(
-        "**Ticket AI diagnostics**\n" + "\n".join(lines) +
-        "\n\nIf all checks pass, send a new message in an open ticket and inspect Railway logs for `[TICKET AI]` errors.",
-        ephemeral=True,
-    )
 
 @bot.tree.command(name="ticket-edit", description="Edit the title, description and button labels of a ticket panel")
 @app_commands.checks.has_permissions(manage_guild=True)
@@ -11463,108 +11430,6 @@ async def wolfcheck_command(interaction: discord.Interaction):
     embed.add_field(name="Server", value=discord.utils.escape_markdown(guild.name[:100]), inline=True)
     embed.set_footer(text="WolfPulse · Diagnostics without changing your configuration")
     await interaction.response.send_message(embed=embed, ephemeral=True)
-
-
-@bot.command(name="translate")
-@commands.guild_only()
-@commands.has_guild_permissions(manage_channels=True)
-async def translate_command(ctx, channel_or_language: str, target: str = None):
-    """Enable automatic translation in the current channel or a selected channel."""
-    first = channel_or_language.strip()
-    if target is None and first.lower() in {"de", "en", "off"}:
-        channel = ctx.channel
-        target = first.lower()
-    else:
-        target = str(target or "").lower()
-        match = re.fullmatch(r"<#(\d+)>", first)
-        if first.startswith("#"):
-            channel = discord.utils.get(ctx.guild.text_channels, name=first[1:])
-        elif match:
-            channel = ctx.guild.get_channel(int(match.group(1)))
-        elif first.isdigit():
-            channel = ctx.guild.get_channel(int(first))
-        else:
-            channel = None
-        if channel is None:
-            await ctx.reply("Usage: `!translate #channel en`, `!translate #channel de`, or `!translate #channel off`. You can also use `!translate en` in the current channel.", mention_author=False)
-            return
-    if not isinstance(channel, discord.TextChannel) or channel.guild.id != ctx.guild.id:
-        await ctx.reply("Please select a text channel from this server.", mention_author=False)
-        return
-    if target not in {"de", "en", "off"}:
-        await ctx.reply("Target language must be `en`, `de`, or `off`.", mention_author=False)
-        return
-    if target == "off":
-        cfg = guild_config(ctx.guild.id)
-        cfg.setdefault("channel_translations", {}).pop(str(channel.id), None)
-        save_json(CONFIG_FILE, config)
-        await ctx.reply(f"Automatic translation has been disabled in {channel.mention}.", mention_author=False)
-        return
-    permissions = channel.permissions_for(ctx.guild.me)
-    if not permissions.send_messages or not permissions.read_message_history:
-        await ctx.reply(f"I need permission to read messages and send messages in {channel.mention}.", mention_author=False)
-        return
-    cfg = guild_config(ctx.guild.id)
-    cfg.setdefault("channel_translations", {})[str(channel.id)] = target
-    save_json(CONFIG_FILE, config)
-    language_name = "English" if target == "en" else "German"
-    await ctx.reply(
-        f"Automatic translation is enabled in {channel.mention}. New messages will be translated into **{language_name}**.\n"
-        f"Disable it with `!translate {channel.mention} off`.",
-        mention_author=False,
-    )
-
-
-@translate_command.error
-async def translate_command_error(ctx, error):
-    if isinstance(error, commands.MissingPermissions):
-        await ctx.reply("You need the Manage Channels permission to use this command.", mention_author=False)
-    elif isinstance(error, commands.BadArgument):
-        await ctx.reply("Usage: `!translate #channel en` or `!translate #channel de`.", mention_author=False)
-    elif isinstance(error, commands.MissingRequiredArgument):
-        await ctx.reply("Usage: `!translate #channel en`, `!translate #channel de`, or `!translate #channel off`.", mention_author=False)
-    else:
-        original = getattr(error, "original", error)
-        print(f"[TRANSLATE] Command error: {type(original).__name__}: {original}", flush=True)
-        await ctx.reply("The translation channel could not be configured. Check the bot logs for details.", mention_author=False)
-
-
-@bot.command(name="language", aliases=["lang"])
-async def language_command(ctx, language: str = "auto"):
-    """Set your personal language preference."""
-    language = language.lower()
-    if language not in {"de", "en", "auto"}:
-        await ctx.reply("🌐 Usage: `!language de`, `!language en` or `!language auto`.", mention_author=False)
-        return
-    set_user_language(ctx.author.id, language)
-    label = {"de": "Deutsch", "en": "English", "auto": "automatisch erkannt"}[language]
-    message = (
-        f"✅ Deine persönliche IronWolf-Sprache ist jetzt **{label}**."
-        if language == "de"
-        else f"✅ Your personal IronWolf language is now **{label}**."
-    )
-    await ctx.reply(message, mention_author=False)
-
-
-@bot.command(name="serverlanguage", aliases=["serverlang"])
-@commands.guild_only()
-@commands.has_guild_permissions(manage_guild=True)
-async def server_language_command(ctx, language: str = "en"):
-    """Set this server's default bot language."""
-    language = language.lower()
-    if language not in {"de", "en"}:
-        await ctx.reply("🌐 Usage: `!serverlanguage en` or `!serverlanguage de`.", mention_author=False)
-        return
-    cfg = guild_config(ctx.guild.id)
-    cfg["bot_language"] = language
-    save_json(CONFIG_FILE, config)
-    label = {"de": "Deutsch", "en": "English"}[language]
-    message = (
-        f"✅ Die Standardsprache von IronWolf für diesen Server ist jetzt **{label}**."
-        if language == "de"
-        else f"✅ IronWolf's default language for this server is now **{label}**."
-    )
-    await ctx.reply(message, mention_author=False)
 
 
 @bot.command(name="emoji", aliases=["emojis", "kanalemojis"])
