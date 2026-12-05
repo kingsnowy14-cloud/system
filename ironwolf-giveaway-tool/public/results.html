@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#10141d"><title>Gewinner · IronWolf</title>
+<meta name="theme-color" content="#10141d"><title>Winners · IronWolf</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0f16;--panel:#151c27;--line:#293345;--gold:#e7bd70;--muted:#aab5c5}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -10%,#29354a 0,transparent 55%),var(--bg);color:#f5f7fb;font:16px/1.55 Inter,system-ui,sans-serif;display:grid;place-items:center;padding:32px 16px}
@@ -10,7 +10,7 @@ main{width:min(760px,100%)}.brand{text-align:center;color:var(--gold);font-size:
 </style>
 <!-- RESULT_BOOTSTRAP -->
 </head>
-<body><main><div class="brand">🐺 IRONWOLF</div><section class="card" id="result"><div class="trophy">🏆</div><div class="eyebrow">Offizielle Gewinnerbekanntgabe</div><h1>Ergebnisse werden geladen …</h1></section></main>
+<body><main><div class="brand">🐺 IRONWOLF</div><section class="card" id="result"><div class="trophy">🏆</div><div class="eyebrow">Offizielle Winner Announcement</div><h1>Results werden geladen …</h1></section></main>
 <script>
-(()=>{const w=window.IRONWOLF_RESULT||{};const root=document.getElementById('result');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const r=w.result||{};const winners=r.winners||((r.text)?[{text:r.text}]:[]);root.innerHTML='<div class="trophy">'+(winners.length?'🏆':'🎟️')+'</div><div class="eyebrow">'+esc(w.guildName||'Community')+'</div><h1>'+(winners.length?'Die Gewinner stehen fest!':'Gewinnspiel beendet')+'</h1><p>'+esc(w.title||'Gewinnspiel')+'</p><div class="prize"><small>Zu gewinnen</small><strong>'+esc(w.prize||'—')+'</strong></div>'+(winners.length?'<div class="winners">'+winners.map((x,i)=>'<div class="winner"><span class="rank">'+(i+1)+'</span><div><b>'+esc(x.text)+'</b><small>'+(x.discordId?'Discord-Gewinner':'Ausgeloster Gewinner')+'</small></div></div>').join('')+'</div>':'<div class="empty">Es gab keine Teilnahmen. Daher konnte kein Gewinner ausgelost werden.</div>')+'<div class="meta">Beendet am '+(r.drawnAt||w.endedAt?new Date(r.drawnAt||w.endedAt).toLocaleString('de-DE'):'—')+' · '+Number(winners.length)+' Gewinner</div><a href="/">Zur IronWolf-Startseite ↗</a>';document.title=(w.guildName||'Gewinner')+' · Ergebnisse';})();
+(()=>{const w=window.IRONWOLF_RESULT||{};const root=document.getElementById('result');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const r=w.result||{};const winners=r.winners||((r.text)?[{text:r.text}]:[]);root.innerHTML='<div class="trophy">'+(winners.length?'🏆':'🎟️')+'</div><div class="eyebrow">'+esc(w.guildName||'Community')+'</div><h1>'+(winners.length?'Die Winners stehen fest!':'Giveaway completed')+'</h1><p>'+esc(w.title||'Prizespiel')+'</p><div class="prize"><small>Zu gewinnen</small><strong>'+esc(w.prize||'—')+'</strong></div>'+(winners.length?'<div class="winners">'+winners.map((x,i)=>'<div class="winner"><span class="rank">'+(i+1)+'</span><div><b>'+esc(x.text)+'</b><small>'+(x.discordId?'Discord-Winners':'Ausgeloster Winners')+'</small></div></div>').join('')+'</div>':'<div class="empty">Es gab keine Teilnahmen. Daher konnte kein Winners ausgelost werden.</div>')+'<div class="meta">Completed am '+(r.drawnAt||w.endedAt?new Date(r.drawnAt||w.endedAt).toLocaleString('de-DE'):'—')+' · '+Number(winners.length)+' Winners</div><a href="/">Zur IronWolf-Startseite ↗</a>';document.title=(w.guildName||'Winners')+' · Results';})();
 </script></body></html>
