@@ -538,10 +538,22 @@ async def publish_ironwolf_studios_overview():
                 async for candidate in channel.history(limit=200):
                     if candidate.author.id != bot.user.id:
                         continue
-                    if any(
+                    is_marked_overview = any(
                         embed.footer and _STUDIOS_OVERVIEW_MARKER in (embed.footer.text or "")
                         for embed in candidate.embeds
-                    ):
+                    )
+                    is_legacy_overview = any(
+                        "ironwolf studios" in (embed.title or "").casefold()
+                        and any(
+                            word in (
+                                (embed.description or "") + " " +
+                                " ".join(field.name + " " + field.value for field in embed.fields)
+                            ).casefold()
+                            for word in ("module", "function", "features", "funktionen")
+                        )
+                        for embed in candidate.embeds
+                    )
+                    if is_marked_overview or is_legacy_overview:
                         message = candidate
                         break
 
