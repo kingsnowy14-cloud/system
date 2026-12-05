@@ -2148,7 +2148,7 @@ class TicketControlView(discord.ui.View):
         self.add_item(request_close_button)
 
         add_button = discord.ui.Button(
-            label="Add User",
+            label="Benutzer hinzufügen" if language == "de" else "Add User",
             style=discord.ButtonStyle.primary,
             emoji="➕",
             custom_id="ticket:add_user",
@@ -2158,7 +2158,7 @@ class TicketControlView(discord.ui.View):
         self.add_item(add_button)
 
         remove_button = discord.ui.Button(
-            label="Remove User",
+            label="Benutzer entfernen" if language == "de" else "Remove User",
             style=discord.ButtonStyle.danger,
             emoji="➖",
             custom_id="ticket:remove_user",
@@ -2445,6 +2445,26 @@ async def sync_existing_ticket_controls():
 
     if updated or skipped:
         save_json(DATA_FILE, data)
+        # Refresh active closure-request messages in the configured server language.
+        if meta.get("close_requested") and not meta.get("close_declined") and not meta.get("close_approved"):
+            try:
+                request_message_id = int(meta.get("close_request_message_id") or 0)
+                if request_message_id:
+                    request_message = await channel.fetch_message(request_message_id)
+                    language = server_language(guild.id)
+                    approval_view = TicketClosureApprovalView(language)
+                    await request_message.edit(
+                        embed=approval_view.build_embed(meta, guild, language),
+                        view=approval_view,
+                    )
+                    bot.add_view(TicketClosureApprovalView(language), message_id=request_message.id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError, TypeError) as exc:
+                print(
+                    f"[TICKET SYNC] Could not refresh closure request for ticket {channel_id}: "
+                    f"{type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+
     print(
         f"[TICKET SYNC] Existing ticket controls refreshed: {updated}; skipped: {skipped}.",
         flush=True,
