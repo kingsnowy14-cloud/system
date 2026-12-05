@@ -1977,7 +1977,7 @@ class TicketClosureApprovalView(discord.ui.View):
     def __init__(self, language="en"):
         super().__init__(timeout=None)
         self.children[0].label = "Zustimmen" if language == "de" else "Approve"
-        self.children[1].label = "Ablehnen" if language == "de" else "Decline"
+        self.children[1].label = "Nicht akzeptieren" if language == "de" else "Do not accept"
 
     def build_embed(self, meta, guild, language):
         requester_id = int(meta.get("close_requested_by") or 0)
