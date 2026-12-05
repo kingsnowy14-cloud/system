@@ -1972,6 +1972,132 @@ class TicketMemberSelectView(discord.ui.View):
         await _change_ticket_member(interaction, member, self.add_member)
 
 
+class TicketClosureApprovalView(discord.ui.View):
+    """Persistent two-party approval controls for ticket closure requests."""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    def build_embed(self, meta, guild, language):
+        requester_id = int(meta.get("close_requested_by") or 0)
+        owner_id = int(meta.get("owner_id") or 0)
+        approvals = {str(value) for value in meta.get("close_approved_by", [])}
+        requester_done = str(requester_id) in approvals
+        owner_done = str(owner_id) in approvals
+        same_party = requester_id == owner_id
+        staff_done = any(
+            str(value) in approvals and str(value) not in {str(requester_id), str(owner_id)}
+            for value in meta.get("close_approved_by", [])
+        )
+        if same_party:
+            owner_done = staff_done
+        approved = requester_done and owner_done
+        declined = bool(meta.get("close_declined"))
+        if declined:
+            status = "❌ Antrag abgelehnt" if language == "de" else "❌ Request declined"
+            color = discord.Color.red()
+        elif approved:
+            status = "✅ Beide Seiten haben zugestimmt" if language == "de" else "✅ Both parties agreed"
+            color = discord.Color.green()
+        else:
+            status = "⏳ Zustimmung ausstehend" if language == "de" else "⏳ Awaiting approval"
+            color = discord.Color.orange()
+
+        requester = f"<@{requester_id}>" if requester_id else "—"
+        owner = f"<@{owner_id}>" if owner_id else "—"
+        agreed_lines = []
+        waiting_lines = []
+        if requester_done:
+            agreed_lines.append(requester)
+        else:
+            waiting_lines.append(requester)
+        if same_party:
+            staff_mentions = [f"<@{int(v)}>" for v in approvals if str(v) not in {str(requester_id), str(owner_id)}]
+            if staff_mentions:
+                agreed_lines.extend(staff_mentions)
+            else:
+                waiting_lines.append("Support-Team" if language == "de" else "Support team")
+        elif owner_done:
+            agreed_lines.append(owner)
+        else:
+            waiting_lines.append(owner)
+
+        embed = discord.Embed(
+            title="❌ Ticket-Schließungsantrag" if language == "de" else "❌ Ticket Closure Request",
+            description=(
+                f"{requester} möchte dieses Ticket schließen. **{requester}** und **{owner}** müssen zustimmen."
+                if language == "de" else
+                f"{requester} has requested to close this ticket. Both **{requester}** and **{owner}** must agree."
+            ),
+            color=color,
+        )
+        embed.add_field(name="Status" if language == "de" else "Status", value=status, inline=False)
+        embed.add_field(name="Warten auf" if language == "de" else "Waiting for", value="\n".join(waiting_lines) or "—", inline=True)
+        embed.add_field(name="Zugestimmt" if language == "de" else "Agreed", value="\n".join(agreed_lines) or "—", inline=True)
+        embed.set_footer(text="Wenn eine Seite ablehnt, wird der Antrag zurückgezogen." if language == "de" else "If either party declines, the request will be withdrawn.")
+        return embed
+
+    async def respond(self, interaction, approve):
+        meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
+        language = server_language(interaction.guild_id)
+        if not meta or not meta.get("close_requested"):
+            await interaction.response.send_message("Es gibt keinen offenen Schließungsantrag." if language == "de" else "There is no active closure request.", ephemeral=True)
+            return
+        if meta.get("close_declined") or meta.get("close_approved"):
+            await interaction.response.send_message("Dieser Antrag ist bereits abgeschlossen." if language == "de" else "This request has already been resolved.", ephemeral=True)
+            return
+
+        requester_id = int(meta.get("close_requested_by") or 0)
+        owner_id = int(meta.get("owner_id") or 0)
+        if interaction.user.id == requester_id:
+            party = "requester"
+        elif interaction.user.id == owner_id and owner_id != requester_id:
+            party = "owner"
+        elif owner_id == requester_id and is_support(interaction.user, meta, interaction.guild):
+            party = "staff"
+        else:
+            await interaction.response.send_message("Nur die beiden beteiligten Parteien können abstimmen." if language == "de" else "Only the two involved parties can respond.", ephemeral=True)
+            return
+
+        if not approve:
+            meta["close_declined"] = True
+            meta["close_declined_by"] = interaction.user.id
+        else:
+            approved_by = {str(value) for value in meta.get("close_approved_by", [])}
+            approved_by.add(str(interaction.user.id))
+            meta["close_approved_by"] = list(approved_by)
+            if str(requester_id) in approved_by and (str(owner_id) in approved_by if owner_id != requester_id else any(str(value) not in {str(requester_id), str(owner_id)} for value in approved_by)):
+                meta["close_approved"] = True
+        save_json(DATA_FILE, data)
+
+        message_id = meta.get("close_request_message_id")
+        if message_id:
+            try:
+                message = await interaction.channel.fetch_message(int(message_id))
+                view = TicketClosureApprovalView()
+                if meta.get("close_declined") or meta.get("close_approved"):
+                    for item in view.children:
+                        item.disabled = True
+                await message.edit(embed=view.build_embed(meta, interaction.guild, language), view=view)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
+                pass
+
+        if meta.get("close_declined"):
+            response = "Der Schließungsantrag wurde abgelehnt und zurückgezogen." if language == "de" else "The closure request was declined and withdrawn."
+        elif meta.get("close_approved"):
+            response = "Beide Seiten haben zugestimmt. Das Support-Team kann das Ticket jetzt schließen." if language == "de" else "Both parties agreed. Support staff can now close the ticket."
+        else:
+            response = "Deine Zustimmung wurde gespeichert." if language == "de" else "Your approval has been recorded."
+        await interaction.response.send_message(response, ephemeral=True)
+
+    @discord.ui.button(label="Zustimmen", style=discord.ButtonStyle.success, emoji="✅", custom_id="ticket:closure_approve")
+    async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.respond(interaction, True)
+
+    @discord.ui.button(label="Ablehnen", style=discord.ButtonStyle.danger, emoji="❌", custom_id="ticket:closure_decline")
+    async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.respond(interaction, False)
+
+
 class TicketControlView(discord.ui.View):
     def __init__(self, claimed: bool = False, guild_id=None):
         super().__init__(timeout=None)
@@ -2203,14 +2329,19 @@ class TicketControlView(discord.ui.View):
             return
         meta["close_requested"] = True
         meta["close_requested_by"] = interaction.user.id
+        meta["close_approved_by"] = []
+        meta["close_declined"] = False
+        meta["close_approved"] = False
         save_json(DATA_FILE, data)
-        support_role_id = meta.get("support_role_id") or guild_config(interaction.guild_id).get("support_role")
-        support_role = interaction.guild.get_role(support_role_id) if support_role_id else None
-        message = (f"📩 **Schließung beantragt**\n{interaction.user.mention} möchte dieses Ticket schließen. Das Support-Team kann es über 🔒 Ticket schließen."
-                   if language == "de" else
-                   f"📩 **Closure requested**\n{interaction.user.mention} has requested to close this ticket. Support staff can use 🔒 Close Ticket.")
-        await interaction.channel.send(message, allowed_mentions=discord.AllowedMentions(users=[interaction.user], roles=[support_role] if support_role else [], everyone=False))
-        await interaction.response.send_message("Dein Schließungsantrag wurde an das Support-Team gesendet." if language == "de" else "Your closure request has been sent to the support team.", ephemeral=True)
+        approval_view = TicketClosureApprovalView()
+        approval_message = await interaction.channel.send(
+            embed=approval_view.build_embed(meta, interaction.guild, language),
+            view=approval_view,
+            allowed_mentions=discord.AllowedMentions(users=[interaction.user], roles=False, everyone=False),
+        )
+        meta["close_request_message_id"] = approval_message.id
+        save_json(DATA_FILE, data)
+        await interaction.response.send_message("Dein Schließungsantrag wurde erstellt. Beide Seiten müssen zustimmen." if language == "de" else "Your closure request has been created. Both parties must agree.", ephemeral=True)
 
     async def close(self, interaction: discord.Interaction):
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
@@ -11371,6 +11502,7 @@ async def on_ready():
     bot.add_view(RegistrationView())
     bot.add_view(LanguageView())
     bot.add_view(TicketControlView())
+    bot.add_view(TicketClosureApprovalView())
     bot.add_view(VerifyView(mode="website"))
 
     # Rebind the controls on every previously opened ticket to its original Discord message.
