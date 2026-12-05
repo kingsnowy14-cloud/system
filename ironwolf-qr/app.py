@@ -270,7 +270,7 @@ def _verify_sso_ticket(ticket):
 @app.get("/auth/login")
 def auth_login():
     dashboard = os.getenv("DASHBOARD_PUBLIC_URL", "https://ironwolf-bot.up.railway.app").rstrip("/")
-    return_url = request.url_root.rstrip("/") + "/auth/sso-callback"
+    return_url = "https://ironwolf-qrcode.up.railway.app/auth/sso-callback"
     return redirect(dashboard + "/sso/authorize?" + urlencode({"return": return_url}))
 
 
