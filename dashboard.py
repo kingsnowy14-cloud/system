@@ -6181,9 +6181,34 @@ def sso_authorize():
         return redirect(url_for("login", next=next_path))
 
     try:
+        access_token = str(session.get("access_token", ""))
+        if float(session.get("access_token_expires_at", 0) or 0) <= time.time() + 60:
+            refresh_token = str(session.get("refresh_token", ""))
+            if not refresh_token:
+                return redirect(url_for("login", next="/sso/authorize?" + urlencode({"return": return_url})))
+            refreshed = requests.post(
+                DISCORD_API + "/oauth2/token",
+                data={
+                    "client_id": _env("DISCORD_CLIENT_ID"),
+                    "client_secret": _env("DISCORD_CLIENT_SECRET"),
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=10,
+            )
+            refreshed.raise_for_status()
+            token_data = refreshed.json()
+            access_token = str(token_data.get("access_token", ""))
+            if not access_token:
+                raise RuntimeError("Discord did not return a refreshed access token")
+            session["access_token"] = access_token
+            if token_data.get("refresh_token"):
+                session["refresh_token"] = str(token_data["refresh_token"])
+            session["access_token_expires_at"] = time.time() + int(token_data.get("expires_in", 604800))
         response = requests.get(
             DISCORD_API + "/users/@me/guilds",
-            headers={"Authorization": "Bearer " + str(session["access_token"])},
+            headers={"Authorization": "Bearer " + access_token},
             timeout=10,
         )
         response.raise_for_status()
