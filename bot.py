@@ -2036,17 +2036,20 @@ class TicketClosureApprovalView(discord.ui.View):
         embed.add_field(name="Status" if language == "de" else "Status", value=status, inline=False)
         embed.add_field(name="Warten auf" if language == "de" else "Waiting for", value="\n".join(waiting_lines) or "—", inline=True)
         embed.add_field(name="Zugestimmt" if language == "de" else "Agreed", value="\n".join(agreed_lines) or "—", inline=True)
-        embed.set_footer(text="Wenn eine Seite ablehnt, wird der Antrag zurückgezogen." if language == "de" else "If either party declines, the request will be withdrawn.")
+        embed.set_footer(text="Eine Ablehnung wird angezeigt; der Antrag bleibt offen." if language == "de" else "A non-acceptance is shown; the request remains open.")
         return embed
 
     async def respond(self, interaction, approve):
+        # Acknowledge immediately; fetching/editing the approval message can take
+        # longer than Discord's 3-second interaction deadline.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
         language = server_language(interaction.guild_id)
         if not meta or not meta.get("close_requested"):
-            await interaction.response.send_message("Es gibt keinen offenen Schließungsantrag." if language == "de" else "There is no active closure request.", ephemeral=True)
+            await interaction.followup.send("Es gibt keinen offenen Schließungsantrag." if language == "de" else "There is no active closure request.", ephemeral=True)
             return
         if meta.get("close_declined") or meta.get("close_approved"):
-            await interaction.response.send_message("Dieser Antrag ist bereits abgeschlossen." if language == "de" else "This request has already been resolved.", ephemeral=True)
+            await interaction.followup.send("Dieser Antrag ist bereits abgeschlossen." if language == "de" else "This request has already been resolved.", ephemeral=True)
             return
 
         requester_id = int(meta.get("close_requested_by") or 0)
@@ -2058,7 +2061,7 @@ class TicketClosureApprovalView(discord.ui.View):
         elif owner_id == requester_id and is_support(interaction.user, meta, interaction.guild):
             party = "staff"
         else:
-            await interaction.response.send_message("Nur die beiden beteiligten Parteien können abstimmen." if language == "de" else "Only the two involved parties can respond.", ephemeral=True)
+            await interaction.followup.send("Nur die beiden beteiligten Parteien können abstimmen." if language == "de" else "Only the two involved parties can respond.", ephemeral=True)
             return
 
         if not approve:
@@ -2094,7 +2097,7 @@ class TicketClosureApprovalView(discord.ui.View):
             response = "Beide Seiten haben zugestimmt. Das Support-Team kann das Ticket jetzt schließen." if language == "de" else "Both parties agreed. Support staff can now close the ticket."
         else:
             response = "Deine Zustimmung wurde gespeichert." if language == "de" else "Your approval has been recorded."
-        await interaction.response.send_message(response, ephemeral=True)
+        await interaction.followup.send(response, ephemeral=True)
 
     @discord.ui.button(label="Zustimmen", style=discord.ButtonStyle.success, emoji="✅", custom_id="ticket:closure_approve")
     async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -2326,10 +2329,12 @@ class TicketControlView(discord.ui.View):
         )
 
     async def request_close(self, interaction: discord.Interaction):
+        # Confirm before channel history/message operations to avoid Discord's timeout.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
         language = server_language(interaction.guild_id)
         if not meta:
-            await interaction.response.send_message("Ticketdaten nicht gefunden." if language == "de" else "Ticket data not found.", ephemeral=True)
+            await interaction.followup.send("Ticketdaten nicht gefunden." if language == "de" else "Ticket data not found.", ephemeral=True)
             return
         # Each user may submit a closure request once per minute. After the
         # cooldown, a new request replaces any still-pending request.
@@ -2344,7 +2349,7 @@ class TicketControlView(discord.ui.View):
                 if language == "de" else
                 f"Please wait **{seconds} more seconds** before requesting closure again."
             )
-            await interaction.response.send_message(message, ephemeral=True)
+            await interaction.followup.send(message, ephemeral=True)
             return
 
         # Retire the previous pending approval message so its buttons cannot
@@ -2376,7 +2381,7 @@ class TicketControlView(discord.ui.View):
         )
         meta["close_request_message_id"] = approval_message.id
         save_json(DATA_FILE, data)
-        await interaction.response.send_message("Dein Schließungsantrag wurde erstellt. Beide Seiten müssen zustimmen." if language == "de" else "Your closure request has been created. Both parties must agree.", ephemeral=True)
+        await interaction.followup.send("Dein Schließungsantrag wurde erstellt. Beide Seiten müssen zustimmen." if language == "de" else "Your closure request has been created. Both parties must agree.", ephemeral=True)
 
     async def close(self, interaction: discord.Interaction):
         meta = data.setdefault("tickets", {}).get(str(interaction.channel_id))
