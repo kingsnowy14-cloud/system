@@ -12367,6 +12367,7 @@ async def ironwolf_events_giveaways_announcement_on_ready():
 
 # ----------------------- IRONWOLF PROMOTION -----------------------
 _IRONWOLF_PROMO_CHANNEL_ID = 1566235044631027874
+_IRONWOLF_PROMO_INTERVAL_SECONDS = 2 * 60 * 60
 _IRONWOLF_PROMO_MESSAGE_KEY = "ironwolf_promo_message"
 _IRONWOLF_PROMO_MESSAGE = """# 🐺 WELCOME TO IRONWOLF – YOUR VISION, OUR CREATION! 🚀
 
@@ -12389,91 +12390,63 @@ At **IRONWOLF**, we turn your ideas into reality. Whether you're starting a new 
 ## 🤖 MEET OUR BOTS
 
 🐺 **IRONWOLF** – Your Discord server companion
-[➜ Invite IRONWOLF to your server](https://discord.com/oauth2/authorize?client_id=1558547445187743804)
+https://discord.com/oauth2/authorize?client_id=1558547445187743804
 
 📹 **KINGRECORDING** – Our dedicated recording bot
-[➜ Invite KINGRECORDING to your server](https://discord.com/oauth2/authorize?client_id=1569059418711003267)
+https://discord.com/oauth2/authorize?client_id=1569059418711003267
 
 ## 📹 OUR RECORDING SYSTEM
 
 Want to check out our own recording platform?
-
-[➜ Visit KINGRECORDING](https://kingrecording.up.railway.app)
+https://kingrecording.up.railway.app
 
 ## 🔳 IRONWOLF QR CODE
 
 Want a quick and easy QR code?
-
-[➜ Visit our IRONWOLF QR Code Generator](https://ironwolf-qrcode.up.railway.app/)
+https://ironwolf-qrcode.up.railway.app/
 
 ## 🌐 JOIN OUR COMMUNITY
 
 Have questions, need support, or want to request a custom project?
-
-[➜ Join the IRONWOLF Discord Community](https://discord.gg/KDKs5WPgaC)
+https://discord.gg/KDKs5WPgaC
 
 🐺 **YOUR SERVER. YOUR IDEAS. OUR TECHNOLOGY.**
 
 🔥 **IRONWOLF × KINGRECORDING – WE BUILD, YOU DECIDE!** 🚀"""
 
 
-async def publish_ironwolf_promo_once():
-    """Replace the old repeating promotion with one persistent channel message."""
+async def ironwolf_promo_loop():
+    """Publish the complete linked promotion immediately and then every two hours."""
     await bot.wait_until_ready()
-    try:
-        channel = await bot.fetch_channel(_IRONWOLF_PROMO_CHANNEL_ID)
-        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
-            print(f"[IRONWOLF PROMO] Channel {_IRONWOLF_PROMO_CHANNEL_ID} is not a text channel.", flush=True)
-            return
-
-        saved = data.get(_IRONWOLF_PROMO_MESSAGE_KEY, {})
-        saved_message_id = saved.get("message_id") if isinstance(saved, dict) else None
-        existing_message = None
-        if saved_message_id:
-            try:
-                existing_message = await channel.fetch_message(int(saved_message_id))
-            except (TypeError, ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
-                existing_message = None
-
-        # Delete older automated copies, including the former two-hour posts.
-        async for old_message in channel.history(limit=None, oldest_first=False):
-            if old_message.author.id != bot.user.id:
-                continue
-            if not (old_message.content or "").lstrip().startswith("# 🐺 WELCOME TO IRONWOLF"):
-                continue
-            if existing_message and old_message.id == existing_message.id:
-                continue
-            try:
-                await old_message.delete()
-            except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
-                print(f"[IRONWOLF PROMO] Could not delete old promo {old_message.id}: {type(exc).__name__}: {exc}", flush=True)
-
-        if existing_message:
-            await existing_message.edit(content=_IRONWOLF_PROMO_MESSAGE, allowed_mentions=discord.AllowedMentions.none())
-            message = existing_message
-            action = "Updated"
-        else:
-            message = await channel.send(_IRONWOLF_PROMO_MESSAGE, allowed_mentions=discord.AllowedMentions.none())
-            action = "Published"
-
-        data[_IRONWOLF_PROMO_MESSAGE_KEY] = {
-            "channel_id": str(channel.id),
-            "message_id": str(message.id),
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
-        save_json(DATA_FILE, data)
-        print(f"[IRONWOLF PROMO] {action} the single persistent promotion in channel {channel.id}; message {message.id}.", flush=True)
-    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
-        print(f"[IRONWOLF PROMO] Could not publish in channel {_IRONWOLF_PROMO_CHANNEL_ID}: {type(exc).__name__}: {exc}", flush=True)
-    except Exception as exc:
-        print(f"[IRONWOLF PROMO] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
+    while not bot.is_closed():
+        try:
+            channel = await bot.fetch_channel(_IRONWOLF_PROMO_CHANNEL_ID)
+            if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+                print(f"[IRONWOLF PROMO] Channel {_IRONWOLF_PROMO_CHANNEL_ID} is not a text channel.", flush=True)
+            else:
+                message = await channel.send(
+                    _IRONWOLF_PROMO_MESSAGE,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                data[_IRONWOLF_PROMO_MESSAGE_KEY] = {
+                    "channel_id": str(channel.id),
+                    "message_id": str(message.id),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+                save_json(DATA_FILE, data)
+                print(f"[IRONWOLF PROMO] Published linked promotion in channel {channel.id}; message {message.id}.", flush=True)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+            print(f"[IRONWOLF PROMO] Could not publish in channel {_IRONWOLF_PROMO_CHANNEL_ID}: {type(exc).__name__}: {exc}", flush=True)
+        except Exception as exc:
+            print(f"[IRONWOLF PROMO] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
+        await asyncio.sleep(_IRONWOLF_PROMO_INTERVAL_SECONDS)
 
 
 @bot.listen("on_ready")
 async def ironwolf_promo_on_ready():
     global _ironwolf_promo_task
     if _ironwolf_promo_task is None or _ironwolf_promo_task.done():
-        _ironwolf_promo_task = asyncio.create_task(publish_ironwolf_promo_once())
+        _ironwolf_promo_task = asyncio.create_task(ironwolf_promo_loop())
 
 
 # ----------------------- IRONWOLF SERVER DIRECTORY -----------------------
