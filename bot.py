@@ -2443,8 +2443,6 @@ async def sync_existing_ticket_controls():
                 flush=True,
             )
 
-    if updated or skipped:
-        save_json(DATA_FILE, data)
         # Refresh active closure-request messages in the configured server language.
         if meta.get("close_requested") and not meta.get("close_declined") and not meta.get("close_approved"):
             try:
@@ -2464,6 +2462,9 @@ async def sync_existing_ticket_controls():
                     f"{type(exc).__name__}: {exc}",
                     flush=True,
                 )
+
+    if updated or skipped:
+        save_json(DATA_FILE, data)
 
     print(
         f"[TICKET SYNC] Existing ticket controls refreshed: {updated}; skipped: {skipped}.",
