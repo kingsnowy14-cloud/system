@@ -10,6 +10,7 @@ import asyncio
 import random
 import shutil
 import re
+import traceback
 from functools import lru_cache
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -80,6 +81,7 @@ _mainserver_announcement_task = None
 _github_backup_task = None
 _ironwolf_promo_task = None
 _command_sync_retry_task = None
+_studios_overview_task = None
 
 
 async def dashboard_command_enabled(guild_id, key):
@@ -419,6 +421,161 @@ async def announce_private_release(changes):
         return
     announced[str(target_guild_id)] = release_id
     save_json(DATA_FILE, data)
+
+
+_STUDIOS_OVERVIEW_CHANNEL_ID = 1576681146903830528
+_STUDIOS_OVERVIEW_MARKER = "IW-STUDIOS-OVERVIEW-V1"
+
+
+class IronWolfStudiosLinksView(discord.ui.View):
+    """Navigation links; URL buttons need no callback and remain usable after restarts."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(
+            label="Dashboard", emoji="🖥️", style=discord.ButtonStyle.link,
+            url="https://ironwolf-bot.up.railway.app/",
+        ))
+        self.add_item(discord.ui.Button(
+            label="QR-Code Generator", emoji="📱", style=discord.ButtonStyle.link,
+            url="https://ironwolf-qrcode.up.railway.app/",
+        ))
+        self.add_item(discord.ui.Button(
+            label="Creative Studio", emoji="🎨", style=discord.ButtonStyle.link,
+            url="https://ironwolf-draw-tool.up.railway.app/",
+        ))
+        self.add_item(discord.ui.Button(
+            label="Events / Giveaways", emoji="🎉", style=discord.ButtonStyle.link,
+            url="https://ironwolf-giveaway.up.railway.app/",
+        ))
+        self.add_item(discord.ui.Button(
+            label="Event Calendar", emoji="📅", style=discord.ButtonStyle.link,
+            url="https://ironwolf-giveaway.up.railway.app/calendar",
+        ))
+
+
+def _build_ironwolf_studios_overview():
+    embed = discord.Embed(
+        title="🐺 IronWolf Studios · Alle Module & Funktionen",
+        description=(
+            "IronWolf Studios vereint Discord-Verwaltung, Community-Werkzeuge und kreative Web-Tools. "
+            "Die verfügbaren Funktionen hängen teilweise von Server-Einstellungen, Bot-Rechten und dem gebuchten Plan ab. "
+            "Wähle unten eine Website direkt aus."
+        ),
+        color=discord.Color.blurple(),
+        timestamp=datetime.now(timezone.utc),
+    )
+    sections = [
+        ("🖥️ Dashboard & Server Control Center",
+         "Discord-Login und Serverauswahl • Servereinstellungen • Module und Befehle verwalten • "
+         "Prefix- und Slash-Befehle konfigurieren • Rollen, Kanäle und Einstellungen • "
+         "Action Center • Modulstatus und Systemübersicht."),
+        ("🎟️ Events / Giveaways & Kalender",
+         "Interaktives Glücksrad • Giveaways planen und terminieren • automatische Veröffentlichung in Discord • "
+         "Teilnahme per Discord-Button • Erinnerungen • automatische Gewinnerziehung • Gewinnerseiten • "
+         "abgeschlossene Events sieben Tage aufbewahren oder manuell löschen."),
+        ("📱 QR-Code Generator",
+         "Eigene QR-Codes aus Links und Text erstellen • transparenter Hintergrund • "
+         "Hintergrund-Transparenz einstellen • QR-Code direkt herunterladen und verwenden."),
+        ("🎨 IronWolf Creative Studio",
+         "Browserbasierter Zeichen- und Kreativeditor • Pinsel, Stift und Formen • Textwerkzeuge • "
+         "Farbauswahl • Hintergründe und Farbverläufe • Bilder einfügen und bearbeiten."),
+        ("🛡️ Moderation & Sicherheit",
+         "Warnungen und Moderationsfälle • Timeout, Kick und Ban • Nachrichten bereinigen • Slowmode und Sperren • "
+         "AutoMod • Anti-Raid und Anti-Nuke • Honeypot • Sicherheitsprotokolle und Schutzrollen."),
+        ("🎫 Tickets, Bewerbungen & Support",
+         "Ticket-Panels und Ticket-Kategorien • Support- und Log-Kanäle • Ticketverwaltung • "
+         "Bewerbungspanels und Fragen • Quick Support und Feedback."),
+        ("👋 Community & Mitglieder",
+         "Willkommens- und Abschiedsnachrichten • Verifizierung • Anmeldesystem • Geburtstage • "
+         "Abwesenheiten • temporäre Sprachkanäle • Reaktionsrollen • Einladungs-Tracking."),
+        ("📊 Analytics & Aktivität",
+         "WolfAnalytics • Server- und Mitgliederaktivität • Aktivitätsberichte • Invite-Statistiken • "
+         "Website-Aufrufstatistiken • Diagramme und Zeiträume."),
+        ("💬 Community-Tools & Benachrichtigungen",
+         "Umfragen • Vorschläge • Social-Media-Benachrichtigungen • Live-Hinweise • "
+         "Sprach-/Übersetzungsfunktionen • konfigurierbare Ankündigungen."),
+        ("🧰 Spezialmodule & Verwaltung",
+         "Spielerakten und Teamwerkzeuge • Schichtverwaltung • ID-Karten • Gaming-Konto-Verknüpfungen "
+         "(z. B. Steam) • WolfMirror-Szenarien • WolfChronicle-Vorfälle • Backups • Premium-Verwaltung."),
+    ]
+    for name, description in sections:
+        embed.add_field(name=name, value=description, inline=False)
+    embed.add_field(
+        name="⌨️ Bedienung",
+        value=(
+            "IronWolf unterstützt registrierte Slash-Befehle mit **/** sowie Prefix-Befehle mit **!** und **.**. "
+            "Viele Module bieten zusätzlich Buttons, Auswahlmenüs und Formulare. "
+            "Befehle und Module können – sofern unterstützt – im Dashboard pro Server aktiviert oder deaktiviert werden."
+        ),
+        inline=False,
+    )
+    embed.set_footer(text=_STUDIOS_OVERVIEW_MARKER + " · IronWolf Studios")
+    return embed
+
+
+async def publish_ironwolf_studios_overview():
+    """Update the existing official overview post, or create it once; retry transient failures."""
+    saved = data.setdefault("ironwolf_studios_overview", {})
+    while not bot.is_closed():
+        try:
+            channel = bot.get_channel(_STUDIOS_OVERVIEW_CHANNEL_ID)
+            if channel is None:
+                channel = await bot.fetch_channel(_STUDIOS_OVERVIEW_CHANNEL_ID)
+            if not isinstance(channel, discord.TextChannel):
+                raise TypeError("Configured overview channel is not a text channel")
+
+            message = None
+            saved_message_id = saved.get("message_id")
+            if str(saved_message_id or "").isdigit():
+                try:
+                    message = await channel.fetch_message(int(saved_message_id))
+                except discord.NotFound:
+                    message = None
+
+            # If this is the first run, find a previous IronWolf overview post before sending.
+            if message is None:
+                async for candidate in channel.history(limit=200):
+                    if candidate.author.id != bot.user.id:
+                        continue
+                    if any(
+                        embed.footer and _STUDIOS_OVERVIEW_MARKER in (embed.footer.text or "")
+                        for embed in candidate.embeds
+                    ):
+                        message = candidate
+                        break
+
+            embed = _build_ironwolf_studios_overview()
+            view = IronWolfStudiosLinksView()
+            if message is not None:
+                await message.edit(content=None, embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+                action = "Updated"
+            else:
+                message = await channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+                action = "Published"
+            saved["message_id"] = message.id
+            saved["channel_id"] = channel.id
+            saved["updated_at"] = datetime.now(timezone.utc).isoformat()
+            save_json(DATA_FILE, data)
+            print(
+                f"[STUDIOS OVERVIEW] {action} message {message.id} in channel {_STUDIOS_OVERVIEW_CHANNEL_ID}.",
+                flush=True,
+            )
+            return
+        except asyncio.CancelledError:
+            raise
+        except (discord.Forbidden, discord.HTTPException, OSError, TypeError, ValueError) as exc:
+            print(
+                f"[STUDIOS OVERVIEW] Update failed; retrying in 60s: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            await asyncio.sleep(60)
+        except Exception as exc:
+            print(
+                f"[STUDIOS OVERVIEW] Unexpected failure; retrying in 60s: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            await asyncio.sleep(60)
 
 
 @bot.group(name="IronWolf", invoke_without_command=True)
@@ -10747,7 +10904,11 @@ async def _retry_application_command_sync():
 
 @bot.event
 async def on_ready():
-    global _command_sync_retry_task
+    global _command_sync_retry_task, _studios_overview_task
+    if _studios_overview_task is None or _studios_overview_task.done():
+        _studios_overview_task = asyncio.create_task(
+            publish_ironwolf_studios_overview(), name="ironwolf-studios-overview"
+        )
 
     # Discord may dispatch on_ready again after a gateway reconnect. Avoid
     # replaying migrations, panel restoration, and one-time cleanup in the
@@ -11172,19 +11333,70 @@ async def on_ready():
     )
 
 
+@bot.event
+async def on_command_error(ctx: commands.Context, error: commands.CommandError):
+    """Give prefix commands predictable, user-safe errors for both ! and . prefixes."""
+    if isinstance(error, commands.CommandNotFound):
+        return
+    if isinstance(error, commands.CommandOnCooldown):
+        message = f"⏳ Bitte warte noch {error.retry_after:.1f} Sekunden."
+    elif isinstance(error, commands.MissingPermissions):
+        message = "⛔ Dir fehlen die erforderlichen Berechtigungen für diesen Befehl."
+    elif isinstance(error, commands.BotMissingPermissions):
+        message = "⚠️ IronWolf fehlen Berechtigungen. Bitte prüfe die Rollen- und Kanalrechte."
+    elif isinstance(error, commands.MissingRequiredArgument):
+        message = f"ℹ️ Es fehlt eine Angabe: `{error.param.name}`."
+    elif isinstance(error, commands.BadArgument):
+        message = "ℹ️ Eine Eingabe konnte nicht gelesen werden. Bitte prüfe die Angaben und versuche es erneut."
+    elif isinstance(error, commands.DisabledCommand):
+        message = "Dieser Befehl ist derzeit deaktiviert."
+    else:
+        original = getattr(error, "original", error)
+        print(
+            f"[PREFIX COMMAND ERROR] command={getattr(ctx.command, 'qualified_name', 'unknown')} "
+            f"user={getattr(ctx.author, 'id', 'unknown')} guild={getattr(ctx.guild, 'id', 'DM')} "
+            f"error={type(original).__name__}: {original}",
+            flush=True,
+        )
+        message = "❌ Der Befehl konnte gerade nicht ausgeführt werden. Der Fehler wurde protokolliert."
+    try:
+        await ctx.reply(message, mention_author=False)
+    except (discord.Forbidden, discord.HTTPException):
+        try:
+            await ctx.send(message)
+        except discord.HTTPException:
+            pass
+
+
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error):
+    """Acknowledge slash-command failures without exposing internal exceptions."""
     if isinstance(error, app_commands.MissingPermissions):
-        message = "You need the **Manage Server** permission to use this command."
+        message = "⛔ Dir fehlen die erforderlichen Berechtigungen für diesen Befehl."
+    elif isinstance(error, app_commands.CommandOnCooldown):
+        message = "⏳ Dieser Befehl ist gerade abgekühlt. Bitte versuche es gleich erneut."
     else:
-        message = f"Command error: `{error}`"
+        original = getattr(error, "original", error)
+        command_name = getattr(interaction.command, "qualified_name", "unknown")
+        print(
+            f"[SLASH COMMAND ERROR] command=/{command_name} user={interaction.user.id} "
+            f"guild={interaction.guild_id} error={type(original).__name__}: {original}",
+            flush=True,
+        )
+        message = "❌ Der Befehl konnte gerade nicht ausgeführt werden. Der Fehler wurde protokolliert."
     try:
         if interaction.response.is_done():
             await interaction.followup.send(message, ephemeral=True)
         else:
             await interaction.response.send_message(message, ephemeral=True)
-    except discord.HTTPException:
+    except (discord.Forbidden, discord.HTTPException):
         pass
+
+
+@bot.event
+async def on_error(event_method, *args, **kwargs):
+    """Keep uncaught event/button callback failures visible in Railway logs."""
+    print(f"[DISCORD EVENT ERROR] event={event_method}\n{traceback.format_exc()}", flush=True)
 
 
 
