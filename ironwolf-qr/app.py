@@ -1,4 +1,7 @@
 import base64
+import hashlib
+import hmac
+import time
 import io
 import os
 import re
@@ -6,13 +9,17 @@ import json
 import secrets
 import threading
 import urllib.request
+from urllib.parse import urlencode
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, redirect, session
 
 app = Flask(__name__)
+app.secret_key = os.getenv("IW_SESSION_SECRET") or os.getenv("DASHBOARD_SECRET_KEY") or secrets.token_hex(32)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Lax")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+SSO_SECRET = os.getenv("IW_SESSION_SECRET") or os.getenv("DASHBOARD_SECRET_KEY") or ""
 
 
 def clean_color(value, fallback):
@@ -241,6 +248,51 @@ def _record_site_analytics(response):
                     daemon=True,
                 ).start()
     return response
+
+
+def _verify_sso_ticket(ticket):
+    try:
+        if not SSO_SECRET or not ticket or "." not in ticket:
+            return None
+        payload, signature = ticket.rsplit(".", 1)
+        expected = hmac.new(SSO_SECRET.encode("utf-8"), payload.encode("ascii"), hashlib.sha256).digest()
+        supplied = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+        if not hmac.compare_digest(expected, supplied):
+            return None
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if data.get("aud") != request.host.split(":")[0] or int(data.get("exp", 0)) <= int(time.time()) or not data.get("sub"):
+            return None
+        return data
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+@app.get("/auth/login")
+def auth_login():
+    dashboard = os.getenv("DASHBOARD_PUBLIC_URL", "https://ironwolf-bot.up.railway.app").rstrip("/")
+    return_url = request.url_root.rstrip("/") + "/auth/sso-callback"
+    return redirect(dashboard + "/sso/authorize?" + urlencode({"return": return_url}))
+
+
+@app.get("/auth/sso-callback")
+def auth_sso_callback():
+    ticket = _verify_sso_ticket(request.args.get("ticket", ""))
+    if not ticket:
+        return "IronWolf-Anmeldung ungültig oder abgelaufen. Bitte erneut anmelden.", 400
+    session["user"] = {"id": str(ticket["sub"]), "username": str(ticket.get("username") or "Discord user")}
+    session["guilds"] = ticket.get("guilds", [])
+    return redirect("/")
+
+
+@app.get("/auth/logout")
+def auth_logout():
+    session.clear()
+    return redirect("/")
+
+
+@app.get("/api/me")
+def api_me():
+    return jsonify(user=session.get("user"))
 
 
 @app.get("/")
