@@ -4061,14 +4061,20 @@ async def on_raw_reaction_remove(payload: discord.RawReactionActionEvent):
 
 @bot.event
 async def on_interaction(interaction: discord.Interaction):
-    """Handle native Join buttons posted by the standalone IronWolf Giveaway Tool."""
+    """Handle public participation and administrator-only end buttons for giveaways."""
     data = interaction.data or {}
     custom_id = str(data.get("custom_id", ""))
-    if not custom_id.startswith("iwgive:join:"):
+    if not custom_id.startswith("iwgive:"):
         return
-    wheel_id = custom_id.split(":", 2)[2]
+    parts = custom_id.split(":", 2)
+    if len(parts) != 3 or parts[1] not in {"join", "end"}:
+        return
+    action, wheel_id = parts[1], parts[2]
     if interaction.guild_id is None:
         await interaction.response.send_message("Dieses Gewinnspiel funktioniert nur auf dem zugehörigen Discord-Server.", ephemeral=True)
+        return
+    if action == "end" and not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("⛔ Nur ein Administrator dieses Servers darf das Gewinnspiel vorzeitig beenden und auslosen.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
     base_url = os.getenv("GIVEAWAY_TOOL_URL", "https://ironwolf-giveaway.up.railway.app").rstrip("/")
@@ -4077,43 +4083,56 @@ async def on_interaction(interaction: discord.Interaction):
         await interaction.followup.send("Die Verbindung zum IronWolf Glücksrad ist momentan nicht verfügbar.", ephemeral=True)
         return
     user = interaction.user
-    payload = json.dumps({
+    payload_data = {
         "wheelId": wheel_id,
         "guildId": str(interaction.guild_id),
         "userId": str(user.id),
-        "username": getattr(user, "display_name", None) or getattr(user, "global_name", None) or user.name,
-        "globalName": getattr(user, "global_name", None) or user.name,
-    }).encode("utf-8")
+    }
+    if action == "join":
+        payload_data.update({
+            "username": getattr(user, "display_name", None) or getattr(user, "global_name", None) or user.name,
+            "globalName": getattr(user, "global_name", None) or user.name,
+        })
+    payload = json.dumps(payload_data).encode("utf-8")
+    endpoint = "/api/discord/join" if action == "join" else "/api/discord/end"
     request = urllib.request.Request(
-        base_url + "/api/discord/join",
+        base_url + endpoint,
         data=payload,
         headers={"Content-Type": "application/json", "X-IronWolf-Internal-Key": secret},
         method="POST",
     )
 
-    def submit_entry():
+    def submit_action():
         try:
-            with urllib.request.urlopen(request, timeout=20) as response:
+            with urllib.request.urlopen(request, timeout=25) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             try:
                 return json.loads(exc.read().decode("utf-8"))
             except (ValueError, OSError):
-                return {"error": "Deine Teilnahme konnte nicht gespeichert werden."}
+                return {"error": "Die Anfrage konnte nicht verarbeitet werden."}
         except Exception as exc:
             return {"error": f"Verbindung fehlgeschlagen: {type(exc).__name__}"}
 
-    result = await asyncio.to_thread(submit_entry)
-    if result.get("ok"):
-        wheel = result.get("wheel") or {}
-        await interaction.followup.send(
-            f"🎟️ **Du bist dabei!** Deine Teilnahme für **{discord.utils.escape_markdown(str(wheel.get('title', 'das Gewinnspiel')))}** wurde registriert. Viel Glück! 🍀",
-            ephemeral=True,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
+    result = await asyncio.to_thread(submit_action)
+    if result.get("ok") or (action == "join" and result.get("wheel")):
+        if action == "join":
+            wheel = result.get("wheel") or {}
+            await interaction.followup.send(
+                f"🎟️ **Du bist dabei!** Deine Teilnahme für **{discord.utils.escape_markdown(str(wheel.get('title', 'das Gewinnspiel')))}** wurde registriert. Viel Glück! 🍀",
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        else:
+            wheel = result.get("wheel") or {}
+            await interaction.followup.send(
+                f"🏁 **{discord.utils.escape_markdown(str(wheel.get('title', 'Das Gewinnspiel')))}** wurde beendet. Die Gewinnerbekanntgabe wurde im Gewinnspiel-Kanal veröffentlicht.",
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
     else:
         await interaction.followup.send(
-            "ℹ️ " + str(result.get("error", "Die Teilnahme konnte nicht eingetragen werden."))[:1500],
+            "ℹ️ " + str(result.get("error", "Die Aktion konnte nicht abgeschlossen werden."))[:1500],
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
