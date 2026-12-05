@@ -10968,6 +10968,9 @@ async def _retry_application_command_sync():
 @bot.event
 async def on_ready():
     global _command_sync_retry_task, _studios_overview_task
+    if not getattr(bot, "_ironwolf_studios_view_registered", False):
+        bot.add_view(IronWolfStudiosLinksView())
+        bot._ironwolf_studios_view_registered = True
     if _studios_overview_task is None or _studios_overview_task.done():
         _studios_overview_task = asyncio.create_task(
             publish_ironwolf_studios_overview(), name="ironwolf-studios-overview"
