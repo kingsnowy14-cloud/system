@@ -12818,46 +12818,83 @@ def _build_ironwolf_service_status():
     history, now = _ironwolf_record_status_sample(all_ok)
     uptime_details, history_bar = _ironwolf_build_uptime_summary(history, now, all_ok)
 
+    overall_label = "ALLE SYSTEME ONLINE" if all_ok else "AUFMERKSAMKEIT ERFORDERLICH"
+    overall_emoji = "🟢" if all_ok else "🟠"
+
     embed = discord.Embed(
-        title=("🟢 IronWolf ist online" if all_ok else "🟠 IronWolf hat Probleme"),
+        title=f"{overall_emoji}  IRONWOLF · SYSTEMÜBERSICHT",
         description=(
-            ("Alles läuft normal." if all_ok else "Mindestens eine Prüfung benötigt Aufmerksamkeit.")
-            + "\n\n"
-            + uptime_details
-            + "\n\n**Verfügbarkeit:** "
+            f"**{overall_label}**  ·  Live-Prüfung\n"
+            + ("Alle überwachten Dienste arbeiten normal." if all_ok else "Mindestens eine Prüfung meldet ein Problem oder eine Warnung.")
         ),
-        color=discord.Color.green() if all_ok else discord.Color.orange(),
+        color=discord.Color.from_rgb(46, 204, 113) if all_ok else discord.Color.from_rgb(230, 160, 45),
         timestamp=datetime.now(timezone.utc),
     )
+    if bot.user and bot.user.display_avatar:
+        embed.set_author(name="IRONWOLF MONITORING", icon_url=bot.user.display_avatar.url)
+
+    def uptime_bar(percent):
+        if percent is None:
+            return "⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛"
+        filled = max(0, min(10, round(percent / 10)))
+        return "🟩" * filled + "⬛" * (10 - filled)
+
     availability_lines = []
-    for label, seconds in (("24 Std.", 86400), ("7 Tage", 7 * 86400), ("30 Tage", 30 * 86400)):
+    for label, seconds in (("LETZTE 24 STUNDEN", 86400), ("LETZTE 7 TAGE", 7 * 86400), ("LETZTE 30 TAGE", 30 * 86400)):
         percentage, count, failed = _ironwolf_status_metrics(history, now, seconds)
-        value = "Noch keine Daten" if percentage is None else f"{percentage:.2f}%"
-        availability_lines.append(f"**{label}:** {value}")
-    embed.description += " · ".join(availability_lines)
+        value = "Noch keine Daten" if percentage is None else f"**{percentage:.2f}%**"
+        availability_lines.append(f"{uptime_bar(percentage)}\n{label}  ·  {value}")
+
+    embed.add_field(
+        name="📈  VERFÜGBARKEIT",
+        value="\n\n".join(availability_lines),
+        inline=True,
+    )
+    embed.add_field(
+        name="⏱️  BETRIEBSZEIT & AUSFÄLLE",
+        value=(
+            f"**Online seit**\n{uptime_details.splitlines()[0].split(': ', 1)[-1]}\n\n"
+            f"**Ausfälle**\n{len([item for item in history if not item.get('ok')])} fehlgeschlagene Messungen / 30 Tage\n\n"
+            + "\n".join(uptime_details.splitlines()[1:])
+        ),
+        inline=True,
+    )
 
     def status_block(ok, warning=False):
         return "🟨" if warning else ("🟩" if ok else "🟥")
 
-    service_lines = [
-        f"{status_block(bot_ok, bot_ok and latency_ms is not None and latency_ms >= 500)} **Discord-Bot:** "
-        + (f"Verbunden · {latency_ms} ms" if bot_ok else "Nicht verbunden")
+    service_statuses = [
+        ("🤖  DISCORD-BOT", bot_ok, bot_ok and latency_ms is not None and latency_ms >= 500,
+         f"Verbunden · {latency_ms} ms" if bot_ok else "Nicht verbunden"),
     ]
     for name, ok, detail in checks:
         slow = bool(ok and re.search(r"·\s*(?:[1-9]\d{3,})\s*ms", detail))
-        service_lines.append(f"{status_block(ok, slow)} **{name}:** {detail}")
-    service_lines.extend([
-        f"{status_block(database_ok)} **Datenbank:** {database_detail}",
-        f"{status_block(disk_ok, disk_ok and free_gb < 2)} **Speicher:** {disk_detail}",
+        service_statuses.append((f"🌐  {name.upper()}", ok, slow, detail))
+    service_statuses.extend([
+        ("🗄️  DATENBANK", database_ok, False, database_detail),
+        ("💾  SPEICHER", disk_ok, disk_ok and free_gb < 2, disk_detail),
     ])
-    embed.add_field(name="Dienststatus · Ampel", value="\n".join(service_lines), inline=False)
+
+    for label, ok, warning, detail in service_statuses:
+        state = "WARNUNG" if warning else ("ONLINE" if ok else "OFFLINE")
+        embed.add_field(
+            name=f"{status_block(ok, warning)}  {label}",
+            value=f"**{state}**\n{detail}",
+            inline=True,
+        )
+
     embed.add_field(
-        name="Verlauf · letzte 30 Tage",
-        value=history_bar + "\nVor 30 Tagen · Jeder Block = 1 Tag · Jetzt\n🟩 Stabil · 🟨 kurze Probleme · 🟥 Ausfall · ⬛ keine Messdaten",
+        name="📅  VERLAUF · LETZTE 30 TAGE",
+        value=(
+            f"{history_bar}\n"
+            "└  30 Tage zurück                                      Jetzt\n"
+            "🟩 Stabil     🟨 Beeinträchtigung     🟥 Ausfall     ⬛ Keine Messdaten"
+        ),
         inline=False,
     )
     embed.set_footer(
-        text="Messung ab Aktivierung · Aktualisierung alle 5 Minuten · Verfügbarkeit aus gespeicherten Prüfungen"
+        text="IRONWOLF STATUS MONITOR  •  Aktualisierung alle 5 Minuten  •  Messung ab Aktivierung",
+        icon_url=bot.user.display_avatar.url if bot.user and bot.user.display_avatar else None,
     )
     return embed
 
