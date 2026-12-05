@@ -14,6 +14,7 @@ function sign(value){return crypto.createHmac('sha256',SESSION_SECRET||'missing-
 function setCookie(res,name,value,maxAge=600){res.setHeader('Set-Cookie',(res.getHeader('Set-Cookie')||[]).concat(name+'='+value+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge))}
 function getCookie(req,name){const m=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return m?m.slice(name.length+1):''}
 function getSession(req){try{const [id,sig]=getCookie(req,'iw_session').split('.');if(!id||!sig||!SESSION_SECRET||sig!==sign(id))return null;const s=sessions.get(id);if(!s||s.exp<Date.now()){sessions.delete(id);return null}return s}catch{return null}}
+function verifySsoTicket(ticket){try{const i=String(ticket||'').lastIndexOf('.');if(i<1)return null;const payload=ticket.slice(0,i),sig=ticket.slice(i+1);if(!SESSION_SECRET||sig!==sign(payload))return null;const data=JSON.parse(Buffer.from(payload,'base64url').toString());if(data.aud!==new URL(BASE).hostname||!data.sub||!data.exp||data.exp*1000<Date.now())return null;return data}catch{return null}}
 function saveSession(res,s){const id=crypto.randomBytes(32).toString('base64url');s.exp=Date.now()+8*60*60*1000;sessions.set(id,s);setCookie(res,'iw_session',id+'.'+sign(id),8*60*60)}
 function json(res,status,obj){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj))}
 async function discord(url,opts={}){const r=await fetch('https://discord.com/api/v10'+url,opts);let data={};try{data=await r.json()}catch{}return {ok:r.ok,status:r.status,data}}
@@ -110,11 +111,18 @@ const server=http.createServer(async(req,res)=>{try{
  }
  if(u.pathname==='/api/session')return json(res,200,await authStatus(req));
  if(u.pathname==='/auth/login'){
-  if(!CLIENT||!SECRET||!BOT||!SESSION_SECRET)return json(res,503,{error:'Discord OAuth is not configured'});
-  const state=crypto.randomBytes(24).toString('hex');states.set(state,Date.now()+10*60*1000);
-  setCookie(res,'iw_state',state+'.'+sign(state),600);
-  const q=new URLSearchParams({client_id:CLIENT,response_type:'code',redirect_uri:REDIRECT,scope:'identify guilds'});
-  res.writeHead(302,{Location:'https://discord.com/oauth2/authorize?'+q.toString()});return res.end()
+  if(!SESSION_SECRET)return json(res,503,{error:'IronWolf SSO is not configured'});
+  const dashboard=(process.env.DASHBOARD_PUBLIC_URL||'https://ironwolf-bot.up.railway.app').replace(/\\/$/,'');
+  const returnUrl=BASE+'/auth/sso-callback';
+  const q=new URLSearchParams({return:returnUrl});
+  res.writeHead(302,{Location:dashboard+'/sso/authorize?'+q.toString(),'Cache-Control':'no-store'});return res.end()
+ }
+ if(u.pathname==='/auth/sso-callback'){
+  const ticket=verifySsoTicket(u.searchParams.get('ticket'));
+  if(!ticket){res.writeHead(400);return res.end('IronWolf sign-in expired or invalid. Please try again.')}
+  const guilds=Array.isArray(ticket.guilds)?ticket.guilds.filter(g=>g.owner===true||((BigInt(g.permissions||'0')&8n)===8n)).map(g=>({id:String(g.id),name:String(g.name||'Discord server'),icon:g.icon||null,owner:!!g.owner})):[]; 
+  saveSession(res,{user:{id:String(ticket.sub),username:String(ticket.username||'Discord user'),global_name:String(ticket.username||'Discord user'),avatar:null},adminGuilds:guilds,selectedGuild:null});
+  res.writeHead(302,{Location:'/','Cache-Control':'no-store'});return res.end()
  }
  if(u.pathname==='/auth/callback'){
   const state=u.searchParams.get('state')||'',parts=getCookie(req,'iw_state').split('.'),stored=parts[0],sig=parts[1];
