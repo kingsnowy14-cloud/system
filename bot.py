@@ -12633,6 +12633,149 @@ async def start_site_analytics_reporter():
         )
 
 
+# ----------------------- IRONWOLF SERVICE STATUS -----------------------
+_IRONWOLF_STATUS_CHANNEL_ID = 1578749657163501659
+_IRONWOLF_STATUS_MESSAGE_KEY = "ironwolf_service_status_message_id"
+_ironwolf_status_task = None
+_IRONWOLF_STATUS_INTERVAL = 5 * 60
+_IRONWOLF_STATUS_SITES = [
+    ("Dashboard", "https://ironwolf-bot.up.railway.app/"),
+    ("QR-Code Generator", "https://ironwolf-qrcode.up.railway.app/"),
+    ("Events / Giveaways", "https://ironwolf-giveaway.up.railway.app/"),
+]
+
+
+def _ironwolf_check_website(name, url):
+    """Check that a public website responds successfully and measure response time."""
+    started = time.monotonic()
+    try:
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "IronWolf-Status-Monitor/1.0"}
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            status = int(response.status)
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        return name, status < 400, f"HTTP {status} · {elapsed_ms} ms"
+    except urllib.error.HTTPError as exc:
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        return name, False, f"HTTP {exc.code} · {elapsed_ms} ms"
+    except Exception as exc:
+        return name, False, f"Nicht erreichbar · {type(exc).__name__}"
+
+
+def _ironwolf_check_database():
+    """Run a lightweight SQLite integrity check on the shared website analytics DB."""
+    db_path = data_path("website_page_views.sqlite3")
+    try:
+        if not Path(db_path).exists():
+            return False, "Datenbankdatei fehlt"
+        with sqlite3.connect(str(db_path), timeout=3) as conn:
+            conn.execute("PRAGMA busy_timeout=3000")
+            result = conn.execute("PRAGMA quick_check").fetchone()
+        healthy = bool(result and result[0] == "ok")
+        return healthy, "SQLite quick_check: OK" if healthy else "SQLite-Prüfung meldet Fehler"
+    except Exception as exc:
+        return False, f"Prüfung fehlgeschlagen · {type(exc).__name__}"
+
+
+def _build_ironwolf_service_status():
+    """Collect live process, website, storage and database checks for Discord."""
+    checks = [ _ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES ]
+    database_ok, database_detail = _ironwolf_check_database()
+    try:
+        disk = shutil.disk_usage(str(REPO_DIR))
+        free_gb = disk.free / (1024 ** 3)
+        disk_ok = free_gb >= 1
+        disk_detail = f"{free_gb:.1f} GB frei"
+    except Exception as exc:
+        disk_ok, disk_detail = False, f"Nicht prüfbar · {type(exc).__name__}"
+
+    bot_ok = bot.is_ready() and not bot.is_closed()
+    latency_ms = round(bot.latency * 1000) if bot_ok and bot.latency is not None else None
+    all_ok = bot_ok and database_ok and disk_ok and all(item[1] for item in checks)
+    embed = discord.Embed(
+        title="🐺 IronWolf · Systemstatus",
+        description=(
+            ("🟢 **Alle geprüften Dienste laufen ordnungsgemäß.**" if all_ok else
+             "🟠 **Mindestens eine Prüfung benötigt Aufmerksamkeit.**")
+            + "\\nAutomatische Live-Prüfung der Websites, des Bots und des Speichers."
+        ),
+        color=discord.Color.green() if all_ok else discord.Color.orange(),
+        timestamp=datetime.now(timezone.utc),
+    )
+    bot_detail = "Verbunden" + (f" · {latency_ms} ms" if latency_ms is not None else "")
+    embed.add_field(name=("🟢" if bot_ok else "🔴") + " Discord-Bot", value=bot_detail if bot_ok else "Nicht verbunden", inline=False)
+    for name, ok, detail in checks:
+        embed.add_field(name=("🟢" if ok else "🔴") + " " + name, value=detail, inline=True)
+    embed.add_field(
+        name=("🟢" if database_ok else "🔴") + " Datenbank",
+        value=database_detail,
+        inline=True,
+    )
+    embed.add_field(
+        name=("🟢" if disk_ok else "🟠") + " Speicherplatz",
+        value=disk_detail,
+        inline=True,
+    )
+    embed.set_footer(text="Aktualisierung alle 5 Minuten · Messwerte sind Live-Prüfungen")
+    return embed
+
+
+async def _ironwolf_service_status_loop():
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        try:
+            channel = bot.get_channel(_IRONWOLF_STATUS_CHANNEL_ID)
+            if channel is None:
+                channel = await bot.fetch_channel(_IRONWOLF_STATUS_CHANNEL_ID)
+            if not isinstance(channel, discord.TextChannel):
+                raise TypeError("Status target is not a text channel")
+            embed = await asyncio.to_thread(_build_ironwolf_service_status)
+            message_id = data.get(_IRONWOLF_STATUS_MESSAGE_KEY)
+            message = None
+            if message_id:
+                try:
+                    message = await channel.fetch_message(int(message_id))
+                except (discord.NotFound, ValueError, TypeError):
+                    message = None
+            if message is None:
+                message = await channel.send(
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                data[_IRONWOLF_STATUS_MESSAGE_KEY] = message.id
+                save_json(DATA_FILE, data)
+                action = "Published"
+            else:
+                await message.edit(
+                    content=None,
+                    embed=embed,
+                    attachments=[],
+                    view=None,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                action = "Updated"
+            print(
+                f"[SYSTEM STATUS] {action} live status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
+                flush=True,
+            )
+        except Exception as exc:
+            print(
+                f"[SYSTEM STATUS] Status refresh failed: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+        await asyncio.sleep(_IRONWOLF_STATUS_INTERVAL)
+
+
+@bot.listen("on_ready")
+async def start_ironwolf_service_status():
+    global _ironwolf_status_task
+    if _ironwolf_status_task is None or _ironwolf_status_task.done():
+        _ironwolf_status_task = asyncio.create_task(
+            _ironwolf_service_status_loop(), name="ironwolf-service-status"
+        )
+
+
 setup_wolfguard(bot, guild_config, config, data, save_json, CONFIG_FILE, DATA_FILE)
 
 
