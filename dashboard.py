@@ -13094,6 +13094,90 @@ async def setup(bot: commands.Bot):
     return response
 
 
+
+# IRONWOLF SEARCH ROUTE
+@app.route("/search", methods=["GET"])
+def ironwolf_search():
+    """Public web search powered by DuckDuckGo's HTML search endpoint."""
+    query = (request.args.get("q") or "").strip()[:200]
+    results = []
+    error = ""
+    if query:
+        try:
+            response = requests.get(
+                "https://html.duckduckgo.com/html/",
+                params={"q": query},
+                headers={"User-Agent": "Mozilla/5.0 (compatible; IronWolfSearch/1.0)"},
+                timeout=12,
+            )
+            response.raise_for_status()
+            source = response.text
+            blocks = re.findall(
+                r'<div[^>]*class="[^"]*result[^"]*"[^>]*>(.*?)</div>\\s*</div>',
+                source, re.IGNORECASE | re.DOTALL
+            )
+            for block in blocks:
+                link_match = re.search(
+                    r'<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+                    block, re.IGNORECASE | re.DOTALL
+                )
+                if not link_match:
+                    continue
+                href = html.unescape(link_match.group(1))
+                if "uddg=" in href:
+                    from urllib.parse import parse_qs
+                    href = parse_qs(urlparse(href).query).get("uddg", [href])[0]
+                parsed = urlparse(href)
+                if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                    continue
+                title = re.sub(r"<[^>]+>", "", link_match.group(2))
+                title = html.unescape(re.sub(r"\\s+", " ", title)).strip()
+                snippet_match = re.search(
+                    r'class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|td|div)>',
+                    block, re.IGNORECASE | re.DOTALL
+                )
+                snippet = ""
+                if snippet_match:
+                    snippet = html.unescape(re.sub(r"<[^>]+>", "", snippet_match.group(1)))
+                    snippet = re.sub(r"\\s+", " ", snippet).strip()
+                if title:
+                    results.append((title[:300], href, snippet[:700]))
+                if len(results) >= 20:
+                    break
+        except requests.RequestException:
+            error = "Die Websuche ist gerade nicht erreichbar. Bitte versuche es gleich erneut."
+    result_html = ""
+    for title, href, snippet in results:
+        result_html += (
+            '<article class="card" style="margin:12px 0">'
+            '<a href="' + html.escape(href, quote=True) + '" target="_blank" rel="noopener noreferrer" '
+            'style="font-size:18px;font-weight:700">' + html.escape(title) + '</a>'
+            '<p class="muted" style="overflow-wrap:anywhere">' + html.escape(urlparse(href).netloc) + '</p>'
+            '<p>' + html.escape(snippet) + '</p></article>'
+        )
+    if query and not results and not error:
+        result_html = '<p class="muted">Keine Treffer gefunden. Versuche andere Suchbegriffe.</p>'
+    body = (
+        '<section class="card" style="max-width:980px;margin:32px auto">'
+        '<div style="text-align:center;padding:24px 8px">'
+        '<div style="font-size:13px;letter-spacing:3px;color:var(--muted)">IRONWOLF STUDIOS</div>'
+        '<h1 style="font-size:clamp(34px,6vw,58px);margin:12px 0">'
+        '<span style="color:#60a5fa">IronWolf</span> Search</h1>'
+        '<p class="muted">Entdecke das Internet.</p>'
+        '<form method="get" action="/search" style="display:flex;gap:8px;max-width:720px;margin:24px auto">'
+        '<input name="q" value="' + html.escape(query, quote=True) + '" maxlength="200" '
+        'placeholder="Wonach suchst du?" autofocus style="flex:1;min-width:0">'
+        '<button type="submit">Suchen</button></form></div>'
+        + ('<p class="notice">' + html.escape(error) + '</p>' if error else '')
+        + (('<h2>Suchergebnisse für „' + html.escape(query) + '“</h2>') if query else '')
+        + result_html +
+        '<p class="muted" style="font-size:12px;margin-top:24px">Webtreffer werden über DuckDuckGo bereitgestellt. '
+        'IronWolf Search ist ein unabhängiger Suchdienst und nicht mit Google verbunden.</p>'
+        '</section>'
+    )
+    return _render("IronWolf Search", body)
+
+
 def start_dashboard(bot, config, save_json, guild_config):
     """Start the Flask dashboard once in a background thread."""
     global _bot, _config, _save_json, _guild_config
