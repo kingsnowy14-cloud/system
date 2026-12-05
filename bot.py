@@ -934,7 +934,7 @@ def guild_config(guild_id):
     return cfg
 
 
-SUPPORTED_BOT_LANGUAGES = {"en"}
+SUPPORTED_BOT_LANGUAGES = {"en", "de", "cs", "fr", "es"}
 BOT_TRANSLATIONS = {
     "de": {
         "This command has been disabled for this server in the web dashboard.": "Dieser Befehl wurde für diesen Server im Dashboard deaktiviert.",
@@ -991,8 +991,14 @@ BOT_TRANSLATIONS = {
 }
 
 def server_language(guild_id):
-    """IronWolf uses English for all server-facing bot messages."""
-    return "en"
+    """Return the language selected for this server in the IronWolf dashboard."""
+    if guild_id is None:
+        return "en"
+    try:
+        selected = str(guild_config(guild_id).get("bot_language", "en")).lower().split("-")[0]
+    except Exception:
+        return "en"
+    return selected if selected in SUPPORTED_BOT_LANGUAGES else "en"
 
 def server_timezone(guild_id):
     """Return the IANA time zone selected for this bot's server in the dashboard."""
