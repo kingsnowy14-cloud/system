@@ -9693,6 +9693,8 @@ class ServerLogs(commands.Cog):
             "member joined": "Mitglied ist beigetreten",
             "member left": "Mitglied hat den Server verlassen",
             "member removed (possibly kicked)": "Mitglied wurde entfernt",
+            "member kicked": "Mitglied wurde gekickt",
+            "member rejoined after kick": "Gekicktes Mitglied ist zurückgekehrt",
             "member banned": "Mitglied wurde gebannt",
             "member unbanned": "Mitglied wurde entbannt",
             "message deleted": "Nachricht gelöscht",
@@ -9778,11 +9780,59 @@ class ServerLogs(commands.Cog):
     async def on_member_join(self, member):
         await self.log(member.guild, "Member joined", f"Member: {member.mention}\nName: {member}\nUser ID: {member.id}\nAccount created: <t:{int(member.created_at.timestamp())}:F>", discord.Color.green(), target=member)
 
+        # Persist kick markers so a returning kicked member triggers a staff warning,
+        # including when the bot restarted between the kick and the rejoin.
+        db = read(SERVER_LOGS, {})
+        guild_logs = db.get(str(member.guild.id), {})
+        kicked = guild_logs.get("recent_kicks", {})
+        kick_record = kicked.pop(str(member.id), None) if isinstance(kicked, dict) else None
+        if kick_record:
+            write(SERVER_LOGS, db)
+            kicked_at = int(kick_record.get("at", 0) or 0)
+            age_seconds = max(0, int(time.time()) - kicked_at)
+            if age_seconds <= 90 * 86400:
+                previous_actor = kick_record.get("actor_id")
+                details = (
+                    f"**Mitglied:** {member.mention} (`{member.id}`)\n"
+                    f"**Letzter Kick:** <t:{kicked_at}:F> (<t:{kicked_at}:R>)\n"
+                    f"**Damals ausgeführt von:** <@{previous_actor}>" if previous_actor else
+                    f"**Mitglied:** {member.mention} (`{member.id}`)\n"
+                    f"**Letzter Kick:** <t:{kicked_at}:F> (<t:{kicked_at}:R>)"
+                )
+                await self.log(member.guild, "Member rejoined after kick", details, discord.Color.orange(), target=member)
+                configured_role_id = guild_logs.get("staff_role_id")
+                if not str(configured_role_id or "").isdigit():
+                    server_cfg = guild_config(member.guild.id)
+                    configured_role_id = server_cfg.get("staff_role_id") or server_cfg.get("support_role")
+                role = member.guild.get_role(int(configured_role_id)) if str(configured_role_id or "").isdigit() else None
+                if role:
+                    channel_id = guild_logs.get("channel_id") if guild_logs.get("all_in_one", True) else (guild_logs.get("channels") or {}).get("members")
+                    channel = member.guild.get_channel(int(channel_id)) if str(channel_id or "").isdigit() else None
+                    if isinstance(channel, discord.TextChannel):
+                        try:
+                            await channel.send(
+                                f"⚠️ {role.mention} · Ein zuvor gekicktes Mitglied ist wieder beigetreten: {member.mention}",
+                                allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False),
+                            )
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            print(f"[ServerLogs] Could not notify staff about returning kicked member {member.id}: {type(exc).__name__}: {exc}", flush=True)
+
     @commands.Cog.listener()
     async def on_member_remove(self, member):
         actor = await self.audit_actor(member.guild, discord.AuditLogAction.kick, member.id)
-        title = "Member removed (possibly kicked)" if actor else "Member left"
+        title = "Member kicked" if actor else "Member left"
         details = f"Member: {member}\nUser ID: {member.id}\nLast known nickname: {member.nick or 'None'}"
+        if actor:
+            db = read(SERVER_LOGS, {})
+            guild_logs = db.setdefault(str(member.guild.id), {})
+            kicked = guild_logs.setdefault("recent_kicks", {})
+            kicked[str(member.id)] = {"at": int(time.time()), "actor_id": getattr(actor, "id", None)}
+            cutoff = int(time.time()) - 90 * 86400
+            guild_logs["recent_kicks"] = {
+                user_id: record for user_id, record in kicked.items()
+                if isinstance(record, dict) and int(record.get("at", 0) or 0) >= cutoff
+            }
+            write(SERVER_LOGS, db)
         await self.log(member.guild, title, details, discord.Color.red(), actor=actor, target=member)
 
     def _is_log_channel(self, guild, channel_id):
