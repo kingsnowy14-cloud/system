@@ -12836,22 +12836,24 @@ def _build_ironwolf_service_status():
         availability_lines.append(f"**{label}:** {value}")
     embed.description += " · ".join(availability_lines)
 
+    def status_block(ok, warning=False):
+        return "🟨" if warning else ("🟩" if ok else "🟥")
+
     service_lines = [
-        f"{'🟢' if bot_ok else '🔴'} **Discord-Bot:** "
+        f"{status_block(bot_ok, bot_ok and latency_ms is not None and latency_ms >= 500)} **Discord-Bot:** "
         + (f"Verbunden · {latency_ms} ms" if bot_ok else "Nicht verbunden")
     ]
-    service_lines.extend(
-        f"{'🟢' if ok else '🔴'} **{name}:** {detail}"
-        for name, ok, detail in checks
-    )
+    for name, ok, detail in checks:
+        slow = bool(ok and re.search(r"·\\s*(?:[1-9]\\d{3,})\\s*ms", detail))
+        service_lines.append(f"{status_block(ok, slow)} **{name}:** {detail}")
     service_lines.extend([
-        f"{'🟢' if database_ok else '🔴'} **Datenbank:** {database_detail}",
-        f"{'🟢' if disk_ok else '🟠'} **Speicher:** {disk_detail}",
+        f"{status_block(database_ok)} **Datenbank:** {database_detail}",
+        f"{status_block(disk_ok, disk_ok and free_gb < 2)} **Speicher:** {disk_detail}",
     ])
-    embed.add_field(name="Dienststatus", value="\n".join(service_lines), inline=False)
+    embed.add_field(name="Dienststatus · Ampel", value="\\n".join(service_lines), inline=False)
     embed.add_field(
         name="Verlauf · letzte 30 Tage",
-        value=history_bar + "\nVor 30 Tagen · Jeder Block = 1 Tag · Jetzt",
+        value=history_bar + "\\nVor 30 Tagen · Jeder Block = 1 Tag · Jetzt\\n🟩 Stabil · 🟨 kurze Probleme · 🟥 Ausfall · ⬛ keine Messdaten",
         inline=False,
     )
     embed.set_footer(
