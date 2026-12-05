@@ -428,7 +428,7 @@ _STUDIOS_OVERVIEW_MARKER = "IW-STUDIOS-OVERVIEW-V1"
 
 
 class IronWolfStudiosLinksView(discord.ui.View):
-    """Navigation links; URL buttons need no callback and remain usable after restarts."""
+    """Website links plus a persistent private German translation button."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -441,10 +441,6 @@ class IronWolfStudiosLinksView(discord.ui.View):
             url="https://ironwolf-qrcode.up.railway.app/",
         ))
         self.add_item(discord.ui.Button(
-            label="Creative Studio", emoji="🎨", style=discord.ButtonStyle.link,
-            url="https://ironwolf-draw-tool.up.railway.app/",
-        ))
-        self.add_item(discord.ui.Button(
             label="Events / Giveaways", emoji="🎉", style=discord.ButtonStyle.link,
             url="https://ironwolf-giveaway.up.railway.app/",
         ))
@@ -453,64 +449,119 @@ class IronWolfStudiosLinksView(discord.ui.View):
             url="https://ironwolf-giveaway.up.railway.app/calendar",
         ))
 
+    @discord.ui.button(
+        label="Deutsch", emoji="🇩🇪", style=discord.ButtonStyle.secondary,
+        custom_id="ironwolf:studios_overview:german_v1",
+    )
+    async def show_german(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            embed=_build_ironwolf_studios_overview("de"),
+            ephemeral=True,
+        )
 
-def _build_ironwolf_studios_overview():
+
+def _build_ironwolf_studios_overview(language="en"):
+    german = language == "de"
+    if german:
+        title = "🐺 IronWolf Studios · Alle Module & Funktionen"
+        description = (
+            "IronWolf Studios vereint leistungsstarke Discord-Verwaltung und praktische Web-Tools. "
+            "Welche Funktionen verfügbar sind, hängt teilweise von Server-Einstellungen, Bot-Rechten und dem Tarif ab. "
+            "Über die Buttons gelangst du direkt zu den Websites."
+        )
+        sections = [
+            ("🤖 IRONWOLF BOT · Moderation & Sicherheit",
+             "Warnungen und Moderationsfälle • Timeout, Kick und Ban • Nachrichten löschen • Slowmode und Kanalsperren • "
+             "AutoMod • Anti-Raid und Anti-Nuke • Honeypot • Sicherheitsprotokolle und Schutzrollen."),
+            ("🎫 IRONWOLF BOT · Tickets, Bewerbungen & Support",
+             "Ticket-Panels und Kategorien • Support- und Log-Kanäle • Ticketverwaltung • Bewerbungspanels und Fragen • "
+             "KI-gestützte Ticketunterstützung und Quick Support, sofern aktiviert."),
+            ("👥 IRONWOLF BOT · Community & Mitglieder",
+             "Willkommensnachrichten • Verifizierung und Anmeldesystem • Geburtstage • Abwesenheiten • "
+             "temporäre Sprachkanäle • Reaktionsrollen • Einladungs-Tracking."),
+            ("📊 IRONWOLF BOT · Analytics & Aktivität",
+             "WolfAnalytics • Server- und Mitgliederaktivität • Aktivitätsberichte • Invite-Statistiken • "
+             "Website-Aufrufstatistiken • Diagramme und Zeiträume."),
+            ("💬 IRONWOLF BOT · Community-Tools",
+             "Umfragen • Vorschläge • Social-Media-Benachrichtigungen • Live-Hinweise • "
+             "Übersetzungsfunktionen • konfigurierbare Ankündigungen."),
+            ("🧰 IRONWOLF BOT · Spezialmodule & Verwaltung",
+             "Spielerakten und Teamwerkzeuge • Schichtverwaltung • ID-Karten • Gaming-Konto-Verknüpfungen "
+             "(z. B. Steam) • WolfMirror-Szenarien • WolfChronicle-Vorfälle • Backups • Premium-Verwaltung."),
+            ("🖥️ WEBSITE · IronWolf Dashboard",
+             "Discord-Login und Serverauswahl • Server Control Center • Module und Befehle verwalten • "
+             "Servereinstellungen • Action Center • Modulstatus und Systemübersicht."),
+            ("📱 WEBSITE · QR-Code Generator",
+             "QR-Codes aus Links und Text erstellen • transparenter Hintergrund • Transparenz einstellen • "
+             "QR-Codes herunterladen und weiterverwenden."),
+            ("🎉 WEBSITE · Events / Giveaways",
+             "Interaktives Glücksrad • Giveaways planen und terminieren • automatische Veröffentlichung in Discord • "
+             "Teilnahme per Discord-Button • Erinnerungen • automatische Gewinnerziehung • Gewinnerseiten • "
+             "abgeschlossene Events sieben Tage aufbewahren oder manuell löschen."),
+            ("📅 WEBSITE · Event Calendar",
+             "Geplante, laufende und abgeschlossene Events in einer Kalenderansicht • Events für zukünftige Tage planen • "
+             "Server und Kanal auswählen • automatische Veröffentlichung zum geplanten Zeitpunkt."),
+            ("⌨️ BEDIENUNG",
+             "Der Bot unterstützt Slash-Befehle mit **/** sowie Prefix-Befehle mit **!** und **.**. "
+             "Viele Funktionen bieten zusätzlich Buttons, Auswahlmenüs und Formulare. "
+             "Verfügbarkeit und Berechtigungen richten sich nach der jeweiligen Serverkonfiguration."),
+        ]
+        footer = "🇩🇪 Deutsche Übersetzung · IronWolf Studios"
+    else:
+        title = "🐺 IronWolf Studios · Modules & Features"
+        description = (
+            "IronWolf Studios brings together Discord server management, community tools and useful web apps. "
+            "Availability can depend on server configuration, bot permissions and subscription plan. "
+            "Use the buttons below to open each website."
+        )
+        sections = [
+            ("🤖 IRONWOLF BOT · Moderation & Security",
+             "Warnings and moderation cases • Timeout, kick and ban • Message cleanup • Slowmode and channel locks • "
+             "AutoMod • Anti-raid and anti-nuke protection • Honeypot • Security logs and trusted roles."),
+            ("🎫 IRONWOLF BOT · Tickets, Applications & Support",
+             "Ticket panels and categories • Support and log channels • Ticket management • Application panels and questions • "
+             "AI-assisted ticket support and quick support when enabled."),
+            ("👥 IRONWOLF BOT · Community & Members",
+             "Welcome messages • Verification and registration • Birthdays • Absence tracking • "
+             "Temporary voice channels • Reaction roles • Invite tracking."),
+            ("📊 IRONWOLF BOT · Analytics & Activity",
+             "WolfAnalytics • Server and member activity • Activity reports • Invite statistics • "
+             "Website traffic analytics • Charts and time ranges."),
+            ("💬 IRONWOLF BOT · Community Tools",
+             "Polls • Suggestions • Social media notifications • Live alerts • "
+             "Translation tools • Configurable announcements."),
+            ("🧰 IRONWOLF BOT · Special Modules & Administration",
+             "Player records and team tools • Shift management • ID cards • Gaming account connections "
+             "(e.g. Steam) • WolfMirror scenarios • WolfChronicle incidents • Backups • Premium management."),
+            ("🖥️ WEBSITE · IronWolf Dashboard",
+             "Discord login and server selection • Server Control Center • Manage modules and commands • "
+             "Server settings • Action Center • Module status and system overview."),
+            ("📱 WEBSITE · QR-Code Generator",
+             "Create QR codes from links and text • transparent backgrounds • adjustable transparency • "
+             "download and reuse your QR codes."),
+            ("🎉 WEBSITE · Events / Giveaways",
+             "Interactive giveaway wheel • schedule giveaways • automatic Discord publishing • "
+             "join with a Discord button • reminders • automatic winner selection • winner pages • "
+             "completed events kept for seven days or deleted manually."),
+            ("📅 WEBSITE · Event Calendar",
+             "View scheduled, active and completed events • plan events for future dates • choose a server and channel • "
+             "automatically publish events at the scheduled time."),
+            ("⌨️ HOW TO USE IRONWOLF",
+             "The bot supports slash commands using **/** and prefix commands using **!** and **.**. "
+             "Many features also provide buttons, select menus and forms. "
+             "Availability and permissions depend on each server's configuration."),
+        ]
+        footer = "IronWolf Studios · Official feature overview"
+
     embed = discord.Embed(
-        title="🐺 IronWolf Studios · Alle Module & Funktionen",
-        description=(
-            "IronWolf Studios vereint Discord-Verwaltung, Community-Werkzeuge und kreative Web-Tools. "
-            "Die verfügbaren Funktionen hängen teilweise von Server-Einstellungen, Bot-Rechten und dem gebuchten Plan ab. "
-            "Wähle unten eine Website direkt aus."
-        ),
+        title=title,
+        description=description,
         color=discord.Color.blurple(),
         timestamp=datetime.now(timezone.utc),
     )
-    sections = [
-        ("🖥️ Dashboard & Server Control Center",
-         "Discord-Login und Serverauswahl • Servereinstellungen • Module und Befehle verwalten • "
-         "Prefix- und Slash-Befehle konfigurieren • Rollen, Kanäle und Einstellungen • "
-         "Action Center • Modulstatus und Systemübersicht."),
-        ("🎟️ Events / Giveaways & Kalender",
-         "Interaktives Glücksrad • Giveaways planen und terminieren • automatische Veröffentlichung in Discord • "
-         "Teilnahme per Discord-Button • Erinnerungen • automatische Gewinnerziehung • Gewinnerseiten • "
-         "abgeschlossene Events sieben Tage aufbewahren oder manuell löschen."),
-        ("📱 QR-Code Generator",
-         "Eigene QR-Codes aus Links und Text erstellen • transparenter Hintergrund • "
-         "Hintergrund-Transparenz einstellen • QR-Code direkt herunterladen und verwenden."),
-        ("🎨 IronWolf Creative Studio",
-         "Browserbasierter Zeichen- und Kreativeditor • Pinsel, Stift und Formen • Textwerkzeuge • "
-         "Farbauswahl • Hintergründe und Farbverläufe • Bilder einfügen und bearbeiten."),
-        ("🛡️ Moderation & Sicherheit",
-         "Warnungen und Moderationsfälle • Timeout, Kick und Ban • Nachrichten bereinigen • Slowmode und Sperren • "
-         "AutoMod • Anti-Raid und Anti-Nuke • Honeypot • Sicherheitsprotokolle und Schutzrollen."),
-        ("🎫 Tickets, Bewerbungen & Support",
-         "Ticket-Panels und Ticket-Kategorien • Support- und Log-Kanäle • Ticketverwaltung • "
-         "Bewerbungspanels und Fragen • Quick Support und Feedback."),
-        ("👋 Community & Mitglieder",
-         "Willkommens- und Abschiedsnachrichten • Verifizierung • Anmeldesystem • Geburtstage • "
-         "Abwesenheiten • temporäre Sprachkanäle • Reaktionsrollen • Einladungs-Tracking."),
-        ("📊 Analytics & Aktivität",
-         "WolfAnalytics • Server- und Mitgliederaktivität • Aktivitätsberichte • Invite-Statistiken • "
-         "Website-Aufrufstatistiken • Diagramme und Zeiträume."),
-        ("💬 Community-Tools & Benachrichtigungen",
-         "Umfragen • Vorschläge • Social-Media-Benachrichtigungen • Live-Hinweise • "
-         "Sprach-/Übersetzungsfunktionen • konfigurierbare Ankündigungen."),
-        ("🧰 Spezialmodule & Verwaltung",
-         "Spielerakten und Teamwerkzeuge • Schichtverwaltung • ID-Karten • Gaming-Konto-Verknüpfungen "
-         "(z. B. Steam) • WolfMirror-Szenarien • WolfChronicle-Vorfälle • Backups • Premium-Verwaltung."),
-    ]
-    for name, description in sections:
-        embed.add_field(name=name, value=description, inline=False)
-    embed.add_field(
-        name="⌨️ Bedienung",
-        value=(
-            "IronWolf unterstützt registrierte Slash-Befehle mit **/** sowie Prefix-Befehle mit **!** und **.**. "
-            "Viele Module bieten zusätzlich Buttons, Auswahlmenüs und Formulare. "
-            "Befehle und Module können – sofern unterstützt – im Dashboard pro Server aktiviert oder deaktiviert werden."
-        ),
-        inline=False,
-    )
-    embed.set_footer(text=_STUDIOS_OVERVIEW_MARKER + " · IronWolf Studios")
+    for name, value in sections:
+        embed.add_field(name=name, value=value, inline=False)
+    embed.set_footer(text=_STUDIOS_OVERVIEW_MARKER + " · " + footer)
     return embed
 
 
