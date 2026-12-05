@@ -230,18 +230,6 @@ def _prepare_site_analytics():
         request.environ["iw_site_visitor_id"] = visitor_id
 
 
-@app.after_request
-def _inject_ironwolf_site_switcher(response):
-    if response.mimetype == "text/html" and response.status_code < 400:
-        try:
-            page = response.get_data(as_text=True)
-            if "id=\"iwSiteSwitch\"" not in page and "</body>" in page:
-                page = page.replace("</body>", "<style id=\"ironwolf-site-switcher\">#iwSiteSwitch{position:fixed;right:20px;bottom:20px;z-index:99999;font:600 14px/1.4 system-ui,sans-serif}#iwSiteSwitch>summary{list-style:none;cursor:pointer;background:#172536;color:#f5f2e9;border:1px solid #c99d50;border-radius:999px;padding:12px 17px;box-shadow:0 8px 28px #0008}#iwSiteSwitch>summary::-webkit-details-marker{display:none}#iwSiteSwitch[open]>summary{border-radius:16px 16px 0 0}#iwSiteSwitch .iw-sites{position:absolute;right:0;bottom:100%;width:220px;padding:9px;background:#111b29;border:1px solid #c99d50;border-radius:15px 15px 0 15px;box-shadow:0 8px 28px #0008;display:grid;gap:5px}#iwSiteSwitch .iw-sites a{display:block;color:#f5f2e9;text-decoration:none;padding:11px 12px;border-radius:9px}#iwSiteSwitch .iw-sites a:hover{background:#ffffff15;color:#f2c975}@media(max-width:600px){#iwSiteSwitch{right:12px;bottom:12px}#iwSiteSwitch>summary{padding:10px 14px}}</style><details id=\"iwSiteSwitch\"><summary>🌐 IronWolf-Websites</summary><nav class=\"iw-sites\" aria-label=\"IronWolf-Websites\"><a href=\"https://ironwolf-bot.up.railway.app/\">🐺 Dashboard</a><a href=\"https://ironwolf-qrcode.up.railway.app/\">▦ QR-Code</a><a href=\"https://ironwolf-draw-tool.up.railway.app/\">🎨 Creative Studio</a><a href=\"https://ironwolf-giveaway.up.railway.app/\">🎡 Glücksrad & Kalender</a></nav></details>" + "</body>", 1)
-                response.set_data(page)
-        except Exception as exc:
-            app.logger.warning("Site switcher injection failed: %s", type(exc).__name__)
-    return response
-
 
 @app.after_request
 def _record_site_analytics(response):
