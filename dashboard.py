@@ -5362,6 +5362,17 @@ body:has(.iw-site-corner) .iw-site-corner{display:none!important}
 @app.route("/")
 def index():
     # Keep the language selected by the user when returning to the dashboard home.
+    events_giveaways_module = (
+        '<section class="iw-category" aria-labelledby="events-giveaways-heading">'
+        '<div class="iw-heading"><div><span class="iw-kicker">IRONWOLF MODULE</span>'
+        '<h2 id="events-giveaways-heading">🎉 Events / Giveaways</h2>'
+        '<p>Plan events, schedule giveaways, and manage winners.</p></div></div>'
+        '<div class="iw-card-grid"><a class="iw-module-card" href="https://ironwolf-giveaway.up.railway.app/" '
+        'target="_blank" rel="noopener noreferrer" aria-label="Open Events and Giveaways">'
+        '<span class="iw-icon" aria-hidden="true">🎟️</span><span><strong>Events / Giveaways</strong>'
+        '<small>Open the Giveaway Tool, event planner, and calendar.</small></span>'
+        '<span class="iw-arrow" aria-hidden="true">↗</span></a></div></section>'
+    )
     login = _require_login()
     if login:
         body = """<section class="card hero"><span class="pill">CONTROL CENTER</span><h1 style="margin-top:16px">Dein Server. Deine Regeln.</h1>
@@ -5373,6 +5384,7 @@ def index():
 <h2>Was du hier machen kannst</h2><ul><li>Serverbezogene Einstellungen mit Formularen ändern</li><li>Prefix- und Slash-Befehle einzeln aktivieren/deaktivieren</li><li>Neue Python-Modulvorlagen erstellen und herunterladen</li></ul></section>"""
         if not _oauth_ready():
             body += '<div class="card"><h2>Einmalige Einrichtung nötig</h2><p>Setze in Railway die Variablen <code>DISCORD_CLIENT_ID</code>, <code>DISCORD_CLIENT_SECRET</code>, <code>DASHBOARD_REDIRECT_URI</code> und <code>DASHBOARD_SECRET_KEY</code>. Als Redirect URI muss exakt die öffentliche URL plus <code>/callback</code> in der Discord Developer Portal OAuth2-Einstellung stehen.</p></div>'
+        body += events_giveaways_module
         body += _public_status_panel()
         body += '<section class="card"><h2>📜 Commands & Features</h2><p>After signing in with Discord, you can view and manage the available prefix and slash commands. Die Liste wird aus den tatsächlich geladenen Bot-Befehlen erstellt.</p><a class="button secondary" href="/login">Befehle im Dashboard öffnen →</a></section>'
         return _render("Control Center", body)
@@ -5427,10 +5439,11 @@ def index():
         )
     if not cards:
         invite_content = ''.join(invite_cards) or '<div class="notice">Du hast keinen Server mit Administrator- oder „Server verwalten“-Rechten gefunden. Bitte wähle beim Einladen einen Server aus, auf dem du diese Rechte besitzt.</div>'
-        body = '<section class="card hero"><span class="pill">ERSTER SCHRITT</span><h1 style="margin-top:14px">IronWolf zuerst einladen</h1><p>Bevor du das Dashboard nutzen kannst, muss der Bot auf mindestens einem Server sein, den du verwalten darfst.</p><div class="notice">1. Wähle unten deinen Server. 2. Lade IronWolf ein. 3. Kehre hierher zurück und öffne anschließend das Dashboard.</div></section><h2>Server auswählen</h2><div class="grid">' + invite_content + '</div>'
+        body = '<section class="card hero"><span class="pill">ERSTER SCHRITT</span><h1 style="margin-top:14px">IronWolf zuerst einladen</h1><p>Bevor du das Dashboard nutzen kannst, muss der Bot auf mindestens einem Server sein, den du verwalten darfst.</p><div class="notice">1. Wähle unten deinen Server. 2. Lade IronWolf ein. 3. Kehre hierher zurück und öffne anschließend das Dashboard.</div></section>' + events_giveaways_module + '<h2>Server auswählen</h2><div class="grid">' + invite_content + '</div>'
         return _render("Bot einladen", body)
     body = '<section class="card hero"><span class="pill">WELCOME TO IRONWOLF</span><h1 style="margin-top:14px">Your Control Center 🐺</h1><p>Manage your connected Discord servers from one convenient interface.</p><div class="notice">✨ <strong>Premium costs €5 per year.</strong><br>🎁 Servers with more than <strong>10,000 human members (bots excluded)</strong> receive <strong>1 year of Premium for free</strong> when IronWolf is installed. The member count is verified automatically.<br><a href="https://discord.gg/KDKs5WPgaC" target="_blank" rel="noopener noreferrer">Join our Discord ↗</a></div><div class="grid"><div><h2>How it works</h2><ol><li>Select the server you want to manage below.</li><li>Under <strong>Settings</strong>, configure channels, roles, and server options.</li><li>Under <strong>Modules</strong>, enable or disable features for this server.</li><li>Open <strong>Commands</strong> to manage prefix and slash commands by category.</li><li>Use the <strong>Action Center</strong> for supported moderation actions.</li></ol></div><div><h2>Important notes</h2><ul><li>You need Administrator or Manage Server permissions.</li><li>The bot must be online on the server.</li><li>Changes to modules and commands apply only to the selected server.</li><li>Dangerous actions require additional confirmation and appropriate permissions.</li></ul></div></div></section><p><a class="button secondary" href="/server-promotion">📣 Promote your Discord server</a></p><h2 id="your-servers">Your servers</h2><p class="muted">Select a server to open its settings.</p>'
     body += _public_status_panel()
+    body += events_giveaways_module
     if str(session.get("user_id", "")) == PREMIUM_ADMIN_ID:
         body += '<p><a class="button" href="/premium">✨ Manage Premium →</a></p>'
     body += '<div class="grid">' + ("".join(cards) or '<div class="card">No matching servers found. Prüfe deine Discord-Rechte und ob IronWolf auf dem Server ist.</div>') + '</div>'
