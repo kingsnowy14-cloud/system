@@ -12815,13 +12815,27 @@ def _build_ironwolf_service_statuses():
 
     bot_ok = bot.is_ready() and not bot.is_closed()
     latency_ms = round(bot.latency * 1000) if bot_ok and bot.latency is not None else None
+    dashboard_check = next(
+        (item for item in website_checks if item[0] == "Dashboard"),
+        ("Dashboard", False, "Keine Prüfdaten"),
+    )
     applications = [
-        ("discord_bot", "🤖 IronWolf Discord-Bot", bot_ok, 
-         f"Discord-Verbindung · {latency_ms} ms" if bot_ok else "Bot ist nicht verbunden",
-         [("Datenbank", database_ok, database_detail), ("Speicher", disk_ok, disk_detail)]),
+        (
+            "bot_dashboard",
+            "🤖 IronWolf Bot & Dashboard",
+            bot_ok and dashboard_check[1],
+            f"Discord-Verbindung · {latency_ms} ms" if bot_ok else "Bot ist nicht verbunden",
+            [
+                ("Dashboard", dashboard_check[1], dashboard_check[2]),
+                ("Datenbank", database_ok, database_detail),
+                ("Speicher", disk_ok, disk_detail),
+            ],
+        ),
     ]
     for name, ok, detail in website_checks:
-        key = {"Dashboard": "dashboard", "QR-Code Generator": "qr", "Events / Giveaways": "giveaway"}.get(name, re.sub(r"[^a-z0-9]+", "_", name.lower()))
+        if name == "Dashboard":
+            continue
+        key = {"QR-Code Generator": "qr", "Events / Giveaways": "giveaway"}.get(name, re.sub(r"[^a-z0-9]+", "_", name.lower()))
         applications.append((key, name, ok, detail, []))
 
     embeds = []
@@ -12892,43 +12906,47 @@ async def _ironwolf_service_status_loop():
             if not isinstance(message_ids, dict):
                 message_ids = {}
 
-            for key, embed in status_embeds:
-                message = None
-                message_id = message_ids.get(key)
-                if message_id:
+            # One-time clean rebuild: remove the old status posts, then publish
+            # exactly three fresh embeds (Bot + Dashboard, QR, Events/Giveaways).
+            if not data.get("ironwolf_status_messages_rebuilt_v2"):
+                stale_ids = set()
+                stale_ids.update(
+                    int(value) for value in message_ids.values()
+                    if str(value).isdigit()
+                )
+                legacy_id = data.get(_IRONWOLF_STATUS_MESSAGE_KEY)
+                if str(legacy_id or "").isdigit():
+                    stale_ids.add(int(legacy_id))
+                async for old_message in channel.history(limit=200):
+                    if bot.user and old_message.author.id == bot.user.id and old_message.embeds:
+                        title = (old_message.embeds[0].title or "").lower()
+                        if any(token in title for token in (
+                            "ironwolf", "dashboard", "qr-code", "giveaway", "events",
+                        )) and ("status" in title or "bot" in title or "dashboard" in title
+                                or "generator" in title or "giveaway" in title):
+                            stale_ids.add(old_message.id)
+                for stale_id in stale_ids:
                     try:
-                        message = await channel.fetch_message(int(message_id))
-                    except (discord.NotFound, ValueError, TypeError):
-                        message = None
+                        old_message = await channel.fetch_message(stale_id)
+                        await old_message.delete()
+                    except (discord.NotFound, discord.Forbidden, ValueError, TypeError):
+                        pass
+                message_ids = {}
+                data["ironwolf_status_messages_rebuilt_v2"] = True
+                save_json(DATA_FILE, data)
+                print(
+                    f"[SYSTEM STATUS] Removed old status posts in channel {_IRONWOLF_STATUS_CHANNEL_ID}; rebuilding cleanly.",
+                    flush=True,
+                )
 
-                # Reuse the previous combined status post as the Discord-Bot status.
-                if message is None and key == "discord_bot":
-                    legacy_id = data.get(_IRONWOLF_STATUS_MESSAGE_KEY)
-                    if legacy_id:
-                        try:
-                            message = await channel.fetch_message(int(legacy_id))
-                        except (discord.NotFound, ValueError, TypeError):
-                            message = None
-
-                if message is None:
-                    message = await channel.send(
-                        embed=embed,
-                        allowed_mentions=discord.AllowedMentions.none(),
-                    )
-                    action = "Published"
-                else:
-                    await message.edit(
-                        content=None,
-                        embed=embed,
-                        attachments=[],
-                        view=None,
-                        allowed_mentions=discord.AllowedMentions.none(),
-                    )
-                    action = "Updated"
-
+            for key, embed in status_embeds:
+                message = await channel.send(
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
                 message_ids[key] = message.id
                 print(
-                    f"[SYSTEM STATUS] {action} {key} status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
+                    f"[SYSTEM STATUS] Published fresh {key} status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
                     flush=True,
                 )
 
