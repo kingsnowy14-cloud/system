@@ -31,7 +31,7 @@ form.search{display:flex;gap:10px;background:#fff;border-radius:17px;padding:7px
 <main><section class="hero"><h1 class="logo">IronWolf <b>Search</b></h1><p class="tag" id="tagline">Entdecke das Internet.</p></section>
 <form class="search" action="/" method="get"><input name="q" value="{{ q }}" autofocus placeholder="Wonach suchst du?" id="query"><input type="hidden" name="type" value="{{ kind }}"><button id="searchBtn">Suchen</button></form>
 <nav class="tabs">{% for key,label in [('web','Web'),('images','Bilder'),('videos','Videos'),('news','Nachrichten')] %}<a class="tab {{ 'active' if kind==key else '' }}" href="/?q={{ q|urlencode }}&type={{ key }}">{{ label }}</a>{% endfor %}</nav>
-{% if q %}<section class="results"><p class="count">Suchergebnisse für <b>{{ q }}</b></p>{% for item in results %}<article class="result"><div class="url">{{ item.url }}</div><h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3><p>{{ item.snippet }}</p></article>{% else %}<div class="empty">Keine Ergebnisse gefunden oder der Suchdienst ist gerade nicht erreichbar.</div>{% endfor %}</section>{% endif %}
+{% if q %}<section class="results"><p class="count">Suchergebnisse für <b>{{ q }}</b></p>{% for item in results %}<article class="result"><div class="url">{{ item.url }}</div><h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3><p>{{ item.snippet }}</p></article>{% elif search_error %}<div class="empty">{{ search_error }}<br><br><a href="https://duckduckgo.com/?q={{ q|urlencode }}" target="_blank" rel="noopener">Suche direkt bei DuckDuckGo öffnen</a></div>{% else %}<div class="empty">Der Suchanbieter hat keine Treffer geliefert. <a href="https://duckduckgo.com/?q={{ q|urlencode }}" target="_blank" rel="noopener">Direkt im Web suchen</a></div>{% endfor %}</section>{% endif %}
 <div class="foot">IronWolf Search · Unabhängige Suche im Web · <a href="#" id="installFooter">App installieren</a></div></main>
 <div class="overlay" id="welcome"><div class="dialog"><button class="close" data-close>✕</button><h2>🐺 Willkommen bei IronWolf Search</h2><p>Wähle deine Standardsprache. Du kannst sie später jederzeit ändern.</p><select id="welcomeLang"><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option><option value="pt">Português</option><option value="nl">Nederlands</option><option value="pl">Polski</option><option value="tr">Türkçe</option></select><button class="primary" id="startBtn">Los geht's</button></div></div>
 <div class="overlay" id="tutorial"><div class="dialog"><button class="close" data-close>✕</button><h2 id="tutorialTitle">IronWolf Search einrichten</h2><p id="tutorialIntro">Installiere die App auf deinem Gerät und passe deine Sprache an.</p><ol id="tutorialSteps"><li>Öffne das Browser-Menü.</li><li>Wähle „Zum Startbildschirm hinzufügen“ oder „App installieren“.</li><li>Starte IronWolf Search über das neue Symbol.</li></ol><p><b>Sprache:</b> Wähle oben rechts deine Standardsprache.</p><button class="primary" id="installBtn">App installieren</button></div></div>
@@ -47,27 +47,77 @@ const saved=localStorage.getItem("iw-lang");setLang(saved||"de");if(!localStorag
 </script></body></html>"""
 
 def search_web(query, kind):
+    """Try more than one public HTML search endpoint; tolerate markup changes."""
     bang = {"web": "", "images": "!i ", "videos": "!videos ", "news": "!news "}.get(kind, "")
-    url = "https://html.duckduckgo.com/html/?q=" + quote_plus(bang + query)
-    response = requests.get(url, headers=HEADERS, timeout=15)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, "html.parser")
-    items = []
-    for node in soup.select(".result"):
-        link = node.select_one(".result__a")
-        snippet = node.select_one(".result__snippet")
-        if not link:
-            continue
-        href = link.get("href", "")
-        if href.startswith("//"):
-            href = "https:" + href
-        if not href.startswith("http"):
-            continue
-        items.append({"title": link.get_text(" ", strip=True), "url": href,
-                      "snippet": snippet.get_text(" ", strip=True) if snippet else ""})
-        if len(items) >= 20:
-            break
-    return items
+    search_query = bang + query
+    providers = [
+        ("DuckDuckGo", "https://html.duckduckgo.com/html/?q=" + quote_plus(search_query)),
+        ("DuckDuckGo Lite", "https://lite.duckduckgo.com/lite/?q=" + quote_plus(search_query)),
+        ("Bing", "https://www.bing.com/search?q=" + quote_plus(query)),
+    ]
+    errors = []
+    session = requests.Session()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+    }
+    for provider, url in providers:
+        try:
+            response = session.get(url, headers=headers, timeout=12)
+            response.raise_for_status()
+            soup = BeautifulSoup(response.text, "html.parser")
+            found = []
+            if provider == "Bing":
+                nodes = soup.select("li.b_algo")
+                for node in nodes:
+                    link = node.select_one("h2 a")
+                    snippet = node.select_one(".b_caption p") or node.select_one("p")
+                    if link:
+                        found.append((link, snippet))
+            elif provider == "DuckDuckGo Lite":
+                for link in soup.select("a.result-link"):
+                    parent = link.parent
+                    snippet = parent.find_next("td") if parent else None
+                    found.append((link, snippet))
+            else:
+                for node in soup.select(".result"):
+                    link = node.select_one(".result__a")
+                    snippet = node.select_one(".result__snippet")
+                    if link:
+                        found.append((link, snippet))
+            items = []
+            seen = set()
+            for link, snippet in found:
+                href = link.get("href", "").strip()
+                if href.startswith("//"):
+                    href = "https:" + href
+                if "duckduckgo.com/l/?uddg=" in href:
+                    from urllib.parse import urlparse, parse_qs, unquote
+                    href = unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
+                if not href.startswith(("http://", "https://")) or href in seen:
+                    continue
+                title = link.get_text(" ", strip=True)
+                if not title:
+                    continue
+                seen.add(href)
+                items.append({
+                    "title": title,
+                    "url": href,
+                    "snippet": snippet.get_text(" ", strip=True) if snippet else "",
+                })
+                if len(items) >= 20:
+                    break
+            if items:
+                app.logger.info("Search provider %s returned %s results", provider, len(items))
+                return items
+            errors.append(provider + ": keine parsebaren Treffer")
+        except Exception as exc:
+            app.logger.warning("Search provider %s failed: %s", provider, exc)
+            errors.append(provider + ": " + str(exc)[:160])
+    raise RuntimeError("Kein Suchanbieter erreichbar. " + " | ".join(errors))
+
+
 
 @app.get("/")
 def home():
@@ -76,12 +126,14 @@ def home():
     if kind not in {"web", "images", "videos", "news"}:
         kind = "web"
     results = []
+    search_error = ""
     if q:
         try:
             results = search_web(q, kind)
         except Exception:
             app.logger.exception("Search request failed")
-    return render_template_string(PAGE, q=q, kind=kind, results=results, lang="de")
+            search_error = "Die Suchanbieter sind momentan nicht erreichbar. Bitte versuche es gleich noch einmal."
+    return render_template_string(PAGE, q=q, kind=kind, results=results, search_error=search_error, lang="de")
 
 @app.get("/manifest.webmanifest")
 def manifest():
