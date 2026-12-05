@@ -434,24 +434,20 @@ class IronWolfStudiosLinksView(discord.ui.View):
         super().__init__(timeout=None)
         self.add_item(discord.ui.Button(
             label="Dashboard", emoji="🖥️", style=discord.ButtonStyle.link,
-            url="https://ironwolf-bot.up.railway.app/",
+            url="https://ironwolf-bot.up.railway.app/", row=0,
         ))
         self.add_item(discord.ui.Button(
             label="QR-Code Generator", emoji="📱", style=discord.ButtonStyle.link,
-            url="https://ironwolf-qrcode.up.railway.app/",
+            url="https://ironwolf-qrcode.up.railway.app/", row=0,
         ))
         self.add_item(discord.ui.Button(
             label="Events / Giveaways", emoji="🎉", style=discord.ButtonStyle.link,
-            url="https://ironwolf-giveaway.up.railway.app/",
-        ))
-        self.add_item(discord.ui.Button(
-            label="Event Calendar", emoji="📅", style=discord.ButtonStyle.link,
-            url="https://ironwolf-giveaway.up.railway.app/calendar",
+            url="https://ironwolf-giveaway.up.railway.app/", row=0,
         ))
 
     @discord.ui.button(
         label="Deutsch", emoji="🇩🇪", style=discord.ButtonStyle.secondary,
-        custom_id="ironwolf:studios_overview:german_v1",
+        custom_id="ironwolf:studios_overview:german_v1", row=1,
     )
     async def show_german(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
@@ -495,12 +491,10 @@ def _build_ironwolf_studios_overview(language="en"):
              "QR-Codes aus Links und Text erstellen • transparenter Hintergrund • Transparenz einstellen • "
              "QR-Codes herunterladen und weiterverwenden."),
             ("🎉 WEBSITE · Events / Giveaways",
-             "Interaktives Glücksrad • Giveaways planen und terminieren • automatische Veröffentlichung in Discord • "
-             "Teilnahme per Discord-Button • Erinnerungen • automatische Gewinnerziehung • Gewinnerseiten • "
-             "abgeschlossene Events sieben Tage aufbewahren oder manuell löschen."),
-            ("📅 WEBSITE · Event Calendar",
-             "Geplante, laufende und abgeschlossene Events in einer Kalenderansicht • Events für zukünftige Tage planen • "
-             "Server und Kanal auswählen • automatische Veröffentlichung zum geplanten Zeitpunkt."),
+             "Interaktives Glücksrad • Giveaways planen und terminieren • Eventkalender mit geplanten, laufenden und "
+             "abgeschlossenen Events • Server und Kanal auswählen • automatische Veröffentlichung in Discord zum "
+             "geplanten Zeitpunkt • Teilnahme per Discord-Button • Erinnerungen • automatische Gewinnerziehung • "
+             "Gewinnerseiten • abgeschlossene Events sieben Tage aufbewahren oder manuell löschen."),
             ("⌨️ BEDIENUNG",
              "Der Bot unterstützt Slash-Befehle mit **/** sowie Prefix-Befehle mit **!** und **.**. "
              "Viele Funktionen bieten zusätzlich Buttons, Auswahlmenüs und Formulare. "
@@ -540,12 +534,10 @@ def _build_ironwolf_studios_overview(language="en"):
              "Create QR codes from links and text • transparent backgrounds • adjustable transparency • "
              "download and reuse your QR codes."),
             ("🎉 WEBSITE · Events / Giveaways",
-             "Interactive giveaway wheel • schedule giveaways • automatic Discord publishing • "
+             "Interactive giveaway wheel • schedule giveaways • event calendar for scheduled, active and completed "
+             "events • choose a server and channel • automatic Discord publishing at the scheduled time • "
              "join with a Discord button • reminders • automatic winner selection • winner pages • "
              "completed events kept for seven days or deleted manually."),
-            ("📅 WEBSITE · Event Calendar",
-             "View scheduled, active and completed events • plan events for future dates • choose a server and channel • "
-             "automatically publish events at the scheduled time."),
             ("⌨️ HOW TO USE IRONWOLF",
              "The bot supports slash commands using **/** and prefix commands using **!** and **.**. "
              "Many features also provide buttons, select menus and forms. "
