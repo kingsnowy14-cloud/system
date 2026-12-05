@@ -12636,8 +12636,10 @@ async def start_site_analytics_reporter():
 # ----------------------- IRONWOLF SERVICE STATUS -----------------------
 _IRONWOLF_STATUS_CHANNEL_ID = 1578749657163501659
 _IRONWOLF_STATUS_MESSAGE_KEY = "ironwolf_service_status_message_id"
+_IRONWOLF_STATUS_HISTORY_KEY = "ironwolf_status_history"
 _ironwolf_status_task = None
 _IRONWOLF_STATUS_INTERVAL = 5 * 60
+_IRONWOLF_STATUS_HISTORY_DAYS = 30
 _IRONWOLF_STATUS_SITES = [
     ("Dashboard", "https://ironwolf-bot.up.railway.app/"),
     ("QR-Code Generator", "https://ironwolf-qrcode.up.railway.app/"),
@@ -12678,9 +12680,124 @@ def _ironwolf_check_database():
         return False, f"Prüfung fehlgeschlagen · {type(exc).__name__}"
 
 
+def _ironwolf_format_duration(seconds):
+    seconds = max(0, int(seconds))
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes = seconds // 60
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if minutes or not parts:
+        parts.append(f"{minutes}m")
+    return " ".join(parts)
+
+
+def _ironwolf_record_status_sample(is_online):
+    """Persist five-minute samples; history starts with this monitor's first check."""
+    now = int(time.time())
+    history = data.get(_IRONWOLF_STATUS_HISTORY_KEY, [])
+    if not isinstance(history, list):
+        history = []
+    # Avoid duplicate samples if a task is restarted within the same minute.
+    if not history or now - int(history[-1].get("ts", 0)) >= 60:
+        history.append({"ts": now, "ok": bool(is_online)})
+    cutoff = now - _IRONWOLF_STATUS_HISTORY_DAYS * 86400
+    history = [
+        item for item in history
+        if isinstance(item, dict) and int(item.get("ts", 0)) >= cutoff
+    ]
+    data[_IRONWOLF_STATUS_HISTORY_KEY] = history
+    save_json(DATA_FILE, data)
+    return history, now
+
+
+def _ironwolf_status_metrics(history, now, window_seconds):
+    cutoff = now - window_seconds
+    samples = [item for item in history if int(item.get("ts", 0)) >= cutoff]
+    if not samples:
+        return None, 0, 0
+    # Availability is calculated from recorded checks, not guessed for time before monitoring began.
+    available = sum(1 for item in samples if item.get("ok"))
+    return (available / len(samples)) * 100, len(samples), len(samples) - available
+
+
+def _ironwolf_build_history_bar(history, now):
+    bars = []
+    for days_ago in reversed(range(30)):
+        day_start = now - (days_ago + 1) * 86400
+        day_end = now - days_ago * 86400
+        samples = [
+            item for item in history
+            if day_start <= int(item.get("ts", 0)) < day_end
+        ]
+        if not samples:
+            bars.append("⬛")
+            continue
+        ratio = sum(1 for item in samples if item.get("ok")) / len(samples)
+        if ratio >= 0.99:
+            bars.append("🟩")
+        elif ratio >= 0.80:
+            bars.append("🟨")
+        else:
+            bars.append("🟥")
+    return "".join(bars)
+
+
+def _ironwolf_build_uptime_summary(history, now, is_online):
+    if not history:
+        return "Noch keine Messdaten", "Noch keine Messdaten"
+    failures = [item for item in history if not item.get("ok")]
+    # Count distinct outage episodes (one outage can span multiple failed checks).
+    outage_starts = []
+    previous_ok = True
+    for item in history:
+        ok = bool(item.get("ok"))
+        if not ok and previous_ok:
+            outage_starts.append(int(item.get("ts", 0)))
+        previous_ok = ok
+
+    online_since = "Aktuell offline"
+    if is_online:
+        last_failure = max(
+            (int(item.get("ts", 0)) for item in history if not item.get("ok")),
+            default=None,
+        )
+        since = next(
+            (int(item.get("ts", 0)) for item in reversed(history)
+             if int(item.get("ts", 0)) > (last_failure or 0) and item.get("ok")),
+            int(history[0].get("ts", now)),
+        )
+        online_since = f"<t:{since}:R>"
+
+    total_down_seconds = len(failures) * _IRONWOLF_STATUS_INTERVAL
+    longest = 0
+    current = 0
+    for item in history:
+        if item.get("ok"):
+            longest = max(longest, current)
+            current = 0
+        else:
+            current += _IRONWOLF_STATUS_INTERVAL
+    longest = max(longest, current)
+    last_outage = (
+        f"<t:{max(int(item.get('ts', 0)) for item in failures)}:R>"
+        if failures else "Keine Ausfälle erfasst"
+    )
+    details = (
+        f"**Online seit:** {online_since}\n"
+        f"**Ausfälle (30 Tage):** {len(outage_starts)} · zusammen {_ironwolf_format_duration(total_down_seconds)}\n"
+        f"**Längster Ausfall:** {_ironwolf_format_duration(longest)}\n"
+        f"**Letzter Ausfall:** {last_outage}"
+    )
+    return details, _ironwolf_build_history_bar(history, now)
+
+
 def _build_ironwolf_service_status():
-    """Collect live process, website, storage and database checks for Discord."""
-    checks = [_ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES ]
+    """Collect live checks and render a persistent 30-day uptime report."""
+    checks = [_ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES]
     database_ok, database_detail = _ironwolf_check_database()
     try:
         disk = shutil.disk_usage(str(REPO_DIR))
@@ -12693,31 +12810,48 @@ def _build_ironwolf_service_status():
     bot_ok = bot.is_ready() and not bot.is_closed()
     latency_ms = round(bot.latency * 1000) if bot_ok and bot.latency is not None else None
     all_ok = bot_ok and database_ok and disk_ok and all(item[1] for item in checks)
+    history, now = _ironwolf_record_status_sample(all_ok)
+    uptime_details, history_bar = _ironwolf_build_uptime_summary(history, now, all_ok)
+
     embed = discord.Embed(
-        title="🐺 IronWolf · Systemstatus",
+        title=("🟢 IronWolf ist online" if all_ok else "🟠 IronWolf hat Probleme"),
         description=(
-            ("🟢 **Alle geprüften Dienste laufen ordnungsgemäß.**" if all_ok else
-             "🟠 **Mindestens eine Prüfung benötigt Aufmerksamkeit.**")
-            + "\nAutomatische Live-Prüfung der Websites, des Bots und des Speichers."
+            ("Alles läuft normal." if all_ok else "Mindestens eine Prüfung benötigt Aufmerksamkeit.")
+            + "\n\n"
+            + uptime_details
+            + "\n\n**Verfügbarkeit:** "
         ),
         color=discord.Color.green() if all_ok else discord.Color.orange(),
         timestamp=datetime.now(timezone.utc),
     )
-    bot_detail = "Verbunden" + (f" · {latency_ms} ms" if latency_ms is not None else "")
-    embed.add_field(name=("🟢" if bot_ok else "🔴") + " Discord-Bot", value=bot_detail if bot_ok else "Nicht verbunden", inline=False)
-    for name, ok, detail in checks:
-        embed.add_field(name=("🟢" if ok else "🔴") + " " + name, value=detail, inline=True)
-    embed.add_field(
-        name=("🟢" if database_ok else "🔴") + " Datenbank",
-        value=database_detail,
-        inline=True,
+    availability_lines = []
+    for label, seconds in (("24 Std.", 86400), ("7 Tage", 7 * 86400), ("30 Tage", 30 * 86400)):
+        percentage, count, failed = _ironwolf_status_metrics(history, now, seconds)
+        value = "Noch keine Daten" if percentage is None else f"{percentage:.2f}%"
+        availability_lines.append(f"**{label}:** {value}")
+    embed.description += " · ".join(availability_lines)
+
+    service_lines = [
+        f"{'🟢' if bot_ok else '🔴'} **Discord-Bot:** "
+        + (f"Verbunden · {latency_ms} ms" if bot_ok else "Nicht verbunden")
+    ]
+    service_lines.extend(
+        f"{'🟢' if ok else '🔴'} **{name}:** {detail}"
+        for name, ok, detail in checks
     )
+    service_lines.extend([
+        f"{'🟢' if database_ok else '🔴'} **Datenbank:** {database_detail}",
+        f"{'🟢' if disk_ok else '🟠'} **Speicher:** {disk_detail}",
+    ])
+    embed.add_field(name="Dienststatus", value="\n".join(service_lines), inline=False)
     embed.add_field(
-        name=("🟢" if disk_ok else "🟠") + " Speicherplatz",
-        value=disk_detail,
-        inline=True,
+        name="Verlauf · letzte 30 Tage",
+        value=history_bar + "\n<:status_oldest:0> Älter · Jeder Block = 1 Tag · Jetzt",
+        inline=False,
     )
-    embed.set_footer(text="Aktualisierung alle 5 Minuten · Messwerte sind Live-Prüfungen")
+    embed.set_footer(
+        text="Messung ab Aktivierung · Aktualisierung alle 5 Minuten · Verfügbarkeit aus gespeicherten Prüfungen"
+    )
     return embed
 
 
@@ -12756,7 +12890,7 @@ async def _ironwolf_service_status_loop():
                 )
                 action = "Updated"
             print(
-                f"[SYSTEM STATUS] {action} live status in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
+                f"[SYSTEM STATUS] {action} uptime report in channel {_IRONWOLF_STATUS_CHANNEL_ID}.",
                 flush=True,
             )
         except Exception as exc:
