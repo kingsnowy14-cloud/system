@@ -6614,7 +6614,8 @@ async def on_message(message: discord.Message):
     # Webhook messages are bot-authored and do not enter the regular member path.
     if message.guild and message.webhook_id:
         webhook_cfg = guild_config(message.guild.id)
-        if await inspect_link_protection(message, webhook_cfg):
+        _webhook_is_ticket = str(message.channel.id) in data.setdefault("tickets", {})
+        if not _webhook_is_ticket and await inspect_link_protection(message, webhook_cfg):
             return
 
     # Handle regular member messages only when they belong to a server.
@@ -6650,7 +6651,8 @@ async def on_message(message: discord.Message):
                 f"🐺 **Ticket automatisch übernommen**\n{message.author.mention} hat als erstes Teammitglied in diesem Ticket geschrieben und es dadurch übernommen.",
                 allowed_mentions=discord.AllowedMentions(users=[message.author], roles=False, everyone=False),
             )
-        if await inspect_link_protection(message, cfg):
+        _is_ticket_channel = str(message.channel.id) in data.setdefault("tickets", {})
+        if not _is_ticket_channel and await inspect_link_protection(message, cfg):
             return
 
         # Counting: one number at a time, no consecutive turns by the same member.
@@ -6809,7 +6811,7 @@ async def on_message(message: discord.Message):
                     print(f"[CHANNEL AI] Unexpected error in selected AI channel {message.channel.id}: {type(ai_error).__name__}: {ai_error}", flush=True)
 
         # Ping protection applies to configured protected roles or members.
-        if cfg.get("ping_protection_enabled", False) and not message.author.guild_permissions.manage_messages:
+        if not _is_ticket_channel and cfg.get("ping_protection_enabled", False) and not message.author.guild_permissions.manage_messages:
             protected_role_ids = {int(value) for value in cfg.get("ping_protected_role_ids", []) if str(value).isdigit()}
             protected_member_ids = {int(value) for value in cfg.get("ping_protected_member_ids", []) if str(value).isdigit()}
             hit_roles = {role.id for role in message.role_mentions} & protected_role_ids
@@ -6840,10 +6842,10 @@ async def on_message(message: discord.Message):
                         pass
                     return
 
-        if cfg.get("automod_enabled", False) and await inspect_message_security(message, cfg):
+        if not _is_ticket_channel and cfg.get("automod_enabled", False) and await inspect_message_security(message, cfg):
             return
 
-        if cfg.get("automod_enabled", False):
+        if not _is_ticket_channel and cfg.get("automod_enabled", False):
             now_mono = time.monotonic()
             key = (guild.id, message.author.id)
             recent = _automod_messages[key]
@@ -6892,7 +6894,7 @@ async def on_message(message: discord.Message):
         # Honeypot: configurable action and durable per-guild statistics.
         cfg = guild_config(guild.id)
         honeypot_id = cfg.get("honeypot_channel")
-        if cfg.get("honeypot_enabled", False) and honeypot_id and message.channel.id == int(honeypot_id):
+        if not _is_ticket_channel and cfg.get("honeypot_enabled", False) and honeypot_id and message.channel.id == int(honeypot_id):
             member = message.author if isinstance(message.author, discord.Member) else None
             if member is not None and member.id != guild.owner_id and not member.guild_permissions.administrator:
                 action = str(cfg.get("honeypot_action", "kick")).lower()
