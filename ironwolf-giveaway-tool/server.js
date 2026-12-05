@@ -33,6 +33,7 @@ try {
   }
 } catch(e) { console.error('Store load failed:',e.message); }
 function save(){fs.mkdirSync(DATA_DIR,{recursive:true});const tmp=STORE_FILE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(store,null,2));fs.renameSync(tmp,STORE_FILE);}
+let recoveredPublishing=false;for(const w of store.wheels)if(w.status==='publishing'&&!w.announcementMessageId){w.status='scheduled';recoveredPublishing=true;}if(recoveredPublishing)save();
 function b64(v){return Buffer.from(v).toString('base64url');}
 function sign(v){return crypto.createHmac('sha256',SESSION_SECRET).update(v).digest('base64url');}
 function cookie(name,value,maxAge){return name+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+maxAge;}
