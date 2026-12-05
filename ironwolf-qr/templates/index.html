@@ -68,7 +68,7 @@ footer{border-top-color:#1b4560;color:#7895ac}
 </style>
 </head>
 <body>
-<header><div class="shell nav"><a class="brand" href="/"><div class="wolf">🐺</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>IRONWOLF STUDIOS</small></div></a><a class="navlink" href="#generator">QR CODE GENERATOR</a></div></header>
+<header><div class="shell nav"><a class="brand" href="/"><div class="wolf">🐺</div><div>IRONWOLF <span style="color:#80c8ff">QR</span><small>IRONWOLF STUDIOS</small></div></a><a class="navlink" href="#generator">QR CODE GENERATOR</a><div style="display:flex;gap:12px;align-items:center"><a id="loginLink" class="navlink" href="/auth/login" style="border:1px solid #31577a;border-radius:9px;padding:9px 12px">Mit Discord anmelden</a><a id="logoutLink" class="navlink" href="/auth/logout" style="display:none">Abmelden</a></div></div></header>
 <main class="shell">
 <section class="hero"><div class="eyebrow">✦ YOUR QR. YOUR STYLE. YOUR BRAND.</div><h1>Make it scan.<br><span class="grad">Make it yours.</span></h1><p>Create a clean, high-resolution QR code for links, text, Wi-Fi, email, and phone numbers.</p></section>
 <section class="workspace" id="generator">
@@ -128,5 +128,8 @@ document.getElementById("generate").addEventListener("click",async()=>{
  }catch(e){error.textContent=e.message;error.style.display="block";}
  finally{button.disabled=false;button.textContent="Create QR code →";}
 });
+</script>
+<script>
+fetch('/api/me').then(r=>r.json()).then(d=>{if(d.user){document.getElementById('loginLink').textContent=d.user.username||'Discord verbunden';document.getElementById('loginLink').removeAttribute('href');document.getElementById('logoutLink').style.display='inline-block';}}).catch(()=>{});
 </script>
 </body></html>
