@@ -12680,7 +12680,7 @@ def _ironwolf_check_database():
 
 def _build_ironwolf_service_status():
     """Collect live process, website, storage and database checks for Discord."""
-    checks = [ _ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES ]
+    checks = [_ironwolf_check_website(name, url) for name, url in _IRONWOLF_STATUS_SITES ]
     database_ok, database_detail = _ironwolf_check_database()
     try:
         disk = shutil.disk_usage(str(REPO_DIR))
@@ -12698,7 +12698,7 @@ def _build_ironwolf_service_status():
         description=(
             ("🟢 **Alle geprüften Dienste laufen ordnungsgemäß.**" if all_ok else
              "🟠 **Mindestens eine Prüfung benötigt Aufmerksamkeit.**")
-            + "\\nAutomatische Live-Prüfung der Websites, des Bots und des Speichers."
+            + "\nAutomatische Live-Prüfung der Websites, des Bots und des Speichers."
         ),
         color=discord.Color.green() if all_ok else discord.Color.orange(),
         timestamp=datetime.now(timezone.utc),
