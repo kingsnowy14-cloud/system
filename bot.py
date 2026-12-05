@@ -2198,9 +2198,6 @@ class TicketControlView(discord.ui.View):
         if not meta:
             await interaction.response.send_message("Ticketdaten nicht gefunden." if language == "de" else "Ticket data not found.", ephemeral=True)
             return
-        if interaction.user.id != meta.get("owner_id") and not is_support(interaction.user, meta, interaction.guild):
-            await interaction.response.send_message("Nur der Ticket-Ersteller oder das Support-Team kann eine Schließung beantragen." if language == "de" else "Only the ticket creator or support team can request closure.", ephemeral=True)
-            return
         if meta.get("close_requested"):
             await interaction.response.send_message("Die Schließung wurde bereits beantragt." if language == "de" else "A closure has already been requested.", ephemeral=True)
             return
