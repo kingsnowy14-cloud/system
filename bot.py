@@ -12765,10 +12765,15 @@ def _ironwolf_build_uptime_summary(history, now, is_online):
             (int(item.get("ts", 0)) for item in history if not item.get("ok")),
             default=None,
         )
-        since = next(
-            (int(item.get("ts", 0)) for item in reversed(history)
-             if int(item.get("ts", 0)) > (last_failure or 0) and item.get("ok")),
-            int(history[0].get("ts", now)),
+        since = (
+            next(
+                (int(item.get("ts", 0)) for item in history
+                 if last_failure is not None
+                 and int(item.get("ts", 0)) > last_failure and item.get("ok")),
+                now,
+            )
+            if last_failure is not None
+            else int(history[0].get("ts", now))
         )
         online_since = f"<t:{since}:R>"
 
@@ -12846,7 +12851,7 @@ def _build_ironwolf_service_status():
     embed.add_field(name="Dienststatus", value="\n".join(service_lines), inline=False)
     embed.add_field(
         name="Verlauf · letzte 30 Tage",
-        value=history_bar + "\n<:status_oldest:0> Älter · Jeder Block = 1 Tag · Jetzt",
+        value=history_bar + "\nVor 30 Tagen · Jeder Block = 1 Tag · Jetzt",
         inline=False,
     )
     embed.set_footer(
