@@ -2152,7 +2152,7 @@ class TicketControlView(discord.ui.View):
         await interaction.response.edit_message(
             content=None,
             embed=ticket_status_embed(meta, interaction.channel_id),
-            view=TicketControlView(guild_id=message.guild.id if message.guild else None),
+            view=TicketControlView(guild_id=interaction.guild.id if interaction.guild else None),
         )
         previous_member = interaction.guild.get_member(int(previous_claimer)) if interaction.guild else None
         previous_label = previous_member.mention if previous_member else f"<@{previous_claimer}>"
@@ -2236,6 +2236,87 @@ class TicketControlView(discord.ui.View):
             # Closing, transcript logging, and history persistence have already completed.
             pass
 
+
+
+_ticket_controls_sync_complete = False
+
+@bot.listen("on_ready")
+async def sync_existing_ticket_controls():
+    """Refresh controls on every still-open ticket after startup/deployment."""
+    global _ticket_controls_sync_complete
+    if _ticket_controls_sync_complete:
+        return
+    _ticket_controls_sync_complete = True
+
+    tickets = data.setdefault("tickets", {})
+    updated = 0
+    skipped = 0
+    for channel_id, meta in list(tickets.items()):
+        if not isinstance(meta, dict):
+            skipped += 1
+            continue
+        try:
+            guild_id = int(meta.get("guild_id") or 0)
+            channel_id_int = int(channel_id)
+            control_message_id = int(meta.get("control_message_id") or 0)
+        except (TypeError, ValueError):
+            skipped += 1
+            continue
+        guild = bot.get_guild(guild_id) if guild_id else None
+        if guild is None:
+            skipped += 1
+            continue
+        channel = guild.get_channel(channel_id_int)
+        if channel is None:
+            try:
+                channel = await guild.fetch_channel(channel_id_int)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                skipped += 1
+                continue
+        if not isinstance(channel, discord.TextChannel):
+            skipped += 1
+            continue
+        if not control_message_id:
+            # Older records may not have saved the control message ID. Find the
+            # bot's existing ticket summary instead of posting a duplicate.
+            try:
+                async for candidate in channel.history(limit=50, oldest_first=True):
+                    if candidate.author.id != bot.user.id or not candidate.embeds:
+                        continue
+                    if (candidate.embeds[0].title or "").startswith("🐺 IRONWOLF •"):
+                        control_message_id = candidate.id
+                        meta["control_message_id"] = candidate.id
+                        break
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        if not control_message_id:
+            skipped += 1
+            continue
+        try:
+            control_message = await channel.fetch_message(control_message_id)
+            localized_view = TicketControlView(guild_id=guild.id)
+            await control_message.edit(
+                embed=ticket_status_embed(meta, channel.id),
+                view=localized_view,
+            )
+            # Bind the persistent callbacks to this exact message so its buttons
+            # continue working after subsequent restarts.
+            bot.add_view(TicketControlView(guild_id=guild.id), message_id=control_message.id)
+            updated += 1
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError, TypeError) as exc:
+            skipped += 1
+            print(
+                f"[TICKET SYNC] Could not refresh ticket {channel_id}: "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+
+    if updated or skipped:
+        save_json(DATA_FILE, data)
+    print(
+        f"[TICKET SYNC] Existing ticket controls refreshed: {updated}; skipped: {skipped}.",
+        flush=True,
+    )
 
 def is_support(member, meta, guild):
     if not guild or not isinstance(member, discord.Member):
@@ -6683,7 +6764,7 @@ async def on_message(message: discord.Message):
                     _control_message = await message.channel.fetch_message(int(_control_id))
                     await _control_message.edit(
                         embed=ticket_status_embed(_ticket_meta, message.channel.id),
-                        view=TicketControlView(),
+                        view=TicketControlView(guild_id=guild.id),
                     )
                 except (discord.NotFound, discord.Forbidden, discord.HTTPException, TypeError, ValueError):
                     pass
