@@ -733,6 +733,20 @@ BOT_TRANSLATIONS = {
         "IronWolf has not been enabled for this server yet. A server administrator can enable it in the dashboard.": "IronWolf wurde für diesen Server noch nicht aktiviert. Ein Serveradministrator kann den Bot im Dashboard aktivieren.",
         "This prefix command has been disabled for this server in the web dashboard.": "Dieser Prefix-Befehl wurde für diesen Server im Web-Dashboard deaktiviert.",
         "⛔ This command is reserved for the website administrator.": "⛔ Dieser Befehl ist ausschließlich dem Website-Administrator vorbehalten.",
+        "This giveaway only works on its associated Discord server.": "Dieses Gewinnspiel funktioniert nur auf dem zugehörigen Discord-Server.",
+        "⛔ Only a server administrator can end this giveaway early and draw the winners.": "⛔ Nur ein Serveradministrator darf dieses Gewinnspiel vorzeitig beenden und die Gewinner auslosen.",
+        "The connection to the IronWolf Giveaway Wheel is currently unavailable.": "Die Verbindung zum IronWolf-Gewinnspielrad ist derzeit nicht verfügbar.",
+        "The request could not be processed.": "Die Anfrage konnte nicht verarbeitet werden.",
+        "🎟️ **You're in!** Your entry for **{title}** has been registered. Good luck! 🍀": "🎟️ **Du bist dabei!** Deine Teilnahme für **{title}** wurde registriert. Viel Glück! 🍀",
+        "🏁 **{title}** has ended. The winner announcement has been posted in the giveaway channel.": "🏁 **{title}** ist beendet. Die Gewinnerbekanntgabe wurde im Gewinnspiel-Kanal veröffentlicht.",
+        "The action could not be completed.": "Die Aktion konnte nicht abgeschlossen werden.",
+        "This command can only be used in a Discord server.": "Dieser Befehl kann nur auf einem Discord-Server verwendet werden.",
+        "The internal connection to the IronWolf Giveaway Wheel is not configured.": "Die interne Verbindung zum IronWolf-Gewinnspielrad ist nicht konfiguriert.",
+        "The draw could not be completed.": "Die Ziehung konnte nicht abgeschlossen werden.",
+        "The giveaway wheel is currently unavailable. Please try again later.": "Das Gewinnspielrad ist derzeit nicht verfügbar. Bitte versuche es später erneut.",
+        "🎡 **{title}** has been spun!\\n🏆 Winner: **{winner}**": "🎡 **{title}** wurde gedreht!\\n🏆 Gewinner: **{winner}**",
+        "Die Ziehung ist fehlgeschlagen.": "The draw failed."
+
     },
     "en": {
         "This command has been disabled for this server in the web dashboard.": "This command has been disabled for this server in the web dashboard.",
