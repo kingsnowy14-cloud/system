@@ -12555,7 +12555,7 @@ def _build_site_analytics_embed():
             rows.append(
                 f"**{label}:** {views:,} Aufrufe · Ø {average:,.1f} {unit}".replace(",", ".")
             )
-        embed.add_field(name=site_name, value="\\n".join(rows), inline=False)
+        embed.add_field(name=site_name, value="\n".join(rows), inline=False)
 
     total_lines = []
     for period_key, _, label, unit in periods:
@@ -12566,7 +12566,7 @@ def _build_site_analytics_embed():
         )
     embed.add_field(
         name="📈 Gesamt · alle Websites",
-        value="\\n".join(total_lines),
+        value="\n".join(total_lines),
         inline=False,
     )
     embed.set_footer(text="Automatische Aktualisierung alle 6 Stunden · Zeiten in UTC")
