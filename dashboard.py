@@ -4199,7 +4199,7 @@ def receive_site_analytics_event():
         abort(403)
     payload = request.get_json(silent=True) or {}
     site = str(payload.get("site", "")).strip().lower()
-    if site not in {"qr", "creative"}:
+    if site != "qr":
         return {"error": "invalid site"}, 400
     visitor_id = str(payload.get("visitor_id", ""))
     if not re.fullmatch(r"[a-f0-9]{32}", visitor_id):
@@ -6189,7 +6189,6 @@ def sso_authorize():
     return_url = request.args.get("return", "").strip()
     allowed_callbacks = {
         ("ironwolf-giveaway.up.railway.app", "/auth/sso-callback"),
-        ("ironwolf-draw-tool.up.railway.app", "/auth/sso-callback"),
         ("ironwolf-qrcode.up.railway.app", "/auth/sso-callback"),
     }
     parsed_return = urlparse(return_url)
