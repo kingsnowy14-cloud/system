@@ -5,15 +5,15 @@
 <title>IronWolf · Glücksrad</title><link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/"><span class="wolf">🐺</span><span>IRONWOLF <small>GLÜCKSRAD</small></span></a><nav><a href="#rad">Glücksrad</a><a href="#adminPanel" id="adminNav" class="hidden">Giveaway erstellen</a><button id="loginBtn" class="btn ghost">Mit Discord anmelden</button><button id="logoutBtn" class="btn ghost hidden">Abmelden</button></nav></header>
+<header class="topbar"><a class="brand" href="/"><span class="wolf">🐺</span><span>IRONWOLF <small>GLÜCKSRAD</small></span></a><nav class="main-nav"><div class="mode-tabs" role="tablist" aria-label="Glücksrad-Modus"><button class="mode-tab active" id="privateTab" data-mode="private" role="tab" aria-selected="true">🎡 Privat</button><button class="mode-tab" id="discordTab" data-mode="discord" role="tab" aria-selected="false">💬 Discord</button></div><button id="loginBtn" class="btn ghost">Mit Discord anmelden</button><button id="logoutBtn" class="btn ghost hidden">Abmelden</button></nav></header>
 <main>
 <section class="hero"><div class="eyebrow"><span class="dot"></span> DEIN GLÜCK · DEIN DREH</div><h1>Wer wird<br><span>gewinnen?</span></h1><p>Erstelle dein eigenes Glücksrad, füge Namen hinzu und starte die Ziehung. Ohne Anmeldung kannst du sofort ein einfaches Rad ausprobieren. Für offizielle Discord-Gewinnspiele brauchst du Discord und Administratorrechte auf deinem Server.</p><div class="hero-actions"><a class="btn gold" href="#rad">Rad starten <b>↓</b></a><button id="heroLogin" class="btn outline">Discord verbinden</button></div><div class="hero-stats"><div><strong id="statWheels">—</strong><small>Aktive Gewinnspiele</small></div><div><strong id="statEntries">—</strong><small>Teilnehmer & Einträge</small></div><div><strong>🎡</strong><small>Zufällige Ziehung</small></div></div></section>
 
-<section class="workspace section" id="rad">
+<div id="privateView" class="mode-view"><section class="workspace section" id="rad">
 <div class="section-head"><div><div class="eyebrow">LIVE WHEEL</div><h2 id="wheelTitle">Dein Glücksrad</h2><p id="wheelSubtitle" class="muted">Trage Namen ein und drücke auf SPIN.</p></div><span id="wheelStatus" class="status">BEREIT</span></div>
-<div class="wheel-layout">
-<div class="wheel-card"><div class="pointer"></div><canvas id="wheelCanvas" width="720" height="720" aria-label="Glücksrad mit den eingetragenen Namen"></canvas><button id="spinBtn" class="spin-btn" disabled>SPIN</button><div id="spinMessage" class="spin-message">Füge mindestens einen Namen hinzu.</div></div>
-<aside class="panel entries-panel">
+<div class="wheel-layout" id="wheelLayout">
+<div class="wheel-card hidden" id="wheelCard"><div class="pointer"></div><canvas id="wheelCanvas" width="720" height="720" aria-label="Glücksrad mit den eingetragenen Namen"></canvas><button id="spinBtn" class="spin-btn" disabled>SPIN</button><div id="spinMessage" class="spin-message">Füge mindestens einen Namen hinzu.</div></div>
+<aside class="panel entries-panel" id="privatePanel">
 <div class="panel-title">🎟️ Einträge <span id="entryCount" class="count">0</span></div><button id="newLocalBtn" class="btn ghost full" type="button">＋ Neues privates Glücksrad</button>
 <div id="wheelMeta" class="wheel-meta">Dein privates Glücksrad – ohne Anmeldung.</div>
 <form id="entryForm" class="entry-form"><input id="entryText" maxlength="90" placeholder="Name oder Sache eingeben …" autocomplete="off" required><button class="btn gold" type="submit">Hinzufügen</button></form>
@@ -22,7 +22,13 @@
 <div id="adminControls" class="admin-controls hidden"><div class="panel-title">Discord-Gewinnspiel</div><label>Ankündigungskanal<select id="channelSelect"><option value="">Kanal auswählen …</option></select></label><button id="publishBtn" class="btn outline full">In Discord veröffentlichen</button><p class="hint">Nur Server-Administratoren können veröffentlichen und die Ziehung starten.</p></div>
 </aside>
 </div>
-</section>
+</section></div>
+
+<div id="discordView" class="mode-view hidden">
+<section class="section discord-landing"><div class="section-head"><div><div class="eyebrow">IRONWOLF COMMUNITY</div><h2>Discord-Gewinnspiele</h2><p class="muted">Verbinde Discord, wähle deinen Server und verwalte offizielle Verlosungen.</p></div><span class="live-pill"><i></i> DISCORD</span></div><div id="discordLoginPrompt" class="panel login-prompt"><div class="prompt-icon">🐺</div><div><h3>Mit Discord verbinden</h3><p class="muted">Zum Erstellen, Veröffentlichen und Drehen offizieller Gewinnspiele benötigst du ein Discord-Konto und Administratorrechte auf deinem Server.</p><button id="discordLoginButton" class="btn gold">Mit Discord anmelden</button></div></div><div id="discordWelcome" class="panel hidden"><h3>Discord ist verbunden</h3><p class="muted">Wähle unten einen Server, auf dem du Administrator bist.</p></div></section>
+<section class="section admin-section hidden" id="adminPanel"><div class="section-head"><div><div class="eyebrow">IRONWOLF ADMIN</div><h2>Discord-Gewinnspiel erstellen</h2><p class="muted">Nur Server-Administratoren können offizielle Gewinnspiele erstellen und Ziehungen starten.</p></div><span class="live-pill"><i></i> ADMIN-MODUS</span></div><div class="panel admin-form-panel"><form id="createForm" class="admin-form"><label>Discord-Server<select id="guildSelect" required><option value="">Admin-Server auswählen …</option></select><small id="guildHint" class="hint">Du musst auf dem Server Administrator sein. Der IronWolf-Bot muss installiert sein.</small></label><label>Name des Gewinnspiels<input id="title" maxlength="90" placeholder="z. B. IronWolf Community-Gewinnspiel" required></label><label>Was kann man gewinnen?<input id="prize" maxlength="160" placeholder="z. B. Discord Nitro, Gutschein …" required></label><label>Beschreibung<textarea id="description" rows="3" maxlength="1000" placeholder="Regeln und weitere Informationen …"></textarea></label><div class="form-row"><label>Enddatum und Uhrzeit<input id="endsAt" type="datetime-local" required></label><label>Anzahl der Gewinner<input id="winnersCount" type="number" min="1" max="20" value="1" required><small class="hint">Bis zu 20 Gewinner. Jede Person kann nur einmal gewinnen.</small></label></div><button class="btn gold full" type="submit">＋ Gewinnspiel erstellen</button><p id="formMessage" class="form-message"></p></form></div></section>
+<section class="section list-section"><div class="section-head"><div><div class="eyebrow">COMMUNITY</div><h2>Öffentliche Glücksräder</h2><p class="muted">Wähle ein veröffentlichtes Rad, um Einträge und Status anzusehen.</p></div></div><div id="wheelGrid" class="wheel-grid"><div class="empty">Lade Glücksräder …</div></div></section>
+</div>
 
 <section class="section admin-section hidden" id="adminPanel">
 <div class="section-head"><div><div class="eyebrow">IRONWOLF ADMIN</div><h2>Discord-Gewinnspiel erstellen</h2><p class="muted">Diese Funktionen sind nur mit Administratorrechten auf dem ausgewählten Discord-Server verfügbar.</p></div><span class="live-pill"><i></i> ADMIN-MODUS</span></div>
@@ -38,8 +44,8 @@
 </div>
 </section>
 
-<section class="section list-section"><div class="section-head"><div><div class="eyebrow">COMMUNITY</div><h2>Öffentliche Glücksräder</h2><p class="muted">Wähle ein veröffentlichtes Rad, um die Einträge und den Status anzusehen.</p></div></div><div id="wheelGrid" class="wheel-grid"><div class="empty">Lade Glücksräder …</div></div></section>
-<section class="how"><div class="eyebrow">ZWEI MÖGLICHKEITEN</div><h2>Einfach starten oder offiziell verlosen</h2><div class="steps"><article><b>OHNE LOGIN</b><h3>Privates Glücksrad</h3><p>Namen eingeben, Einträge hinzufügen und sofort drehen. Ohne Serverauswahl, Gewinnanzahl oder Enddatum.</p></article><article><b>DISCORD-ADMIN</b><h3>Gewinnspiel veröffentlichen</h3><p>Mit Discord anmelden, Server auswählen, auf dem du Admin bist, Gewinn und Endzeit festlegen und den Ankündigungskanal wählen.</p></article><article><b>FAIRE ZIEHUNG</b><h3>Mehrere Gewinner</h3><p>Nach Ende der Laufzeit kann ein Discord-Admin auf der Website oder mit <code>/wheel-spin</code> ziehen. Gewinner werden ohne doppelte Namen ausgewählt.</p></article></div></section>
+
+
 </main>
 <footer><span>🐺 IRONWOLF</span><span>Ein Dreh. Deine Chance.</span><span>© <span id="year"></span> IronWolf Studios</span></footer>
 <div id="toast" class="toast"></div><div id="modal" class="modal hidden"><div class="modal-card"><button id="modalClose" class="modal-close" aria-label="Schließen">×</button><div id="modalContent"></div></div></div>
