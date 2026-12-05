@@ -12003,7 +12003,7 @@ Das neue Modul **Events / Giveaways** findest du außerdem direkt im IronWolf-Da
 
 def _ironwolf_giveaway_announcement_embed(message_text):
     """Render the Events / Giveaways announcement as a clean Discord embed."""
-    title, _, description = message_text.partition("\\n\\n")
+    title, _, description = message_text.partition("\n\n")
     return discord.Embed(title=title, description=description, color=discord.Color.blurple())
 
 
