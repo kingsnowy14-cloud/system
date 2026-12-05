@@ -4199,7 +4199,7 @@ def receive_site_analytics_event():
         abort(403)
     payload = request.get_json(silent=True) or {}
     site = str(payload.get("site", "")).strip().lower()
-    if site != "qr":
+    if site not in {"qr", "giveaway"}:
         return {"error": "invalid site"}, 400
     visitor_id = str(payload.get("visitor_id", ""))
     if not re.fullmatch(r"[a-f0-9]{32}", visitor_id):
