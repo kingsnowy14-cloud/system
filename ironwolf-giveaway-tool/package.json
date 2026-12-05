@@ -1,0 +1,12 @@
+{
+  "name": "ironwolf-giveaway-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IronWolf Giveaway Tool",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
