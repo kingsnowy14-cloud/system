@@ -2341,7 +2341,7 @@ class TicketControlView(discord.ui.View):
         approval_message = await interaction.channel.send(
             embed=approval_view.build_embed(meta, interaction.guild, language),
             view=approval_view,
-            allowed_mentions=discord.AllowedMentions(users=[interaction.user], roles=False, everyone=False),
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
         )
         meta["close_request_message_id"] = approval_message.id
         save_json(DATA_FILE, data)
