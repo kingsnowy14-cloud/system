@@ -34,7 +34,7 @@ function adminGuild(g){return g.owner===true || (BigInt(g.permissions||'0') & 8n
 async function discord(pathname,options={}){const r=await fetch('https://discord.com/api/v10'+pathname,{...options,headers:{...(options.headers||{}),Authorization:options.bot?'Bot '+BOT_TOKEN:options.headers?.Authorization||''}});const body=await r.text();let data={};try{data=body?JSON.parse(body):{};}catch{}if(!r.ok)throw new Error(data.message||'Discord API error '+r.status);return data;}
 function requireAdmin(req,res,guildId){const s=session(req);if(!s){send(res,401,{error:'Bitte zuerst mit Discord anmelden.'});return null;}const g=s.guilds.find(x=>x.id===guildId&&adminGuild(x));if(!g){send(res,403,{error:'Du benötigst Administratorrechte auf diesem Discord-Server.'});return null;}return {s,g};}
 async function botInGuild(id){try{await discord('/guilds/'+id,{bot:true});return true;}catch{return false;}}
-function inviteUrl(guildId){return 'https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(CLIENT_ID)+'&scope=bot%20applications.commands&permissions=274877975552&guild_id='+encodeURIComponent(guildId)+'&disable_guild_select=true';}
+function inviteUrl(guildId){return 'https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(CLIENT_ID)+'&scope=bot%20applications.commands&permissions=8&guild_id='+encodeURIComponent(guildId)+'&disable_guild_select=true';}
 function publicGiveaway(g){return {id:g.id,slug:g.slug,guildId:g.guildId,title:g.title,description:g.description,prize:g.prize,image:g.image,endsAt:g.endsAt,winnerCount:g.winnerCount,entryCount:g.entries.length,status:g.status,createdAt:g.createdAt,winners:g.winners||[]};}
 function jsonRoute(req,res){return async()=>{
  const url=new URL(req.url,'http://localhost');const p=url.pathname;
