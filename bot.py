@@ -12844,16 +12844,16 @@ def _build_ironwolf_service_status():
         + (f"Verbunden · {latency_ms} ms" if bot_ok else "Nicht verbunden")
     ]
     for name, ok, detail in checks:
-        slow = bool(ok and re.search(r"·\\s*(?:[1-9]\\d{3,})\\s*ms", detail))
+        slow = bool(ok and re.search(r"·\s*(?:[1-9]\d{3,})\s*ms", detail))
         service_lines.append(f"{status_block(ok, slow)} **{name}:** {detail}")
     service_lines.extend([
         f"{status_block(database_ok)} **Datenbank:** {database_detail}",
         f"{status_block(disk_ok, disk_ok and free_gb < 2)} **Speicher:** {disk_detail}",
     ])
-    embed.add_field(name="Dienststatus · Ampel", value="\\n".join(service_lines), inline=False)
+    embed.add_field(name="Dienststatus · Ampel", value="\n".join(service_lines), inline=False)
     embed.add_field(
         name="Verlauf · letzte 30 Tage",
-        value=history_bar + "\\nVor 30 Tagen · Jeder Block = 1 Tag · Jetzt\\n🟩 Stabil · 🟨 kurze Probleme · 🟥 Ausfall · ⬛ keine Messdaten",
+        value=history_bar + "\nVor 30 Tagen · Jeder Block = 1 Tag · Jetzt\n🟩 Stabil · 🟨 kurze Probleme · 🟥 Ausfall · ⬛ keine Messdaten",
         inline=False,
     )
     embed.set_footer(
