@@ -1,7 +1,5 @@
 const express = require('express');
 const session = require('express-session');
-const SQLiteStore = require('connect-sqlite3')(session);
-const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
@@ -12,27 +10,17 @@ const app = express();
 app.set('trust proxy', 1);
 const dataDir = process.env.DATA_DIR || '/data';
 fs.mkdirSync(dataDir, { recursive: true });
-const db = new Database(path.join(dataDir, 'vault.db'));
-db.pragma('journal_mode = WAL');
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- username TEXT NOT NULL UNIQUE,
- password_hash TEXT NOT NULL,
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS vaults (
- user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
- salt TEXT NOT NULL,
- iv TEXT NOT NULL,
- ciphertext TEXT NOT NULL,
- updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-`);
+const dbFile = path.join(dataDir, 'vault-data.json');
+let db = { users: [], vaults: {} };
+try { if (fs.existsSync(dbFile)) db = JSON.parse(fs.readFileSync(dbFile, 'utf8')); } catch (e) { console.error('Datenbankdatei konnte nicht gelesen werden:', e.message); }
+function persist() {
+  const temp = dbFile + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(db), { mode: 0o600 });
+  fs.renameSync(temp, dbFile);
+}
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
 app.use(express.json({ limit: '2mb' }));
 app.use(session({
-  store: new SQLiteStore({ db: 'sessions.sqlite', dir: dataDir }),
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
@@ -48,20 +36,16 @@ app.post('/api/register', authLimit, async (req,res) => {
   const password = String(req.body.password || '');
   if (!/^[a-z0-9._-]{3,32}$/.test(username)) return res.status(400).json({ error: 'Benutzername: 3–32 Zeichen (a-z, 0-9, Punkt, _ oder -).' });
   if (password.length < 12 || password.length > 200) return res.status(400).json({ error: 'Das Konto-Passwort muss mindestens 12 Zeichen lang sein.' });
-  try {
-    const hash = await bcrypt.hash(password, 12);
-    const info = db.prepare('INSERT INTO users (username,password_hash) VALUES (?,?)').run(username, hash);
-    req.session.userId = Number(info.lastInsertRowid);
-    res.json({ ok: true, username });
-  } catch (e) {
-    if (String(e.message).includes('UNIQUE')) return res.status(409).json({ error: 'Dieser Benutzername ist bereits vergeben.' });
-    res.status(500).json({ error: 'Registrierung fehlgeschlagen.' });
-  }
+  if (db.users.some(u => u.username === username)) return res.status(409).json({ error: 'Dieser Benutzername ist bereits vergeben.' });
+  const user = { id: Date.now().toString(36) + Math.random().toString(36).slice(2), username, password_hash: await bcrypt.hash(password, 12) };
+  db.users.push(user); persist();
+  req.session.userId = user.id;
+  res.json({ ok: true, username });
 });
 app.post('/api/login', authLimit, async (req,res) => {
   const username = String(req.body.username || '').trim().toLowerCase();
   const password = String(req.body.password || '');
-  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+  const user = db.users.find(u => u.username === username);
   if (!user || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ error: 'Benutzername oder Passwort falsch.' });
   req.session.regenerate(err => {
     if (err) return res.status(500).json({ error: 'Anmeldung fehlgeschlagen.' });
@@ -71,21 +55,16 @@ app.post('/api/login', authLimit, async (req,res) => {
 });
 app.post('/api/logout', requireAuth, (req,res) => req.session.destroy(() => res.json({ ok: true })));
 app.get('/api/me', requireAuth, (req,res) => {
-  const user = db.prepare('SELECT username FROM users WHERE id = ?').get(req.session.userId);
-  res.json({ username: user?.username || '' });
+  const user = db.users.find(u => u.id === req.session.userId);
+  if (!user) return res.status(401).json({ error: 'Sitzung ungültig.' });
+  res.json({ username: user.username });
 });
-app.get('/api/vault', requireAuth, (req,res) => {
-  const row = db.prepare('SELECT salt,iv,ciphertext,updated_at FROM vaults WHERE user_id = ?').get(req.session.userId);
-  res.json({ vault: row || null });
-});
+app.get('/api/vault', requireAuth, (req,res) => res.json({ vault: db.vaults[req.session.userId] || null }));
 app.put('/api/vault', requireAuth, (req,res) => {
   const { salt, iv, ciphertext } = req.body || {};
-  if (![salt,iv,ciphertext].every(v => typeof v === 'string' && v.length > 0) || salt.length > 256 || iv.length > 256 || ciphertext.length > 1500000) {
-    return res.status(400).json({ error: 'Ungültige oder zu große Tresordaten.' });
-  }
-  db.prepare(`INSERT INTO vaults (user_id,salt,iv,ciphertext,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id) DO UPDATE SET salt=excluded.salt, iv=excluded.iv, ciphertext=excluded.ciphertext, updated_at=CURRENT_TIMESTAMP`)
-    .run(req.session.userId, salt, iv, ciphertext);
+  if (![salt,iv,ciphertext].every(v => typeof v === 'string' && v.length > 0) || salt.length > 256 || iv.length > 256 || ciphertext.length > 1500000) return res.status(400).json({ error: 'Ungültige oder zu große Tresordaten.' });
+  db.vaults[req.session.userId] = { salt, iv, ciphertext, updated_at: new Date().toISOString() };
+  persist();
   res.json({ ok: true, updatedAt: new Date().toISOString() });
 });
 app.use(express.static(path.join(__dirname, 'public')));
