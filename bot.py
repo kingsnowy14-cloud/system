@@ -1974,8 +1974,10 @@ class TicketMemberSelectView(discord.ui.View):
 
 class TicketClosureApprovalView(discord.ui.View):
     """Persistent two-party approval controls for ticket closure requests."""
-    def __init__(self):
+    def __init__(self, language="en"):
         super().__init__(timeout=None)
+        self.children[0].label = "Zustimmen" if language == "de" else "Approve"
+        self.children[1].label = "Ablehnen" if language == "de" else "Decline"
 
     def build_embed(self, meta, guild, language):
         requester_id = int(meta.get("close_requested_by") or 0)
@@ -2061,6 +2063,7 @@ class TicketClosureApprovalView(discord.ui.View):
         if not approve:
             meta["close_declined"] = True
             meta["close_declined_by"] = interaction.user.id
+            meta["close_requested"] = False
         else:
             approved_by = {str(value) for value in meta.get("close_approved_by", [])}
             approved_by.add(str(interaction.user.id))
@@ -2073,7 +2076,7 @@ class TicketClosureApprovalView(discord.ui.View):
         if message_id:
             try:
                 message = await interaction.channel.fetch_message(int(message_id))
-                view = TicketClosureApprovalView()
+                view = TicketClosureApprovalView(language)
                 if meta.get("close_declined") or meta.get("close_approved"):
                     for item in view.children:
                         item.disabled = True
@@ -2324,7 +2327,7 @@ class TicketControlView(discord.ui.View):
         if not meta:
             await interaction.response.send_message("Ticketdaten nicht gefunden." if language == "de" else "Ticket data not found.", ephemeral=True)
             return
-        if meta.get("close_requested"):
+        if meta.get("close_requested") and not meta.get("close_declined") and not meta.get("close_approved"):
             await interaction.response.send_message("Die Schließung wurde bereits beantragt." if language == "de" else "A closure has already been requested.", ephemeral=True)
             return
         meta["close_requested"] = True
@@ -2332,8 +2335,9 @@ class TicketControlView(discord.ui.View):
         meta["close_approved_by"] = []
         meta["close_declined"] = False
         meta["close_approved"] = False
+        meta.pop("close_declined_by", None)
         save_json(DATA_FILE, data)
-        approval_view = TicketClosureApprovalView()
+        approval_view = TicketClosureApprovalView(language)
         approval_message = await interaction.channel.send(
             embed=approval_view.build_embed(meta, interaction.guild, language),
             view=approval_view,
