@@ -11942,6 +11942,137 @@ async def ironwolf_qr_module_announcement_on_ready():
         print(f"[QR ANNOUNCEMENT] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
 
 
+# ----------------------- ONE-TIME EVENTS / GIVEAWAYS ANNOUNCEMENT -----------------------
+_IRONWOLF_GIVEAWAY_ANNOUNCEMENT_CHANNEL_ID = 1566181537655816303
+_IRONWOLF_GIVEAWAY_ANNOUNCEMENT_KEY = "ironwolf_events_giveaways_announcement_v1"
+_IRONWOLF_GIVEAWAY_ENGLISH = """🎉 **NEW IRONWOLF MODULE – EVENTS / GIVEAWAYS!**
+
+We're excited to introduce a brand-new module to IronWolf! 🐺
+
+With **Events / Giveaways**, you can create, plan, and manage giveaways directly through IronWolf.
+
+**What's included?**
+• 🎡 Interactive Giveaway Wheel
+• 📅 Event Calendar to plan future giveaways
+• ⏰ Automatic scheduled giveaway publishing
+• 🎟️ Easy participation directly through Discord
+• 🏆 Automatic winner selection
+• 🔔 Automatic reminders before giveaways end
+• 📂 Completed giveaways remain available for 7 days
+• 🗑️ Option to manually delete completed events
+
+Everything is connected to your Discord server, making giveaway management easier than ever!
+
+🔗 **Open Events / Giveaways:**
+https://ironwolf-giveaway.up.railway.app/
+
+📅 **Open the Event Calendar:**
+https://ironwolf-giveaway.up.railway.app/calendar
+
+You can also find the new **Events / Giveaways** module directly in the IronWolf Dashboard!
+
+**IronWolf – More tools. More possibilities. 🐺**"""
+_IRONWOLF_GIVEAWAY_GERMAN = """🎉 **NEUES IRONWOLF-MODUL – EVENTS / GIVEAWAYS!**
+
+Wir freuen uns, ein brandneues Modul für IronWolf vorstellen zu können! 🐺
+
+Mit **Events / Giveaways** kannst du Gewinnspiele direkt über IronWolf erstellen, planen und verwalten.
+
+**Das ist enthalten:**
+• 🎡 Interaktives Glücksrad für Giveaways
+• 📅 Event-Kalender zur Planung zukünftiger Gewinnspiele
+• ⏰ Automatische Veröffentlichung geplanter Giveaways
+• 🎟️ Einfache Teilnahme direkt über Discord
+• 🏆 Automatische Gewinnerziehung
+• 🔔 Automatische Erinnerungen vor dem Ende eines Giveaways
+• 📂 Beendete Giveaways bleiben 7 Tage verfügbar
+• 🗑️ Möglichkeit, beendete Events manuell zu löschen
+
+Alles ist mit deinem Discord-Server verbunden und macht die Verwaltung von Gewinnspielen einfacher als je zuvor!
+
+🔗 **Events / Giveaways öffnen:**
+https://ironwolf-giveaway.up.railway.app/
+
+📅 **Event-Kalender öffnen:**
+https://ironwolf-giveaway.up.railway.app/calendar
+
+Das neue Modul **Events / Giveaways** findest du außerdem direkt im IronWolf-Dashboard!
+
+**IronWolf – Mehr Tools. Mehr Möglichkeiten. 🐺**"""
+
+
+def _ironwolf_giveaway_announcement_embed(message_text):
+    """Render the Events / Giveaways announcement as a clean Discord embed."""
+    title, _, description = message_text.partition("\\n\\n")
+    return discord.Embed(title=title, description=description, color=discord.Color.blurple())
+
+
+class IronWolfGiveawayGermanButton(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Deutsch", emoji="🇩🇪", style=discord.ButtonStyle.secondary,
+                       custom_id="ironwolf:giveaway_announcement:german_v1")
+    async def show_german(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            embed=_ironwolf_giveaway_announcement_embed(_IRONWOLF_GIVEAWAY_GERMAN),
+            ephemeral=True,
+        )
+
+
+@bot.listen("on_ready")
+async def ironwolf_events_giveaways_announcement_on_ready():
+    await bot.wait_until_ready()
+    sent = data.get(_IRONWOLF_GIVEAWAY_ANNOUNCEMENT_KEY)
+
+    try:
+        channel = await bot.fetch_channel(_IRONWOLF_GIVEAWAY_ANNOUNCEMENT_CHANNEL_ID)
+        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+            print("[GIVEAWAY ANNOUNCEMENT] Target is not a text channel.", flush=True)
+            return
+        view = IronWolfGiveawayGermanButton()
+
+        if sent:
+            message_id = sent.get("message_id") if isinstance(sent, dict) else None
+            if message_id:
+                try:
+                    message = await channel.fetch_message(int(message_id))
+                    await message.edit(
+                        content=None,
+                        embed=_ironwolf_giveaway_announcement_embed(_IRONWOLF_GIVEAWAY_ENGLISH),
+                        view=view,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    bot.add_view(IronWolfGiveawayGermanButton())
+                    print(f"[GIVEAWAY ANNOUNCEMENT] Updated existing post {message.id} as embed.", flush=True)
+                    return
+                except discord.NotFound:
+                    print("[GIVEAWAY ANNOUNCEMENT] Saved post was not found; leaving one-time lock intact.", flush=True)
+                    bot.add_view(IronWolfGiveawayGermanButton())
+                    return
+            bot.add_view(IronWolfGiveawayGermanButton())
+            print("[GIVEAWAY ANNOUNCEMENT] Already published; saved message ID unavailable, skipping duplicate.", flush=True)
+            return
+
+        message = await channel.send(
+            embed=_ironwolf_giveaway_announcement_embed(_IRONWOLF_GIVEAWAY_ENGLISH),
+            view=view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        data[_IRONWOLF_GIVEAWAY_ANNOUNCEMENT_KEY] = {
+            "channel_id": str(channel.id),
+            "message_id": str(message.id),
+            "sent_at": datetime.now(timezone.utc).isoformat(),
+        }
+        save_json(DATA_FILE, data)
+        bot.add_view(IronWolfGiveawayGermanButton())
+        print(f"[GIVEAWAY ANNOUNCEMENT] Published once in channel {channel.id}; message {message.id}.", flush=True)
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[GIVEAWAY ANNOUNCEMENT] Could not publish: {type(exc).__name__}: {exc}", flush=True)
+    except Exception as exc:
+        print(f"[GIVEAWAY ANNOUNCEMENT] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
+
+
 # ----------------------- IRONWOLF PROMOTION -----------------------
 _IRONWOLF_PROMO_CHANNEL_ID = 1566235044631027874
 _IRONWOLF_PROMO_INTERVAL_SECONDS = 2 * 60 * 60
