@@ -32,12 +32,13 @@ async def _translate_text(guild_id, text, translate, language):
     if not isinstance(text, str) or not text or not guild_id:
         return text
     translated = translate(guild_id, text)
-    if translated != text or language(guild_id) != "de":
+    if translated != text:
         return translated
+    target_language = language(guild_id)
     async def fallback():
         from deep_translator import GoogleTranslator
         return await asyncio.to_thread(
-            lambda: GoogleTranslator(source="auto", target="de").translate(text)
+            lambda: GoogleTranslator(source="auto", target=target_language).translate(text)
         )
     try:
         result = await asyncio.wait_for(fallback(), timeout=2.0)
