@@ -103,7 +103,7 @@ async def dashboard_module_enabled(guild_id, module_name):
 @bot.check
 SERVER_BUILDER_OWNER_ID = 1493110334280564807
 SERVER_BUILDER_COMMAND_NAMES = {
-    "serverbau", "server_rp_bau", "server_rpbau", "server_rp_bau",
+    "serverbau", "server rpbau", "server_rp_bau", "server_rpbau",
     "developerbuild", "serverbuild", "server-rp-bau",
     "deleteserver", "filmserver", "flimserver", "theislebau",
 }
