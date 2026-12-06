@@ -7895,25 +7895,20 @@ async def ensure_private_roles_for_existing_guilds():
 
 @bot.event
 async def on_guild_join(guild: discord.Guild):
-    # New servers start with every available command disabled. Existing server
-    # configurations are never overwritten when the bot rejoins.
+    # New servers are ready to use immediately. Existing server preferences are
+    # preserved when the bot rejoins; only a genuinely new guild gets defaults.
     guild_key = str(guild.id)
-    if guild_key not in config:
-        cfg = guild_config(guild.id)
-        disabled = set()
-        for command in bot.walk_commands():
-            if command.hidden or command.name == "help":
-                continue
-            disabled.add(f"prefix:!{command.qualified_name}")
-            disabled.add(f"prefix:.{command.qualified_name}")
-        for command in bot.tree.walk_commands():
-            if isinstance(command, app_commands.Group):
-                continue
-            disabled.add(f"slash:/{command.qualified_name}")
-        cfg["bot_enabled"] = False
-        cfg["disabled_commands"] = sorted(disabled)
+    is_new_guild = guild_key not in config or not isinstance(config.get(guild_key), dict)
+    cfg = guild_config(guild.id)
+    if is_new_guild:
+        cfg["bot_enabled"] = True
+        cfg["disabled_commands"] = []
+        cfg["disabled_modules"] = []
         save_json(CONFIG_FILE, config)
-        print(f"[COMMAND-GATE] New guild {guild.id}: disabled {len(disabled)} commands by default; enable them in the dashboard.", flush=True)
+        print(
+            f"[COMMAND-GATE] New guild {guild.id}: bot enabled; all available non-premium commands and modules start enabled.",
+            flush=True,
+        )
 
     # Ensure the dedicated role is also created immediately on future joins.
     await ensure_ironwolf_private_role(guild)
@@ -7952,6 +7947,9 @@ async def on_guild_join(guild: discord.Guild):
             "• Ban Members\n• Moderate Members\n• View Audit Log\n\n"
             "Some features will not work unless their required permissions are granted. "
             "Keep the IronWolf role below trusted staff roles and above any roles it needs to manage.\n\n"
+            "**Open your IronWolf Dashboard:** https://ironwolf-bot.up.railway.app/\n"
+            "Sign in with Discord using an account that has Administrator or Manage Server permissions. "
+            "After IronWolf joins, this server will appear as **BOT VERBUNDEN** and you can open its settings, modules, and commands.\n\n"
             "**Official IronWolf community:** https://discord.gg/KDKs5WPgaC\n\n"
             "Thank you for welcoming us. We are grateful for your support and look forward to helping "
             "your server grow with useful tools, better moderation, and a great community experience.\n"
@@ -7975,15 +7973,7 @@ async def on_guild_join(guild: discord.Guild):
         print(f"[WELCOME] Could not post welcome in guild {guild.id}: {type(exc).__name__}: {exc}")
 
 
-    # Only brand-new servers receive the safe-off default. Existing guild configs are untouched.
-    gid = str(guild.id)
-    # Enable normal bot operation by default on every server where IronWolf is added.
-    if gid not in config or not isinstance(config.get(gid), dict):
-        config[gid] = {}
-    if config[gid].get("bot_enabled") is not True:
-        config[gid]["bot_enabled"] = True
-        save_json(CONFIG_FILE, config)
-    print(f"[CONFIG] Guild {gid} initialized/enabled for normal bot operation.", flush=True)
+    print(f"[CONFIG] Guild {guild_key} initialized; dashboard and enabled modules are ready.", flush=True)
 
 
 
