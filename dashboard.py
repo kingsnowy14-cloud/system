@@ -8495,6 +8495,20 @@ def guild_page(guild_id):
         if not _csrf_ok():
             abort(400, "CSRF-Prüfung fehlgeschlagen. Bitte Seite neu laden.")
         action = request.form.get("action", "")
+        if action == "command_switches":
+            actor_id = str(session.get("user_id", ""))
+            actor = guild.get_member(int(actor_id)) if actor_id.isdigit() else None
+            if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
+                abort(403, "Administrator- oder Server-verwalten-Rechte erforderlich.")
+            cfg["prefix_commands_enabled"] = request.form.get("prefix_commands_enabled") == "on"
+            cfg["slash_commands_enabled"] = request.form.get("slash_commands_enabled") == "on"
+            _save_json(data_path("config.json"), _config)
+            _audit_dashboard_change(
+                guild.id, "Befehls-Schalter", actor_id,
+                "Prefix !: " + ("aktiv" if cfg["prefix_commands_enabled"] else "aus")
+                + " · Slash /: " + ("aktiv" if cfg["slash_commands_enabled"] else "aus"),
+            )
+            return redirect(url_for("guild_page", guild_id=gid, saved="command_switches") + "#command-switches")
         if action in {"notruf_hamburg_save", "notruf_hamburg_test"}:
             actor = guild.get_member(int(session.get("user_id", "0")))
             if actor is None or not (actor.guild_permissions.administrator or actor.guild_permissions.manage_guild):
@@ -9296,6 +9310,25 @@ def guild_page(guild_id):
     else:
         body = '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · CONTROL PANEL</span><h1>🐺 ' + html.escape(guild.name) + '</h1><p>Your server, organized. Manage community, security and automation from one place.</p><small>SERVER ID · ' + gid + '</small></section>'
         body += '<div class="iw-metrics">' + "".join('<div><small>' + label + '</small><strong>' + str(value) + '</strong></div>' for label, value in metrics) + '</div>'
+        prefix_on = cfg.get("prefix_commands_enabled", True)
+        slash_on = cfg.get("slash_commands_enabled", True)
+        body += (
+            '<section class="card" id="command-switches" style="margin:18px 0">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
+            '<div><span class="iw-kicker">QUICK CONTROL</span><h2 style="margin:5px 0">⌘ Befehle & Prefix</h2>'
+            '<p class="muted" style="margin:0">Alle Befehle sind standardmäßig aktiv. Hier kannst du die beiden Befehlsarten serverweit schalten.</p></div>'
+            '<a class="button secondary" href="/guild/' + gid + '/commands">Einzelne Befehle verwalten →</a></div>'
+            + ('<div class="notice">✅ Befehls-Schalter gespeichert.</div>' if request.args.get("saved") == "command_switches" else '')
+            + '<form method="post" style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:14px">'
+            + _csrf_field() + '<input type="hidden" name="action" value="command_switches">'
+            + '<label style="display:flex;align-items:center;gap:9px"><input type="checkbox" name="slash_commands_enabled"'
+            + (' checked' if slash_on else '') + ' style="width:auto"> <strong>/ Slash-Befehle aktiv</strong></label>'
+            + '<label style="display:flex;align-items:center;gap:9px"><input type="checkbox" name="prefix_commands_enabled"'
+            + (' checked' if prefix_on else '') + ' style="width:auto"> <strong>! Prefix-Befehle aktiv</strong></label>'
+            + '<button type="submit">Einstellungen speichern</button></form>'
+            + '<p class="muted" style="margin-bottom:0">Es gibt nur noch das Prefix <code>!</code>. Der alte Punkt-Prefix <code>.</code> ist abgeschaltet.</p>'
+            '</section>'
+        )
     if section != "timezone":
         recent_changes = cfg.get("dashboard_audit_log", [])
         if not isinstance(recent_changes, list):
@@ -12799,11 +12832,10 @@ def guild_commands(guild_id):
         if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
             continue
         name = command.qualified_name
-        for prefix in ("!", "."):
-            key = "prefix:" + prefix + name
-            if key not in seen:
-                seen.add(key)
-                records.append({"key": key, "name": prefix + name, "kind": "Prefix", "group": command.cog_name or "Allgemein"})
+        key = "prefix:!" + name
+        if key not in seen:
+            seen.add(key)
+            records.append({"key": key, "name": "!" + name, "kind": "Prefix", "group": command.cog_name or "Allgemein"})
     for command in _bot.tree.walk_commands():
         if isinstance(command, app_commands.Group):
             continue
@@ -12843,8 +12875,8 @@ def guild_commands(guild_id):
         return redirect(url_for("guild_commands", guild_id=gid, saved="1"))
     body = (
         '<section class="card"><h1>⌘ Befehle verwalten</h1>'
-        '<p class="muted">Schalte Slash-Befehle (/) sowie Prefix-Befehle (! und .) pro Server ein oder aus. '
-        'Die Änderung gilt nur für diesen Discord-Server.</p>'
+        '<p class="muted">Verwalte Slash-Befehle (/) sowie Prefix-Befehle (!) pro Server. '
+        'Der Punkt-Prefix ist deaktiviert. Die Änderung gilt nur für diesen Discord-Server.</p>'
     )
     if request.args.get("saved"):
         body += '<div class="notice">✅ Befehls-Einstellungen gespeichert.</div>'
