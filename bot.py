@@ -10393,7 +10393,7 @@ async def _ensure_server_voice(guild, category, name, overwrites=None):
 async def _configure_built_server_features(guild, template_title):
     """Connect IronWolf welcome, ticket and baseline protection features after a server build."""
     cfg = guild_config(guild.id)
-    is_german = any(word in str(template_title).casefold() for word in ("discord-server", "roleplay", "normaler"))
+    is_german = str(cfg.get("bot_language", "en")).lower().startswith("de")
     admin_role = discord.utils.get(guild.roles, name="👑 Administrator") or discord.utils.get(guild.roles, name="Administrator")
     moderator_role = discord.utils.get(guild.roles, name="Moderator")
     support_role = discord.utils.get(guild.roles, name="Support") or moderator_role or admin_role
@@ -10407,10 +10407,29 @@ async def _configure_built_server_features(guild, template_title):
         cfg["welcome_embed"] = True
         cfg["welcome_bots_enabled"] = False
         cfg["welcome_message"] = (
-            "Willkommen {mention} auf **{server}**! Du bist Mitglied **Nr. {count}**. Bitte lies zuerst die Regeln."
+            "👋 Willkommen {mention} auf **{server}**! Du bist Mitglied **Nr. {count}**. Bitte lies zuerst die Regeln und stell dich vor."
             if is_german else
-            "Welcome {mention} to **{server}**! You are member **#{count}**. Please read the rules."
+            "👋 Welcome {mention} to **{server}**! You are member **#{count}**. Start with 📜・rules and introduce yourself in 👋・introductions."
         )
+
+    # Configure a dedicated goodbye channel so member departures are announced too.
+    goodbye_category = welcome.category if welcome and welcome.category else None
+    if goodbye_category is None:
+        goodbye_category, _ = await _ensure_server_category(guild, "👋・WELCOME & INFO")
+    goodbye_name = "👋・abschiede" if is_german else "👋・goodbyes"
+    goodbye_channel, _ = await _ensure_server_text(
+        guild, goodbye_category, goodbye_name,
+        "Nachrichten über Mitglieder, die den Server verlassen." if is_german
+        else "Friendly announcements when community members leave."
+    )
+    cfg["goodbye_channel"] = goodbye_channel.id
+    cfg["leave_enabled"] = True
+    cfg["leave_embed"] = True
+    cfg["leave_message"] = (
+        "👋 **{user}** hat **{server}** verlassen. Wir wünschen dir alles Gute!"
+        if is_german else
+        "👋 **{user}** has left **{server}**. We wish you all the best!"
+    )
 
     # Reuse an existing staff/moderation channel for security logs, otherwise create one.
     log_channel = next((channel for channel in guild.text_channels if channel.name in {
@@ -10480,12 +10499,16 @@ async def _configure_built_server_features(guild, template_title):
             },
         )
         ticket_panel_channel, _ = await _ensure_server_text(
-            guild, ticket_category, "🎫・ticket-erstellen",
-            "Erstelle hier ein privates Support-Ticket."
+            guild, ticket_category,
+            "🎫・ticket-erstellen" if is_german else "🎫・create-a-ticket",
+            "Erstelle hier ein privates Support-Ticket." if is_german
+            else "Create a private support ticket here."
         )
-        labels = ["Allgemeine Hilfe", "Technischer Support", "Sonstiges"] if is_german else [
-            "General Support", "Technical Support", "Other"
-        ]
+        labels = (
+            ["Allgemeine Hilfe", "Technischer Support", "Sonstiges"]
+            if is_german else
+            ["🆘 General Support", "🛠️ Technical Support", "🤝 Other"]
+        )
         cfg["ticket_category"] = ticket_category.id
         panels[panel_key] = {
             "title": "🎫 Support-Ticket" if is_german else "🎫 Contact the Team",
