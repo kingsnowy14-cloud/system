@@ -102,21 +102,25 @@ async def dashboard_module_enabled(guild_id, module_name):
 
 SERVER_BUILDER_OWNER_ID = 1493110334280564807
 SERVER_BUILDER_COMMAND_NAMES = {
-    "serverbau", "server rpbau", "server_rp_bau", "server_rpbau",
+    "serverbau", "server rpbau", "server_rp_bau", "server_rpbau", "serverrpbau",
     "developerbuild", "serverbuild", "server-rp-bau",
     "deleteserver", "filmserver", "flimserver", "theislebau", "serverbau-cleanup",
 }
 
 
+def _normalize_server_builder_name(value):
+    return "".join(character for character in str(value).casefold() if character.isalnum())
+
+
 def _is_server_builder_command(command):
-    """Match protected server-building commands, including prefix aliases."""
+    """Match every registered server-layout builder and alias."""
     names = {
         str(getattr(command, "name", "")).casefold(),
         str(getattr(command, "qualified_name", "")).casefold(),
-        str(getattr(command, "qualified_name", "")).casefold().replace(" ", "_"),
     }
     names.update(str(alias).casefold() for alias in getattr(command, "aliases", []) or [])
-    return bool(names & SERVER_BUILDER_COMMAND_NAMES)
+    protected = {_normalize_server_builder_name(name) for name in SERVER_BUILDER_COMMAND_NAMES}
+    return any(_normalize_server_builder_name(name) in protected for name in names)
 
 
 @bot.check
@@ -129,12 +133,9 @@ async def dashboard_prefix_command_check(ctx):
         if ctx.author.id != SERVER_BUILDER_OWNER_ID:
             await ctx.send("⛔ Dieser Serverbau-Befehl ist privat und nicht für deinen Account freigeschaltet.")
             return False
-        permissions = getattr(ctx.author, "guild_permissions", None)
-        if permissions is None or not (permissions.administrator or permissions.manage_guild):
-            await ctx.send("⛔ Du brauchst auf diesem Server Administrator- oder Server-verwalten-Rechte.")
-            return False
-        # The owner may run the builder on any server where they have the required
-        # Discord permission, regardless of ordinary per-server bot/module toggles.
+        # This one account is the sole user allowed to run builders. The bot's
+        # own Discord role permissions still determine which resources it can create.
+        # Builder commands bypass per-server dashboard/module enable switches.
         return True
 
     if guild_id is not None:
@@ -160,14 +161,11 @@ async def dashboard_slash_command_check(interaction):
     command = interaction.command
     if command is None:
         return True
-    if command.name.casefold() in SERVER_BUILDER_COMMAND_NAMES:
+    if _is_server_builder_command(command):
         if interaction.user.id != SERVER_BUILDER_OWNER_ID:
             message = "⛔ Dieser Serverbau-Befehl ist privat und nicht für deinen Account freigeschaltet."
-        elif interaction.guild is None or not (
-            interaction.user.guild_permissions.administrator
-            or interaction.user.guild_permissions.manage_guild
-        ):
-            message = "⛔ Du brauchst auf diesem Server Administrator- oder Server-verwalten-Rechte."
+        elif interaction.guild is None:
+            message = "⛔ Serverbau-Befehle funktionieren nur innerhalb eines Discord-Servers."
         else:
             return True
         if interaction.response.is_done():
@@ -10866,7 +10864,6 @@ class _DeveloperBuildInteractionContext:
 
 @bot.tree.command(name="developerbuild", description="Create the English developer community server")
 @app_commands.guild_only()
-@app_commands.checks.has_permissions(manage_guild=True)
 async def developerbuild_slash(interaction: discord.Interaction):
     await _run_developerbuild(_DeveloperBuildInteractionContext(interaction))
     await _configure_built_server_features(interaction.guild, "Developer Community")
