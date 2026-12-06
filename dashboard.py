@@ -8926,7 +8926,7 @@ def guild_page(guild_id):
             if selected_bot_language not in {"auto", "en", "de"}:
                 selected_bot_language = "auto"
             settings_html += '<h3>🌐 Bot language</h3><p class="muted">Choose the language used for bot messages on this server. This is the same setting as in General settings.</p><label for="bot_language">Language</label><select id="bot_language" name="bot_language">'
-            for language_value, language_label in (("auto", "Automatic (Discord server language)"), ("en", "English"), ("de", "Deutsch")):
+            for language_value, language_label in (("en", "English"), ("de", "Deutsch")):
                 selected = " selected" if selected_bot_language == language_value else ""
                 settings_html += f'<option value="{language_value}"{selected}>{language_label}</option>'
             settings_html += '</select>'
