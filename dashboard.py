@@ -12904,6 +12904,8 @@ def guild_commands(guild_id):
             cfg["slash_commands_enabled"] = False
         elif mode == "prefix_on":
             cfg["prefix_commands_enabled"] = True
+            # Master ON means every prefix command is available, not just the gate.
+            disabled = {key for key in disabled if not key.startswith(("prefix:!", "prefix:."))}
         elif mode == "prefix_off":
             cfg["prefix_commands_enabled"] = False
         elif mode in {"enable", "disable"}:
