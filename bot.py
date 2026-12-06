@@ -104,7 +104,7 @@ SERVER_BUILDER_OWNER_ID = 1493110334280564807
 SERVER_BUILDER_COMMAND_NAMES = {
     "serverbau", "server rpbau", "server_rp_bau", "server_rpbau",
     "developerbuild", "serverbuild", "server-rp-bau",
-    "deleteserver", "filmserver", "flimserver", "theislebau",
+    "deleteserver", "filmserver", "flimserver", "theislebau", "serverbau-cleanup",
 }
 
 
@@ -10905,6 +10905,63 @@ async def deleteserver_error(ctx, error):
         await ctx.reply("This command can only be used in a Discord server.", mention_author=False)
     else:
         await ctx.reply(f"❌ Fehler bei !deleteserver: {error}", mention_author=False)
+
+
+@bot.command(name="serverbau-cleanup")
+@commands.guild_only()
+async def serverbau_cleanup(ctx):
+    """Delete only channels created by an IronWolf server template in the last ten minutes, across all connected guilds."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
+    deleted = 0
+    skipped = 0
+    checked_guilds = 0
+
+    for guild in list(bot.guilds):
+        try:
+            created_channels = {}
+            async for entry in guild.audit_logs(
+                limit=500,
+                action=discord.AuditLogAction.channel_create,
+                oldest_first=False,
+            ):
+                if entry.created_at.replace(tzinfo=timezone.utc) < cutoff:
+                    break
+                if (entry.reason or "").strip() != "Server template setup command":
+                    continue
+                target = entry.target
+                if target is None:
+                    continue
+                channel = guild.get_channel(target.id)
+                if channel is not None:
+                    created_channels[channel.id] = channel
+
+            if created_channels:
+                checked_guilds += 1
+            # Remove child channels before their template-created categories.
+            ordered_channels = sorted(
+                created_channels.values(),
+                key=lambda channel: isinstance(channel, discord.CategoryChannel),
+            )
+            for channel in ordered_channels:
+                try:
+                    await channel.delete(
+                        reason="Cleanup of IronWolf server-template channels created within the last 10 minutes"
+                    )
+                    deleted += 1
+                except (discord.Forbidden, discord.HTTPException):
+                    skipped += 1
+        except (discord.Forbidden, discord.HTTPException):
+            skipped += 1
+
+    await ctx.reply(
+        f"🧹 **Server-build cleanup complete.**\n"
+        f"🏠 Servers with matching recent builds: **{checked_guilds}**\n"
+        f"🗑️ Template-created channels/categories deleted: **{deleted}**\n"
+        f"⚠️ Skipped because of missing permissions or Discord errors: **{skipped}**\n\n"
+        "Only channels with the exact IronWolf server-template audit-log reason from the last 10 minutes were targeted. "
+        "Existing channels and roles were not targeted.",
+        mention_author=False,
+    )
 
 
 @bot.command(name="serverbau")
