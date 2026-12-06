@@ -67,7 +67,7 @@ class GuildGateBot(commands.Bot):
         super().dispatch(event, *args, **kwargs)
 
 
-bot = GuildGateBot(command_prefix=("!", "."), intents=intents, case_insensitive=True, context_class=LocalizedContext)
+bot = GuildGateBot(command_prefix="!", intents=intents, case_insensitive=True, context_class=LocalizedContext)
 
 # Persistent community mini-games; launched exclusively through the web dashboard.
 from community_minigames import setup_minigames
@@ -124,8 +124,10 @@ async def dashboard_prefix_command_check(ctx):
         if guild_cfg.get("bot_enabled", True) is False:
             await ctx.send("IronWolf has not been enabled for this server yet. A server administrator can enable it in the dashboard.")
             return False
-    invoked_prefix = "!" if getattr(ctx, "prefix", "!") == "!" else "."
-    prefix_enabled = await dashboard_command_enabled(guild_id, f"prefix:{invoked_prefix}{command_name}")
+    if guild_id is not None and guild_config(guild_id).get("prefix_commands_enabled", True) is False:
+        await ctx.send("Die Prefix-Befehle sind für diesen Server im Dashboard deaktiviert.")
+        return False
+    prefix_enabled = await dashboard_command_enabled(guild_id, f"prefix:!{command_name}")
     if not prefix_enabled:
         await ctx.send("This prefix command has been disabled for this server in the web dashboard.")
         return False
@@ -156,6 +158,13 @@ async def dashboard_slash_command_check(interaction):
     guild_cfg = guild_config(interaction.guild_id)
     if guild_cfg.get("bot_enabled", True) is False:
         message = "IronWolf has not been enabled for this server yet. A server administrator can enable it in the dashboard."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+        return False
+    if guild_cfg.get("slash_commands_enabled", True) is False:
+        message = "Die Slash-Befehle sind für diesen Server im Dashboard deaktiviert."
         if interaction.response.is_done():
             await interaction.followup.send(message, ephemeral=True)
         else:
@@ -821,6 +830,8 @@ def format_duration(seconds):
 DEFAULT_GUILD_CONFIG = {
     "bot_language": "en",
     "bot_timezone": "UTC",
+    "prefix_commands_enabled": True,
+    "slash_commands_enabled": True,
     "channel_translations": {},
     "registration_channel": None,
     "ticket_category": None,
@@ -1073,18 +1084,31 @@ def migrate_all_guild_configs():
     # Keep migration metadata inside each guild dictionary; top-level config
     # entries are expected to be guild IDs mapped to dictionaries.
     config.pop("_ticket_form_default_off_v1", None)
+    # One-time migration: enable all slash commands and retire the old dot prefix.
     for guild_id, server_cfg in list(config.items()):
         if not str(guild_id).isdigit() or not isinstance(server_cfg, dict):
             continue
-        if server_cfg.get("_ticket_form_default_off_v1"):
-            continue
-        panels = server_cfg.get("ticket_panels", {})
-        if isinstance(panels, dict):
-            for panel in panels.values():
-                if isinstance(panel, dict):
-                    panel["ask_before_open"] = False
-        server_cfg["_ticket_form_default_off_v1"] = True
-        changed = True
+        if not server_cfg.get("_command_defaults_v2"):
+            disabled = server_cfg.get("disabled_commands", [])
+            if not isinstance(disabled, list):
+                disabled = []
+            server_cfg["disabled_commands"] = [
+                key for key in disabled
+                if not str(key).startswith("slash:/")
+                and not str(key).startswith("prefix:.")
+            ]
+            server_cfg["prefix_commands_enabled"] = True
+            server_cfg["slash_commands_enabled"] = True
+            server_cfg["_command_defaults_v2"] = True
+            changed = True
+        if not server_cfg.get("_ticket_form_default_off_v1"):
+            panels = server_cfg.get("ticket_panels", {})
+            if isinstance(panels, dict):
+                for panel in panels.values():
+                    if isinstance(panel, dict):
+                        panel["ask_before_open"] = False
+            server_cfg["_ticket_form_default_off_v1"] = True
+            changed = True
     for guild_id, cfg in list(config.items()):
         if not str(guild_id).isdigit():
             continue
