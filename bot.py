@@ -10328,6 +10328,158 @@ async def _ensure_server_voice(guild, category, name, overwrites=None):
     return channel, True
 
 
+async def _configure_built_server_features(guild, template_title):
+    """Connect IronWolf welcome, ticket and baseline protection features after a server build."""
+    cfg = guild_config(guild.id)
+    is_german = any(word in str(template_title).casefold() for word in ("discord-server", "roleplay", "normaler"))
+    admin_role = discord.utils.get(guild.roles, name="👑 Administrator") or discord.utils.get(guild.roles, name="Administrator")
+    moderator_role = discord.utils.get(guild.roles, name="Moderator")
+    support_role = discord.utils.get(guild.roles, name="Support") or moderator_role or admin_role
+
+    # Welcome messages: use the template's welcome channel where possible.
+    welcome = next((channel for channel in guild.text_channels if channel.name in {
+        "willkommen", "👋・welcome", "welcome", "👋・willkommen"
+    }), None)
+    if welcome:
+        cfg["welcome_channel"] = welcome.id
+        cfg["welcome_embed"] = True
+        cfg["welcome_bots_enabled"] = False
+        cfg["welcome_message"] = (
+            "Willkommen {mention} auf **{server}**! Du bist Mitglied **Nr. {count}**. Bitte lies zuerst die Regeln."
+            if is_german else
+            "Welcome {mention} to **{server}**! You are member **#{count}**. Please read the rules."
+        )
+
+    # Reuse an existing staff/moderation channel for security logs, otherwise create one.
+    log_channel = next((channel for channel in guild.text_channels if channel.name in {
+        "mod-log", "server-logs", "📋・server-logs", "mod-logs", "team-protokoll", "📑・mod-logs"
+    }), None)
+    if log_channel is None:
+        staff_overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        }
+        for role in (admin_role, moderator_role):
+            if role:
+                staff_overwrites[role] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, read_message_history=True
+                )
+        log_category, _ = await _ensure_server_category(guild, "🛡️ BOT-LOGS", staff_overwrites)
+        log_channel, _ = await _ensure_server_text(
+            guild, log_category, "security-logs",
+            "IronWolf security, AutoMod and moderation alerts.", staff_overwrites
+        )
+    cfg["security_log_channel"] = log_channel.id
+    cfg["protection_logs_enabled"] = True
+    cfg["protection_log_channel_id"] = log_channel.id
+
+    # Apply safe baseline protection only once; later runs preserve dashboard/admin choices.
+    if not cfg.get("server_template_autoconfigured"):
+        cfg["automod_enabled"] = True
+        cfg["automod_threshold"] = 6
+        cfg["automod_window_seconds"] = 8
+        cfg["automod_timeout_minutes"] = 2
+        cfg["link_protection_enabled"] = True
+        cfg["invite_link_protection_enabled"] = True
+        cfg["webhook_link_protection_enabled"] = True
+        cfg["scam_link_protection_enabled"] = True
+        cfg["anti_raid_enabled"] = True
+        cfg["raid_threshold"] = 8
+        cfg["raid_window_seconds"] = 10
+        cfg["raid_lockdown_seconds"] = 60
+        cfg["raid_action"] = "timeout"
+        cfg["raid_timeout_minutes"] = 10
+        cfg["anti_nuke_enabled"] = True
+        cfg["anti_nuke_threshold"] = 4
+        if admin_role:
+            cfg["trusted_security_role"] = admin_role.id
+        cfg["server_template_autoconfigured"] = True
+
+    # Create a working ticket panel if this server template has not already configured one.
+    panels = cfg.setdefault("ticket_panels", {})
+    panel_key = "server-template-default"
+    if panel_key not in panels and not panels:
+        ticket_category, _ = await _ensure_server_category(
+            guild, "🎫 TICKETS",
+            {
+                guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                **({
+                    support_role: discord.PermissionOverwrite(
+                        view_channel=True, send_messages=True, read_message_history=True
+                    )
+                } if support_role else {}),
+                **({
+                    admin_role: discord.PermissionOverwrite(
+                        view_channel=True, send_messages=True, read_message_history=True, manage_channels=True
+                    )
+                } if admin_role and admin_role != support_role else {}),
+            },
+        )
+        ticket_panel_channel, _ = await _ensure_server_text(
+            guild, ticket_category, "🎫・ticket-erstellen",
+            "Erstelle hier ein privates Support-Ticket."
+        )
+        labels = ["Allgemeine Hilfe", "Technischer Support", "Sonstiges"] if is_german else [
+            "General Support", "Technical Support", "Other"
+        ]
+        panels[panel_key] = {
+            "title": "🎫 Support-Ticket" if is_german else "🎫 Contact the Team",
+            "description": (
+                "Wähle den passenden Bereich. Dein Ticket wird privat für dich und das Team erstellt."
+                if is_german else
+                "Choose the type of help you need. A private ticket will be created for you and the team."
+            ),
+            "labels": labels,
+            "category_id": ticket_category.id,
+            "support_role_id": support_role.id if support_role else None,
+            "channel_id": ticket_panel_channel.id,
+        }
+        panel_title = panels[panel_key]["title"]
+        panel_description = panels[panel_key]["description"]
+        panel_embed = create_embed(title=panel_title, description=panel_description, color=discord.Color.blurple())
+        existing_panel = None
+        try:
+            async for message in ticket_panel_channel.history(limit=30):
+                if message.author == bot.user and any(embed.title == panel_title for embed in message.embeds):
+                    existing_panel = message
+                    break
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+        if existing_panel:
+            await existing_panel.edit(embed=panel_embed, view=TicketPanelView(panel_key, labels))
+        else:
+            await ticket_panel_channel.send(embed=panel_embed, view=TicketPanelView(panel_key, labels))
+
+    if welcome:
+        welcome_title = "👋 Willkommen auf dem Server!" if is_german else "👋 Welcome to the Server!"
+        already_posted = False
+        try:
+            async for message in welcome.history(limit=15):
+                if message.author == bot.user and any(embed.title == welcome_title for embed in message.embeds):
+                    already_posted = True
+                    break
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+        if not already_posted:
+            welcome_embed = create_embed(
+                title=welcome_title,
+                description=(
+                    "Schön, dass du da bist! Lies bitte die Regeln und stelle dich der Community vor."
+                    if is_german else
+                    "We're glad you're here! Please read the rules and introduce yourself to the community."
+                ),
+                color=discord.Color.blurple(),
+            )
+            await welcome.send(embed=welcome_embed)
+
+    save_json(CONFIG_FILE, config)
+    return {
+        "welcome": bool(welcome),
+        "tickets": bool(panels),
+        "security_logs": bool(log_channel),
+        "protection": bool(cfg.get("automod_enabled") and cfg.get("anti_raid_enabled")),
+    }
+
+
 async def _build_server_template(ctx, role_specs, channel_specs, template_title):
     guild = ctx.guild
     if guild is None:
@@ -10384,12 +10536,18 @@ async def _build_server_template(ctx, role_specs, channel_specs, template_title)
                     )
                 created_channels += int(made)
 
+        feature_status = await _configure_built_server_features(guild, template_title)
+
         await status.edit(content=(
             f"✅ **{template_title}** fertig!\n"
             f"Neu erstellt: **{created_roles} Rollen**, **{created_categories} Kategorien**, "
             f"**{created_channels} Kanäle**.\n"
             "Bereits vorhandene Inhalte wurden beibehalten. Prüfe bitte Rollen-Hierarchie "
-            "und Berechtigungen und weise Teamrollen den richtigen Personen zu.\n\n"
+            "und Berechtigungen und weise Teamrollen den richtigen Personen zu.\n"
+            f"Automatisch verbunden: Willkommen **{'✅' if feature_status['welcome'] else '—'}**, "
+            f"Tickets **{'✅' if feature_status['tickets'] else '—'}**, "
+            f"Sicherheitslogs **{'✅' if feature_status['security_logs'] else '—'}**, "
+            f"Schutzmodule **{'✅' if feature_status['protection'] else '—'}**.\n\n"
             "**Sinnvolle nächste Schritte:**\n"
             "• `/bewerbung-panel` – Bewerbungen für Teammitglieder einrichten\n"
             "• `/security-konfigurieren` – Sicherheits- und Raid-Logkanal festlegen\n"
