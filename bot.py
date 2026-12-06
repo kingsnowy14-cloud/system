@@ -10392,9 +10392,17 @@ async def _configure_built_server_features(guild, template_title):
     """Connect IronWolf welcome, ticket and baseline protection features after a server build."""
     cfg = guild_config(guild.id)
     is_german = str(cfg.get("bot_language", "en")).lower().startswith("de")
-    admin_role = discord.utils.get(guild.roles, name="👑 Administrator") or discord.utils.get(guild.roles, name="Administrator")
-    moderator_role = discord.utils.get(guild.roles, name="Moderator")
-    support_role = discord.utils.get(guild.roles, name="Support") or moderator_role or admin_role
+
+    def find_template_role(*terms):
+        normalized_terms = [re.sub(r"[^a-z0-9]", "", term.casefold()) for term in terms]
+        return next((
+            role for role in guild.roles
+            if any(term and term in re.sub(r"[^a-z0-9]", "", role.name.casefold()) for term in normalized_terms)
+        ), None)
+
+    admin_role = find_template_role("administrator", "server lead", "serverleitung", "admin")
+    moderator_role = find_template_role("moderator")
+    support_role = find_template_role("support") or moderator_role or admin_role
 
     # Welcome messages: use the template's welcome channel where possible.
     welcome = next((channel for channel in guild.text_channels if channel.name in {
@@ -10640,11 +10648,11 @@ def _localize_server_template_specs(role_specs, channel_specs, language):
         "🎥 FILM PRODUCTION": "🎥 FILMPRODUKTION", "📹 PRODUCTION & EDITING": "📹 TECHNIK & POSTPRODUKTION",
         "🍿 FILMS & FEEDBACK": "🍿 FILME & FEEDBACK", "🔒 PRODUCTION TEAM": "🔒 PRODUKTIONS-TEAM",
     }
-    names = dict(SERVER_TEMPLATE_NAME_TRANSLATIONS)
-    if german:
-        names.update(reverse)
-    else:
-        names.update({key: value for key, value in SERVER_TEMPLATE_NAME_TRANSLATIONS.items()})
+    names = (
+        {value: key for key, value in SERVER_TEMPLATE_NAME_TRANSLATIONS.items()}
+        if german else dict(SERVER_TEMPLATE_NAME_TRANSLATIONS)
+    )
+    names.update(reverse)
     def localize_name(value, is_role=False):
         original = str(value)
         translated = names.get(original, original)
@@ -11438,10 +11446,6 @@ async def the_isle_bau(ctx):
         except (discord.Forbidden, discord.HTTPException) as exc:
             failed.append(f"Rolle **{role_name}**: {type(exc).__name__}")
     
-    isle_categories = [
-        (name, [(kind, channel, topic) for channel, kind, topic in specs])
-        for name, specs in []
-    ]
     role_specs_for_localization = [(name, colour, discord.Permissions.none()) for name, colour in role_specs]
     localized_roles, _ = _localize_server_template_specs(
         role_specs_for_localization, [], guild_config(guild.id).get("bot_language", "en")
@@ -11452,7 +11456,8 @@ async def the_isle_bau(ctx):
     bot_member = guild.me
     staff_roles = [
         role for role in guild.roles
-        if role.name in {"Serverleitung", "Admin", "Moderator", "Support"}
+        if any(token in re.sub(r"[^a-z0-9]", "", role.name.casefold())
+               for token in ("serverleitung", "serverlead", "admin", "moderator", "support"))
     ]
     staff_overwrites = {
         everyone: discord.PermissionOverwrite(view_channel=False),
