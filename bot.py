@@ -10454,7 +10454,11 @@ async def _configure_built_server_features(guild, template_title):
         already_posted = False
         try:
             async for message in welcome.history(limit=15):
-                if message.author == bot.user and any(embed.title == welcome_title for embed in message.embeds):
+                if message.author == bot.user and any(
+                    embed.title and (
+                        "welcome" in embed.title.casefold() or "willkommen" in embed.title.casefold()
+                    ) for embed in message.embeds
+                ):
                     already_posted = True
                     break
         except (discord.Forbidden, discord.HTTPException):
@@ -10755,6 +10759,7 @@ async def developerbuild(ctx):
     """Create the developer community structure on any server for the authorized member."""
     # The global prefix-command check restricts this command to member ID 1493110334280564807.
     await _run_developerbuild(ctx, allow_any_server=True)
+    await _configure_built_server_features(ctx.guild, "Developer Community")
 
 
 class _DeveloperBuildInteractionContext:
@@ -10775,6 +10780,7 @@ class _DeveloperBuildInteractionContext:
 @app_commands.checks.has_permissions(administrator=True)
 async def developerbuild_slash(interaction: discord.Interaction):
     await _run_developerbuild(_DeveloperBuildInteractionContext(interaction))
+    await _configure_built_server_features(interaction.guild, "Developer Community")
 
 
 
