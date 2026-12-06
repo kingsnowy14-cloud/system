@@ -10990,44 +10990,9 @@ async def serverbau_cleanup(ctx):
 @bot.command(name="serverbau")
 @commands.guild_only()
 async def serverbau(ctx):
-    """Build a general-purpose Discord community server structure."""
-    roles = [
-        ("Administrator", discord.Colour.from_rgb(220, 55, 55), discord.Permissions(administrator=True)),
-        ("Moderator", discord.Colour.from_rgb(230, 125, 45), discord.Permissions(moderate_members=True, manage_messages=True, kick_members=True, ban_members=True)),
-        ("Support", discord.Colour.from_rgb(70, 160, 220), discord.Permissions.none()),
-        ("Mitglied", discord.Colour.from_rgb(80, 190, 120), discord.Permissions.none()),
-        ("Neuling", discord.Colour.from_rgb(160, 160, 160), discord.Permissions.none()),
-        ("Bot", discord.Colour.from_rgb(130, 100, 200), discord.Permissions.none()),
-    ]
-    channels = [
-        ("📌 START HIER", [
-            ("text", "willkommen", "Willkommen auf dem Server! Lies bitte die Regeln."),
-            ("text", "regeln", "Die Serverregeln und Verhaltensrichtlinien."),
-            ("text", "ankündigungen", "Offizielle Neuigkeiten und Ankündigungen."),
-            ("text", "rollen-auswahl", "Informationen zu Rollen und Benachrichtigungen."),
-        ]),
-        ("💬 COMMUNITY", [
-            ("text", "allgemein", "Allgemeiner Chat für alle Mitglieder."),
-            ("text", "vorstellungen", "Stell dich der Community vor."),
-            ("text", "medien", "Teile Bilder, Videos und andere Medien."),
-            ("text", "fragen-und-hilfe", "Fragen stellen und Hilfe bekommen."),
-            ("text", "vorschlaege", "Ideen und Verbesserungsvorschläge."),
-            ("voice", "Allgemeiner Voice", None),
-            ("voice", "Gaming Voice", None),
-        ]),
-        ("🎉 AKTIVITÄTEN", [
-            ("text", "events", "Community-Events und Termine."),
-            ("text", "umfragen", "Abstimmungen und Community-Entscheidungen."),
-            ("voice", "Event Voice", None),
-        ]),
-        ("🛡️ TEAM", [
-            ("text", "team-chat", "Interner Chat für das Serverteam."),
-            ("text", "mod-log", "Moderationsnotizen und interne Meldungen."),
-            ("text", "reports", "Meldungen zur Bearbeitung durch das Team."),
-            ("voice", "Team Voice", None),
-        ]),
-    ]
-    await _build_server_template(ctx, roles, channels, "Normaler Discord-Server")
+    """Build the full professional English-first community server template."""
+    await _run_developerbuild(ctx, allow_any_server=True)
+    await _configure_built_server_features(ctx.guild, "Professional Community")
 
 
 @bot.command(name="serverRPbau")
