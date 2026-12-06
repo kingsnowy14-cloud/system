@@ -10371,6 +10371,9 @@ async def _configure_built_server_features(guild, template_title):
     cfg["security_log_channel"] = log_channel.id
     cfg["protection_logs_enabled"] = True
     cfg["protection_log_channel_id"] = log_channel.id
+    cfg["ticket_log_channel"] = log_channel.id
+    if support_role and not cfg.get("support_role"):
+        cfg["support_role"] = support_role.id
 
     # Apply safe baseline protection only once; later runs preserve dashboard/admin choices.
     if not cfg.get("server_template_autoconfigured"):
@@ -10421,6 +10424,7 @@ async def _configure_built_server_features(guild, template_title):
         labels = ["Allgemeine Hilfe", "Technischer Support", "Sonstiges"] if is_german else [
             "General Support", "Technical Support", "Other"
         ]
+        cfg["ticket_category"] = ticket_category.id
         panels[panel_key] = {
             "title": "🎫 Support-Ticket" if is_german else "🎫 Contact the Team",
             "description": (
