@@ -101,23 +101,41 @@ async def dashboard_module_enabled(guild_id, module_name):
 
 
 @bot.check
+SERVER_BUILDER_OWNER_ID = 1493110334280564807
+SERVER_BUILDER_COMMAND_NAMES = {
+    "serverbau", "server_rp_bau", "server_rpbau", "server_rp_bau",
+    "developerbuild", "serverbuild", "server-rp-bau",
+    "deleteserver", "filmserver", "flimserver", "theislebau",
+}
+
+
+def _is_server_builder_command(command):
+    """Match protected server-building commands, including prefix aliases."""
+    names = {
+        str(getattr(command, "name", "")).casefold(),
+        str(getattr(command, "qualified_name", "")).casefold(),
+        str(getattr(command, "qualified_name", "")).casefold().replace(" ", "_"),
+    }
+    names.update(str(alias).casefold() for alias in getattr(command, "aliases", []) or [])
+    return bool(names & SERVER_BUILDER_COMMAND_NAMES)
+
+
 async def dashboard_prefix_command_check(ctx):
     guild_id = ctx.guild.id if ctx.guild else None
     command_name = getattr(ctx.command, "qualified_name", None) or ctx.command.name
 
-    # These high-impact builder/cleanup commands are reserved for the website owner.
-    website_admin_commands = {
-        "serverbau", "serverRPbau", "server_rp_bau",
-        "developerbuild", "serverbuild", "server-rp-bau",
-        "deleteserver", "filmserver", "flimserver", "TheIsleBau",
-    }
-    protected_names = {name.casefold() for name in website_admin_commands}
-    invoked_name = (getattr(ctx, "invoked_with", "") or "").casefold()
-    if (
-        command_name.casefold() in protected_names or invoked_name in protected_names
-    ) and ctx.author.id != 1493110334280564807:
-        await ctx.send("⛔ This command is reserved for the website administrator.")
-        return False
+    # Server-building and destructive layout commands are private to the owner.
+    if _is_server_builder_command(ctx.command):
+        if ctx.author.id != SERVER_BUILDER_OWNER_ID:
+            await ctx.send("⛔ Dieser Serverbau-Befehl ist privat und nicht für deinen Account freigeschaltet.")
+            return False
+        permissions = getattr(ctx.author, "guild_permissions", None)
+        if permissions is None or not (permissions.administrator or permissions.manage_guild):
+            await ctx.send("⛔ Du brauchst auf diesem Server Administrator- oder Server-verwalten-Rechte.")
+            return False
+        # The owner may run the builder on any server where they have the required
+        # Discord permission, regardless of ordinary per-server bot/module toggles.
+        return True
 
     if guild_id is not None:
         guild_cfg = guild_config(guild_id)
@@ -142,12 +160,16 @@ async def dashboard_slash_command_check(interaction):
     command = interaction.command
     if command is None:
         return True
-    website_admin_slash_commands = {"developerbuild"}
-    if (
-        command.name.casefold() in website_admin_slash_commands
-        and interaction.user.id != 1493110334280564807
-    ):
-        message = "⛔ Dieser Befehl ist ausschließlich dem Website-Administrator vorbehalten."
+    if command.name.casefold() in SERVER_BUILDER_COMMAND_NAMES:
+        if interaction.user.id != SERVER_BUILDER_OWNER_ID:
+            message = "⛔ Dieser Serverbau-Befehl ist privat und nicht für deinen Account freigeschaltet."
+        elif interaction.guild is None or not (
+            interaction.user.guild_permissions.administrator
+            or interaction.user.guild_permissions.manage_guild
+        ):
+            message = "⛔ Du brauchst auf diesem Server Administrator- oder Server-verwalten-Rechte."
+        else:
+            return True
         if interaction.response.is_done():
             await interaction.followup.send(message, ephemeral=True)
         else:
@@ -3535,6 +3557,8 @@ async def help_command(interaction: discord.Interaction):
             full_name = f"{parent} {command.name}".strip()
             if full_name == "help":
                 continue
+            if command.name.casefold() in SERVER_BUILDER_COMMAND_NAMES and interaction.user.id != SERVER_BUILDER_OWNER_ID:
+                continue
             if isinstance(command, app_commands.Group):
                 collect_slash(command.commands, full_name)
             else:
@@ -3545,6 +3569,8 @@ async def help_command(interaction: discord.Interaction):
 
     for command in bot.commands:
         if command.hidden or command.name == "help":
+            continue
+        if _is_server_builder_command(command) and interaction.user.id != SERVER_BUILDER_OWNER_ID:
             continue
         description = (command.help or command.brief or "No description available.").strip()
         for command_name in [command.name, *command.aliases]:
@@ -10795,7 +10821,7 @@ class _DeveloperBuildInteractionContext:
 
 @bot.tree.command(name="developerbuild", description="Create the English developer community server")
 @app_commands.guild_only()
-@app_commands.checks.has_permissions(administrator=True)
+@app_commands.checks.has_permissions(manage_guild=True)
 async def developerbuild_slash(interaction: discord.Interaction):
     await _run_developerbuild(_DeveloperBuildInteractionContext(interaction))
     await _configure_built_server_features(interaction.guild, "Developer Community")
