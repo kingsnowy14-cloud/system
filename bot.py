@@ -10571,11 +10571,114 @@ async def _configure_built_server_features(guild, template_title):
     }
 
 
+SERVER_TEMPLATE_NAME_TRANSLATIONS = {
+    "Serverleitung": "Server Lead", "Admin": "Admin", "Administrator": "Administrator",
+    "Moderator": "Moderator", "Support": "Support", "Fraktionsleitung": "Faction Lead",
+    "RP-Leitung": "Roleplay Lead", "RP-Spieler": "Roleplayer", "Charakter in Prüfung": "Character Pending",
+    "Zuschauer": "Viewer", "Bot": "Bot", "Event-Team": "Events Team",
+    "Mitglied": "Member", "Filmstudio-Admin": "Studio Admin", "Regie": "Director",
+    "Kamera": "Camera", "Schnitt & Editing": "Video Editor", "Drehbuch": "Screenwriter",
+    "Schauspieler": "Actor", "Produktion": "Production", "Filmfan": "Film Fan",
+    "📌 INFORMATIONEN": "📌 START HERE", "🪪 CHARAKTERE": "🪪 CHARACTERS",
+    "🎭 IN CHARACTER": "🎭 ROLEPLAY", "💬 OUT OF CHARACTER": "💬 COMMUNITY",
+    "🏴 FRAKTIONEN": "🏴 FACTIONS", "📅 EVENTS": "📅 EVENTS",
+    "🔒 TEAM-BEREICH": "🔒 STAFF AREA", "🎬 START & ORGANISATION": "🎬 START HERE",
+    "🎥 FILMPRODUKTION": "🎥 FILM PRODUCTION", "📹 TECHNIK & POSTPRODUKTION": "📹 PRODUCTION & EDITING",
+    "🍿 FILME & FEEDBACK": "🍿 FILMS & FEEDBACK", "🔒 PRODUKTIONS-TEAM": "🔒 PRODUCTION TEAM",
+    "willkommen": "👋・welcome", "regeln": "📜・rules", "rp-regeln": "📜・roleplay-rules",
+    "ankündigungen": "📢・announcements", "server-lore": "📖・server-lore",
+    "fraktionen": "🏴・factions", "faq-und-hilfe": "❓・faq-and-help",
+    "charakter-erstellung": "🪪・character-creation", "charakter-einreichung": "📝・character-submissions",
+    "charakter-freigaben": "✅・character-approvals", "gesuche": "🔎・looking-for-group",
+    "rp-hauptchat": "💬・roleplay-chat", "rp-szenen": "🎭・roleplay-scenes",
+    "rp-ereignisse": "📅・roleplay-events", "rp-anzeigen": "📣・roleplay-notices",
+    "rp-berichte": "📚・roleplay-reports", "ooc-chat": "💬・off-topic-chat",
+    "community-chat": "🌐・community-chat", "screenshots-und-medien": "📸・screenshots-and-media",
+    "feedback-und-ideen": "💡・feedback-and-ideas", "Fraktions Voice": "🏴 Faction Voice",
+    "fraktions-gesuche": "🔎・faction-recruitment", "fraktions-planung": "🗺️・faction-planning",
+    "Team Besprechung": "🎙️ Staff Meeting", "event-kalender": "📅・event-calendar",
+    "event-anmeldungen": "📝・event-signups", "event-besprechung": "🎙️・event-planning",
+    "team-chat": "🔐・staff-chat", "charakter-pruefung": "🪪・character-review",
+    "spieler-meldungen": "🚨・player-reports", "team-protokoll": "📋・staff-logs",
+    "willkommen": "👋・welcome", "stell-dich-vor": "👋・introductions",
+    "projekt-suche": "🔎・project-recruitment", "projektplanung": "🗓️・project-planning",
+    "drehbuch-ideen": "📝・script-ideas", "casting-schauspieler": "🎭・casting",
+    "drehorte-requisiten": "🎬・locations-and-props", "produktionstagebuch": "📓・production-log",
+    "Produktionsbesprechung": "🎙️ Production Meeting", "kamera-licht-ton": "📷・camera-light-and-sound",
+    "schnitt-editing": "✂️・video-editing", "musik-sounddesign": "🎵・music-and-sound",
+    "vfx-animation": "✨・vfx-and-animation", "technik-hilfe": "🛠️・technical-help",
+    "eigene-filme": "🎞️・our-films", "feedback-runde": "💬・feedback",
+    "behind-the-scenes": "🎬・behind-the-scenes", "tutorials-ressourcen": "📚・tutorials-and-resources",
+    "erfolge-premieren": "🏆・releases-and-premieres", "Filmabend": "🍿 Movie Night",
+    "interne-planung": "🗂️・internal-planning",
+}
+SERVER_TEMPLATE_EMOJIS = {
+    "welcome": "👋", "willkommen": "👋", "rules": "📜", "regeln": "📜",
+    "announcement": "📢", "ankündigung": "📢", "chat": "💬", "support": "🆘",
+    "ticket": "🎫", "staff": "🔒", "team": "🔒", "log": "📋", "report": "🚨",
+    "event": "📅", "voice": "🔊", "film": "🎬", "video": "🎥", "camera": "📷",
+    "project": "🗂️", "projekt": "🗂️", "character": "🪪", "charakter": "🪪",
+    "faction": "🏴", "fraktion": "🏴", "role": "🎭", "rolle": "🎭",
+    "member": "👥", "mitglied": "👥", "admin": "👑", "moderator": "🛡️",
+}
+
+
+def _localize_server_template_specs(role_specs, channel_specs, language):
+    """Apply consistent language and emoji naming to reusable server templates."""
+    german = str(language or "en").lower().startswith("de")
+    reverse = {
+        "Server Lead": "Serverleitung", "Administrator": "Administrator", "Moderator": "Moderator",
+        "Support": "Support", "Faction Lead": "Fraktionsleitung", "Roleplay Lead": "RP-Leitung",
+        "Roleplayer": "RP-Spieler", "Character Pending": "Charakter in Prüfung", "Viewer": "Zuschauer",
+        "Events Team": "Event-Team", "Member": "Mitglied", "Studio Admin": "Filmstudio-Admin",
+        "Director": "Regie", "Camera": "Kamera", "Video Editor": "Schnitt & Editing",
+        "Screenwriter": "Drehbuch", "Actor": "Schauspieler", "Production": "Produktion",
+        "Film Fan": "Filmfan", "📌 START HERE": "📌 INFORMATIONEN",
+        "🪪 CHARACTERS": "🪪 CHARAKTERE", "🎭 ROLEPLAY": "🎭 IN CHARACTER",
+        "💬 COMMUNITY": "💬 OUT OF CHARACTER", "🏴 FACTIONS": "🏴 FRAKTIONEN",
+        "🔒 STAFF AREA": "🔒 TEAM-BEREICH", "🎬 START HERE": "🎬 START & ORGANISATION",
+        "🎥 FILM PRODUCTION": "🎥 FILMPRODUKTION", "📹 PRODUCTION & EDITING": "📹 TECHNIK & POSTPRODUKTION",
+        "🍿 FILMS & FEEDBACK": "🍿 FILME & FEEDBACK", "🔒 PRODUCTION TEAM": "🔒 PRODUKTIONS-TEAM",
+    }
+    names = dict(SERVER_TEMPLATE_NAME_TRANSLATIONS)
+    if german:
+        names.update(reverse)
+    else:
+        names.update({key: value for key, value in SERVER_TEMPLATE_NAME_TRANSLATIONS.items()})
+    def localize_name(value, is_role=False):
+        original = str(value)
+        translated = names.get(original, original)
+        if not any(ord(ch) > 127 for ch in translated):
+            probe = translated.casefold()
+            emoji = next((icon for token, icon in SERVER_TEMPLATE_EMOJIS.items() if token in probe), None)
+            if emoji:
+                translated = f"{emoji}・{translated}"
+            elif is_role:
+                translated = f"🎭 {translated}"
+        return translated[:100]
+    localized_roles = [
+        (localize_name(name, True), color, permissions)
+        for name, color, permissions in role_specs
+    ]
+    localized_channels = []
+    for category, channels in channel_specs:
+        localized_channels.append((
+            localize_name(category),
+            [(kind, localize_name(name), topic) for kind, name, topic in channels],
+        ))
+    return localized_roles, localized_channels
+
+
 async def _build_server_template(ctx, role_specs, channel_specs, template_title):
     guild = ctx.guild
     if guild is None:
         await ctx.reply("This command can only be used in a Discord server.", mention_author=False)
         return
+
+    cfg = guild_config(guild.id)
+    role_specs, channel_specs = _localize_server_template_specs(
+        role_specs, channel_specs, cfg.get("bot_language", "en")
+    )
 
     status = await ctx.reply(
         f"🏗️ **{template_title}** wird eingerichtet. Vorhandene Kanäle und Rollen bleiben erhalten …",
@@ -11335,6 +11438,16 @@ async def the_isle_bau(ctx):
         except (discord.Forbidden, discord.HTTPException) as exc:
             failed.append(f"Rolle **{role_name}**: {type(exc).__name__}")
     
+    isle_categories = [
+        (name, [(kind, channel, topic) for channel, kind, topic in specs])
+        for name, specs in []
+    ]
+    role_specs_for_localization = [(name, colour, discord.Permissions.none()) for name, colour in role_specs]
+    localized_roles, _ = _localize_server_template_specs(
+        role_specs_for_localization, [], guild_config(guild.id).get("bot_language", "en")
+    )
+    role_specs = [(name, colour) for name, colour, _ in localized_roles]
+
     everyone = guild.default_role
     bot_member = guild.me
     staff_roles = [
@@ -11398,6 +11511,15 @@ async def the_isle_bau(ctx):
         ]),
     ]
 
+    isle_role_specs, localized_layout = _localize_server_template_specs(
+        [], [(category, [(kind, channel, topic) for channel, kind, topic in specs]) for category, specs in layout],
+        guild_config(guild.id).get("bot_language", "en")
+    )
+    layout = [
+        (category, [(channel, kind, topic) for kind, channel, topic in specs])
+        for category, specs in localized_layout
+    ]
+
     created_categories = 0
     created_channels = 0
     skipped_existing = 0
@@ -11452,7 +11574,8 @@ async def the_isle_bau(ctx):
         summary += "\n\n⚠️ **Nicht erstellt (fehlende Rechte oder Discord-Fehler):**\n" + "\n".join(f"• {item}" for item in failed[:12])
         if len(failed) > 12:
             summary += f"\n• ... und {len(failed) - 12} weitere."
-    await ctx.send(summary)
+    await _configure_built_server_features(guild, "The Isle Community")
+    await ctx.send(summary + "\\n\\n🤖 Welcome, goodbye, tickets and security-log settings have been connected where supported.")
 
 @the_isle_bau.error
 async def the_isle_bau_error(ctx, error):
