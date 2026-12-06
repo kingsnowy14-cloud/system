@@ -4921,7 +4921,7 @@ def _command_records(guild_id):
             continue
         if _is_private_server_builder(command) and not _dashboard_user_can_see_server_builders():
             continue
-        if command.name.casefold() in hidden_server_builders:
+        if command.name.casefold() in hidden_server_builders and not _dashboard_user_can_see_server_builders():
             continue
         qualified_name = command.qualified_name
         key = f"prefix:!{qualified_name}"
@@ -12865,7 +12865,7 @@ def guild_commands(guild_id):
             continue
         if _is_private_server_builder(command) and not _dashboard_user_can_see_server_builders():
             continue
-        if command.name.casefold() in hidden_server_builders:
+        if command.name.casefold() in hidden_server_builders and not _dashboard_user_can_see_server_builders():
             continue
         name = command.qualified_name
         key = "prefix:!" + name
