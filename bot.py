@@ -1140,6 +1140,11 @@ def migrate_all_guild_configs():
         if server_cfg.get("bot_language") not in {"en", "de"}:
             server_cfg["bot_language"] = "en"
             changed = True
+        # Force English across every existing server as requested.
+        if not server_cfg.get("_force_english_default_v4"):
+            server_cfg["bot_language"] = "en"
+            server_cfg["_force_english_default_v4"] = True
+            changed = True
         if not server_cfg.get("_ticket_form_default_off_v1"):
             panels = server_cfg.get("ticket_panels", {})
             if isinstance(panels, dict):
