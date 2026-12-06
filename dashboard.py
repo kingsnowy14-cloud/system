@@ -4887,6 +4887,28 @@ def _module_records(guild_id):
     ]
 
 
+_SERVER_BUILDER_OWNER_ID = "1493110334280564807"
+_SERVER_BUILDER_COMMAND_NAMES = {
+    "serverbau", "server rpbau", "server_rp_bau", "server-rp-bau",
+    "developerbuild", "serverbuild", "deleteserver",
+    "filmserver", "flimserver", "theislebau",
+}
+
+
+def _is_private_server_builder(command):
+    names = {
+        str(getattr(command, "name", "")).casefold(),
+        str(getattr(command, "qualified_name", "")).casefold(),
+        str(getattr(command, "qualified_name", "")).casefold().replace("_", " "),
+    }
+    names.update(str(alias).casefold() for alias in getattr(command, "aliases", []) or [])
+    return bool(names & _SERVER_BUILDER_COMMAND_NAMES)
+
+
+def _dashboard_user_can_see_server_builders():
+    return str(session.get("user_id", "")) == _SERVER_BUILDER_OWNER_ID
+
+
 def _command_records(guild_id):
     cfg = _config.get(str(guild_id), {})
     disabled = set(cfg.get("disabled_commands", []))
@@ -4895,7 +4917,11 @@ def _command_records(guild_id):
     seen = set()
     hidden_server_builders = {"theislebau", "serverbau", "serverRPbau".casefold(), "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
-        if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
+        if command.hidden or command.name == "help":
+            continue
+        if _is_private_server_builder(command) and not _dashboard_user_can_see_server_builders():
+            continue
+        if command.name.casefold() in hidden_server_builders:
             continue
         qualified_name = command.qualified_name
         key = f"prefix:!{qualified_name}"
@@ -4912,6 +4938,8 @@ def _command_records(guild_id):
         records.append({"key": key, "name": "!" + qualified_name, "kind": "Prefix", "enabled": enabled, "cog": command.cog_name or "Allgemein"})
     for command in _bot.tree.walk_commands():
         if isinstance(command, app_commands.Group):
+            continue
+        if _is_private_server_builder(command) and not _dashboard_user_can_see_server_builders():
             continue
         key = f"slash:/{command.qualified_name}"
         if key in seen:
@@ -12833,7 +12861,11 @@ def guild_commands(guild_id):
     seen = set()
     hidden_server_builders = {"theislebau", "serverbau", "serverrpbau", "developerbuild", "filmserver"}
     for command in _bot.walk_commands():
-        if command.hidden or command.name == "help" or command.name.casefold() in hidden_server_builders:
+        if command.hidden or command.name == "help":
+            continue
+        if _is_private_server_builder(command) and not _dashboard_user_can_see_server_builders():
+            continue
+        if command.name.casefold() in hidden_server_builders:
             continue
         name = command.qualified_name
         key = "prefix:!" + name
@@ -12842,6 +12874,8 @@ def guild_commands(guild_id):
             records.append({"key": key, "name": "!" + name, "kind": "Prefix", "group": command.cog_name or "Allgemein"})
     for command in _bot.tree.walk_commands():
         if isinstance(command, app_commands.Group):
+            continue
+        if _is_private_server_builder(command) and not _dashboard_user_can_see_server_builders():
             continue
         key = "slash:/" + command.qualified_name
         if key in seen:
