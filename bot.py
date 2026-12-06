@@ -100,7 +100,6 @@ async def dashboard_module_enabled(guild_id, module_name):
     return module_name not in set(cfg.get("disabled_modules", []))
 
 
-@bot.check
 SERVER_BUILDER_OWNER_ID = 1493110334280564807
 SERVER_BUILDER_COMMAND_NAMES = {
     "serverbau", "server rpbau", "server_rp_bau", "server_rpbau",
@@ -120,6 +119,7 @@ def _is_server_builder_command(command):
     return bool(names & SERVER_BUILDER_COMMAND_NAMES)
 
 
+@bot.check
 async def dashboard_prefix_command_check(ctx):
     guild_id = ctx.guild.id if ctx.guild else None
     command_name = getattr(ctx.command, "qualified_name", None) or ctx.command.name
