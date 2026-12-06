@@ -852,7 +852,7 @@ def format_duration(seconds):
 DEFAULT_GUILD_CONFIG = {
     "bot_language": "en",
     "bot_timezone": "UTC",
-    "prefix_commands_enabled": True,
+    "prefix_commands_enabled": False,
     "slash_commands_enabled": True,
     "channel_translations": {},
     "registration_channel": None,
@@ -1119,9 +1119,22 @@ def migrate_all_guild_configs():
                 if not str(key).startswith("slash:/")
                 and not str(key).startswith("prefix:.")
             ]
-            server_cfg["prefix_commands_enabled"] = True
+            server_cfg["prefix_commands_enabled"] = False
             server_cfg["slash_commands_enabled"] = True
             server_cfg["_command_defaults_v2"] = True
+            changed = True
+        # Correct defaults for every server already using IronWolf:
+        # slash commands are available immediately; ! commands remain opt-in.
+        if not server_cfg.get("_command_defaults_v3"):
+            server_cfg["prefix_commands_enabled"] = False
+            server_cfg["slash_commands_enabled"] = True
+            server_cfg["bot_enabled"] = True
+            disabled = server_cfg.get("disabled_commands", [])
+            if isinstance(disabled, list):
+                server_cfg["disabled_commands"] = [
+                    key for key in disabled if not str(key).startswith("slash:/")
+                ]
+            server_cfg["_command_defaults_v3"] = True
             changed = True
         if not server_cfg.get("_ticket_form_default_off_v1"):
             panels = server_cfg.get("ticket_panels", {})
