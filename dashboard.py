@@ -4931,7 +4931,7 @@ def _command_records(guild_id):
         cog = command.cog
         module_name = cog.__class__.__name__ if cog is not None else None
         enabled = (
-            cfg.get("prefix_commands_enabled", True)
+            cfg.get("prefix_commands_enabled", False)
             and key not in disabled
             and module_name not in disabled_modules
         )
@@ -9342,13 +9342,13 @@ def guild_page(guild_id):
     else:
         body = '<section class="iw-hero"><span class="iw-kicker">IRONWOLF · CONTROL PANEL</span><h1>🐺 ' + html.escape(guild.name) + '</h1><p>Your server, organized. Manage community, security and automation from one place.</p><small>SERVER ID · ' + gid + '</small></section>'
         body += '<div class="iw-metrics">' + "".join('<div><small>' + label + '</small><strong>' + str(value) + '</strong></div>' for label, value in metrics) + '</div>'
-        prefix_on = cfg.get("prefix_commands_enabled", True)
+        prefix_on = cfg.get("prefix_commands_enabled", False)
         slash_on = cfg.get("slash_commands_enabled", True)
         body += (
             '<section class="card" id="command-switches" style="margin:18px 0">'
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
             '<div><span class="iw-kicker">QUICK CONTROL</span><h2 style="margin:5px 0">⌘ Befehle & Prefix</h2>'
-            '<p class="muted" style="margin:0">Alle Befehle sind standardmäßig aktiv. Hier kannst du die beiden Befehlsarten serverweit schalten.</p></div>'
+            '<p class="muted" style="margin:0">Slash-Befehle mit / sind standardmäßig aktiv. Prefix-Befehle mit ! müssen separat eingeschaltet werden.</p></div>'
             '<a class="button secondary" href="/guild/' + gid + '/commands">Einzelne Befehle verwalten →</a></div>'
             + ('<div class="notice">✅ Befehls-Schalter gespeichert.</div>' if request.args.get("saved") == "command_switches" else '')
             + '<form method="post" style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:14px">'
