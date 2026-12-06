@@ -12896,13 +12896,24 @@ def guild_commands(guild_id):
         valid = {row["key"] for row in records}
         if mode == "all_on":
             disabled = {key for key in disabled if not key.startswith(("prefix:!", "prefix:.", "slash:/"))}
+            cfg["prefix_commands_enabled"] = True
+            cfg["slash_commands_enabled"] = True
         elif mode == "all_off":
             disabled.update(valid)
+            cfg["prefix_commands_enabled"] = False
+            cfg["slash_commands_enabled"] = False
+        elif mode == "prefix_on":
+            cfg["prefix_commands_enabled"] = True
+        elif mode == "prefix_off":
+            cfg["prefix_commands_enabled"] = False
         elif mode in {"enable", "disable"}:
             if any(key not in valid for key in selected):
                 abort(400, "Ungültige Befehlsauswahl.")
             if mode == "enable":
                 disabled.difference_update(selected)
+                # Enabling any ! command must also lift the global prefix gate.
+                if any(key.startswith("prefix:!") for key in selected):
+                    cfg["prefix_commands_enabled"] = True
             else:
                 disabled.update(selected)
         else:
@@ -12918,11 +12929,26 @@ def guild_commands(guild_id):
     )
     if request.args.get("saved"):
         body += '<div class="notice">✅ Befehls-Einstellungen gespeichert.</div>'
-    body += '<div class="iw-command-actions"><form method="post">' + _csrf_field() + '<button name="mode" value="all_on" type="submit">✓ Alle aktivieren</button> <button class="danger" name="mode" value="all_off" type="submit">⏻ Alle deaktivieren</button></form></div>'
+    prefix_master_enabled = bool(cfg.get("prefix_commands_enabled", False))
+    body += (
+        '<section class="card" style="margin:12px 0;padding:14px">'
+        '<h2>! Prefix-Befehle</h2>'
+        '<p class="muted">Dieser Hauptschalter aktiviert oder deaktiviert alle !-Befehle auf diesem Server. Einzelne Befehle kannst du darunter separat verwalten.</p>'
+        '<form method="post">' + _csrf_field()
+        + '<button name="mode" value="' + ('prefix_off' if prefix_master_enabled else 'prefix_on') + '" type="submit">'
+        + ('⏻ Alle !-Befehle deaktivieren' if prefix_master_enabled else '✓ Alle !-Befehle aktivieren') + '</button>'
+        + '<span class="pill" style="margin-left:10px">' + ('Aktiv' if prefix_master_enabled else 'Deaktiviert') + '</span>'
+        + '</form></section>'
+    )
+    body += '<div class="iw-command-actions"><form method="post">' + _csrf_field() + '<button name="mode" value="all_on" type="submit">✓ Alle Befehle aktivieren</button> <button class="danger" name="mode" value="all_off" type="submit">⏻ Alle Befehle deaktivieren</button></form></div>'
     body += '<form method="post" id="iw-command-form">' + _csrf_field()
     body += '<input type="search" id="iw-command-search" placeholder="🔎 Befehl oder Modul suchen…" aria-label="Befehle durchsuchen">'
     for row in records:
         enabled = row["key"] not in disabled
+        if row["key"].startswith("prefix:!") and not cfg.get("prefix_commands_enabled", False):
+            enabled = False
+        if row["key"].startswith("slash:/") and not cfg.get("slash_commands_enabled", True):
+            enabled = False
         body += (
             '<label class="iw-command-toggle" data-search="' + html.escape((row["name"] + " " + row["group"] + " " + row["kind"]).casefold(), quote=True) + '">'
             '<span class="iw-command-meta"><strong>' + html.escape(row["name"]) + '</strong>'
