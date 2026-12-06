@@ -4904,8 +4904,12 @@ def _command_records(guild_id):
         seen.add(key)
         cog = command.cog
         module_name = cog.__class__.__name__ if cog is not None else None
-        enabled = key not in disabled and f"prefix:.{qualified_name}" not in disabled and module_name not in disabled_modules
-        records.append({"key": key, "name": "! / ." + qualified_name, "kind": "Prefix", "enabled": enabled, "cog": command.cog_name or "Allgemein"})
+        enabled = (
+            cfg.get("prefix_commands_enabled", True)
+            and key not in disabled
+            and module_name not in disabled_modules
+        )
+        records.append({"key": key, "name": "!" + qualified_name, "kind": "Prefix", "enabled": enabled, "cog": command.cog_name or "Allgemein"})
     for command in _bot.tree.walk_commands():
         if isinstance(command, app_commands.Group):
             continue
@@ -4915,7 +4919,7 @@ def _command_records(guild_id):
         seen.add(key)
         cog = getattr(command, "binding", None)
         module_name = cog.__class__.__name__ if cog is not None else None
-        records.append({"key": key, "name": "/" + command.qualified_name, "kind": "Slash", "enabled": key not in disabled and module_name not in disabled_modules, "cog": module_name or "Allgemein"})
+        records.append({"key": key, "name": "/" + command.qualified_name, "kind": "Slash", "enabled": cfg.get("slash_commands_enabled", True) and key not in disabled and module_name not in disabled_modules, "cog": module_name or "Allgemein"})
     return sorted(records, key=lambda item: (item["cog"].lower(), item["name"].lower()))
 
 
