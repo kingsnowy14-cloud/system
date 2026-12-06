@@ -11004,55 +11004,78 @@ async def developerbuild_slash(interaction: discord.Interaction):
 @bot.command(name="deleteserver")
 @commands.guild_only()
 async def deleteserver(ctx, bestaetigung: str = ""):
-    """Deletes every channel and category after an explicit confirmation."""
-    if bestaetigung.casefold() != "bestätigen":
+    """Delete all server channels/categories after a clear owner-only confirmation."""
+    if ctx.author.id != SERVER_BUILDER_OWNER_ID:
         await ctx.reply(
-            "⚠️ **Achtung: Dieser Befehl löscht alle Kanäle und Kategorien dieses Servers.** "
-            "Rollen und Mitglieder bleiben bestehen. Wenn du sicher bist, tippe "
-            "`.deleteserver BESTÄTIGEN`. Der Vorgang kann nicht rückgängig gemacht werden.",
+            "⛔ Dieser Löschbefehl ist ausschließlich für den freigeschalteten Account verfügbar.",
+            mention_author=False,
+        )
+        return
+
+    if bestaetigung.casefold() not in {"bestätigen", "bestaetigen", "confirm"}:
+        await ctx.reply(
+            "⚠️ **Server-Kanäle löschen?**\n"
+            "Dieser Befehl entfernt alle Textkanäle, Sprachkanäle und Kategorien. "
+            "**Rollen und Mitglieder bleiben bestehen.**\n"
+            "Wenn du das wirklich möchtest, sende exakt:\n"
+            "`!deleteserver BESTÄTIGEN`",
             mention_author=False,
         )
         return
 
     guild = ctx.guild
-    # Notify the administrator privately because the command's channel will be deleted too.
-    try:
-        await ctx.author.send(
-            f"🧨 Der Löschvorgang für **{guild.name}** wurde gestartet. "
-            "Alle Serverkanäle und Kategorien werden entfernt."
+    bot_member = guild.me
+    if bot_member is None or not bot_member.guild_permissions.manage_channels:
+        await ctx.reply(
+            "❌ Ich kann keine Kanäle löschen: Mir fehlt die Discord-Berechtigung **Kanäle verwalten**.",
+            mention_author=False,
         )
-    except discord.HTTPException:
-        pass
+        return
 
+    # Post visible feedback before the channel containing the command is removed.
+    status = await ctx.reply(
+        f"🧨 **Löschung gestartet für {discord.utils.escape_markdown(guild.name)}.** "
+        "Ich entferne jetzt alle Kanäle und Kategorien. Rollen und Mitglieder bleiben erhalten.",
+        mention_author=False,
+    )
     deleted = 0
     failed = 0
-    # Delete regular channels first, then categories to avoid category dependencies.
     channels = sorted(
         list(guild.channels),
         key=lambda channel: isinstance(channel, discord.CategoryChannel),
     )
     for channel in channels:
         try:
-            await channel.delete(reason=f"Server cleanup requested by {ctx.author} ({ctx.author.id})")
+            await channel.delete(
+                reason=f"Confirmed server cleanup requested by authorized user {ctx.author.id}"
+            )
             deleted += 1
         except (discord.Forbidden, discord.HTTPException):
             failed += 1
 
+    report = (
+        f"✅ Löschvorgang für **{guild.name}** beendet. "
+        f"Gelöscht: **{deleted}** Kanäle/Kategorien. "
+        f"Fehlgeschlagen: **{failed}**."
+    )
     try:
-        await ctx.author.send(
-            f"✅ Löschvorgang für **{guild.name}** beendet. "
-            f"Gelöscht: **{deleted}** Kanäle/Kategorien. Fehlgeschlagen: **{failed}**."
-        )
+        await ctx.author.send(report)
     except discord.HTTPException:
-        pass
+        # The command channel may have been deleted, so report in any surviving channel.
+        fallback = next(iter(guild.text_channels), None)
+        if fallback is not None:
+            try:
+                await fallback.send(report)
+            except discord.HTTPException:
+                pass
 
 
 @deleteserver.error
 async def deleteserver_error(ctx, error):
-    if isinstance(error, commands.MissingPermissions):
-        await ctx.reply("❌ Only server administrators can use this command.", mention_author=False)
-    elif isinstance(error, commands.NoPrivateMessage):
-        await ctx.reply("This command can only be used in a Discord server.", mention_author=False)
+    if isinstance(error, commands.NoPrivateMessage):
+        return
+    if isinstance(error, commands.MissingRequiredArgument):
+        await ctx.reply("⚠️ Bestätige mit `!deleteserver BESTÄTIGEN`.", mention_author=False)
     else:
         await ctx.reply(f"❌ Fehler bei !deleteserver: {error}", mention_author=False)
 
