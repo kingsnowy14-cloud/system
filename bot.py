@@ -10459,6 +10459,12 @@ async def _configure_built_server_features(guild, template_title):
     cfg["protection_logs_enabled"] = True
     cfg["protection_log_channel_id"] = log_channel.id
     cfg["ticket_log_channel"] = log_channel.id
+
+    # A generated, configured feature must not remain disabled in the dashboard.
+    disabled_modules = set(cfg.get("disabled_modules", []))
+    disabled_modules.discard("SecurityTools")
+    disabled_modules.discard("ServerLogs")
+    cfg["disabled_modules"] = sorted(disabled_modules)
     if support_role and not cfg.get("support_role"):
         cfg["support_role"] = support_role.id
 
@@ -10516,6 +10522,9 @@ async def _configure_built_server_features(guild, template_title):
             ["🆘 General Support", "🛠️ Technical Support", "🤝 Other"]
         )
         cfg["ticket_category"] = ticket_category.id
+        disabled_modules = set(cfg.get("disabled_modules", []))
+        disabled_modules.discard("Applications")
+        cfg["disabled_modules"] = sorted(disabled_modules)
         panels[panel_key] = {
             "title": "🎫 Support-Ticket" if is_german else "🎫 Contact the Team",
             "description": (
